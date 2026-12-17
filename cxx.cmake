@@ -8,6 +8,8 @@
 # Set C++ standard version and basic Warning options
 ####
 function(openmobilemaps__target_default_compile_options name)
-  target_compile_features(${name} PRIVATE cxx_std_17)
+  target_compile_features(${name} PUBLIC cxx_std_23)
   target_compile_options(${name} PRIVATE -Werror -Wunused -Wundef -Wno-reorder)
+  # use more aggressive unity build batches (default is 8 files per batch)
+  set_target_properties(${name} PROPERTIES UNITY_BUILD_BATCH_SIZE 32)
 endfunction()
