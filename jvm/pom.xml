@@ -77,7 +77,7 @@
                 <configuration>
                     <sourceDirs>
                         <sourceDir>${project.basedir}/../bridging/android/java</sourceDir>
-                        <sourceDir>${project.basedir}/../external/djinni/support-lib/java</sourceDir>
+                        <sourceDir>${project.basedir}/../../external/djinni/support-lib/java</sourceDir>
                       </sourceDirs>
                 </configuration>
                 <executions>
@@ -122,7 +122,7 @@
                         <configuration>
                             <compileSourceRoots>
                                 <compileSourceRoot>${project.basedir}/src/main/java</compileSourceRoot>
-                                <compileSourceRoot>${project.basedir}/../external/djinni/support-lib/java</compileSourceRoot>
+                                <compileSourceRoot>${project.basedir}/../../external/djinni/support-lib/java</compileSourceRoot>
                             </compileSourceRoots>
                         </configuration>
                     </execution>
