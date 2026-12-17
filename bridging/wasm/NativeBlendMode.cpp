@@ -11,6 +11,9 @@ namespace {
         Module.BlendMode =  {
             NORMAL : 0,
             MULTIPLY : 1,
+            SCREEN : 2,
+            DARKEN : 3,
+            LIGHTEN : 4,
         }
     })
 }

@@ -8,4 +8,5 @@ data class DataLoaderResult(
     val etag: String?,
     val status: LoaderStatus,
     val errorCode: String?,
+    val refresh: DataLoaderResultFutureInterface?,
 )

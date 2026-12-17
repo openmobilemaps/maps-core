@@ -16,7 +16,7 @@
 
 class TessellatedColorShaderOpenGl : public ColorShaderOpenGl {
 public:
-    TessellatedColorShaderOpenGl(bool projectOntoUnitSphere);
+    TessellatedColorShaderOpenGl(bool projectOntoUnitSphere, bool quadMode = false, bool writeFragmentDepth = true);
 
     void setupProgram(const std::shared_ptr<RenderingContextInterface> &context) override;
 
@@ -30,4 +30,7 @@ protected:
 #if HARDWARE_TESSELLATION_WIREFRAME_OPENGL
     virtual std::string getGeometryShader();
 #endif
+
+private:
+    const bool quadMode;
 };

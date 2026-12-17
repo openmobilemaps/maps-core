@@ -59,7 +59,8 @@ class SymbolAnimationCoordinatorMap {
                                                                             double xTolerance,
                                                                             double yTolerance,
                                                                             const int64_t animationDuration,
-                                                                            const int64_t animationDelay) {
+                                                                            const int64_t animationDelay,
+                                                                            const InterpolatorFunction easing = InterpolatorFunction::EaseInOut) {
         size_t shardIndex = hash(crossTileIdentifier) % numShards;
         auto &shard = shards[shardIndex];
 
@@ -78,7 +79,7 @@ class SymbolAnimationCoordinatorMap {
                 return hit;
             }
             return emplaceNewLocked(shard, crossTileIdentifier, coord, zoomIdentifier, xTolerance, yTolerance, animationDuration,
-                                    animationDelay);
+                                    animationDelay, easing);
         }
     }
 
@@ -203,12 +204,13 @@ class SymbolAnimationCoordinatorMap {
 
     std::shared_ptr<SymbolAnimationCoordinator> emplaceNewLocked(Shard &shard, size_t crossTileIdentifier, const Vec2D &coord,
                                                                  int zoomIdentifier, double xTolerance, double yTolerance,
-                                                                 const int64_t animationDuration, const int64_t animationDelay) {
+                                                                 const int64_t animationDuration, const int64_t animationDelay,
+                                                                 const InterpolatorFunction easing) {
         auto &zoomMap = shard.animationCoordinators.try_emplace(crossTileIdentifier).first->second;
         auto &coordinators = zoomMap.try_emplace(zoomIdentifier).first->second;
 
         auto animationCoordinator = std::make_shared<SymbolAnimationCoordinator>(coord, zoomIdentifier, xTolerance, yTolerance,
-                                                                                 animationDuration, animationDelay);
+                                                                                 animationDuration, animationDelay, easing);
         animationCoordinator->enableAnimations(animationsEnabled);
 
         // hinted insert using heterogeneous lower_bound on x

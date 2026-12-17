@@ -75,18 +75,18 @@ private:
 
     std::shared_ptr<GeoJsonGeometry> clipLines(const std::shared_ptr<GeoJsonGeometry> &geometry) {
         std::shared_ptr<FeatureContext> featureContext = geometry->featureContext;
-        std::vector<std::vector<::Coord>> coordinates;
         std::vector<std::vector<std::vector<::Coord>>> holes;
 
         std::vector<std::vector<Coord>> slices;
 
-        for (const auto& line : geometry->coordinates) {
-            clipLine(line, slices);
+        std::vector<std::vector<double>> progress;
+        for (size_t i = 0; i < geometry->coordinates.size(); ++i) {
+            clipLine(geometry->coordinates[i], slices,
+                     geometry->lineProgress.empty() ? nullptr : &geometry->lineProgress[i], progress);
         }
-
-        coordinates = slices;
-
-        return std::make_shared<GeoJsonGeometry>(featureContext, coordinates, holes);
+        auto result = std::make_shared<GeoJsonGeometry>(featureContext, slices, holes);
+        result->lineProgress = std::move(progress);
+        return result;
     }
 
     std::shared_ptr<GeoJsonGeometry> clipPolygons(const std::shared_ptr<GeoJsonGeometry> &geometry) {
@@ -114,7 +114,8 @@ private:
         return std::make_shared<GeoJsonGeometry>(featureContext, coordinates, holes);
     }
 
-    void clipLine(const std::vector<Coord>& line,std::vector<std::vector<Coord>> &slices) const {
+    void clipLine(const std::vector<Coord>& line,std::vector<std::vector<Coord>> &slices,
+                  const std::vector<double> *metrics, std::vector<std::vector<double>> &progress) const {
         const size_t len = line.size();
         double t = 0.0;
 
@@ -122,6 +123,16 @@ private:
             return;
 
         std::vector<Coord> slice;
+        std::vector<double> sliceProgress;
+        auto append = [&](const Coord &point, size_t i, double t) {
+            slice.push_back(point);
+            if (metrics) sliceProgress.push_back((*metrics)[i] + t * ((*metrics)[i + 1] - (*metrics)[i]));
+        };
+        auto finish = [&] {
+            slices.emplace_back(std::move(slice));
+            slice.clear();
+            if (metrics) { progress.emplace_back(std::move(sliceProgress)); sliceProgress.clear(); }
+        };
 
         for (size_t i = 0; i < (len - 1); ++i) {
             const auto& a = line[i];
@@ -134,72 +145,68 @@ private:
             if (ak < k1) {
                 if (bk > k2) { // ---|-----|-->
                     t = calc_progress<I>(a, b, k1);
-                    slice.emplace_back(intersect<I>(a, b, k1, t));
+                    append(intersect<I>(a, b, k1, t), i, t);
 
                     t = calc_progress<I>(a, b, k2);
-                    slice.emplace_back(intersect<I>(a, b, k2, t));
+                    append(intersect<I>(a, b, k2, t), i, t);
 
-                    slices.emplace_back(std::move(slice));
+                    finish();
 
-                    slice = std::vector<Coord>{};
 
                 } else if (bk > k1) { // ---|-->  |
                     t = calc_progress<I>(a, b, k1);
-                    slice.emplace_back(intersect<I>(a, b, k1, t));
+                    append(intersect<I>(a, b, k1, t), i, t);
 
-                    if (isLastSeg) slice.emplace_back(b); // last point
+                    if (isLastSeg) append(b, i, 1.0); // last point
 
                 } else if (bk == k1 && !isLastSeg) { // --->|..  |
 
-                    slice.emplace_back(b);
+                    append(b, i, 1.0);
                 }
             } else if (ak > k2) {
                 if (bk < k1) { // <--|-----|---
                     t = calc_progress<I>(a, b, k2);
-                    slice.emplace_back(intersect<I>(a, b, k2, t));
+                    append(intersect<I>(a, b, k2, t), i, t);
 
                     t = calc_progress<I>(a, b, k1);
-                    slice.emplace_back(intersect<I>(a, b, k1, t));
+                    append(intersect<I>(a, b, k1, t), i, t);
 
-                    slices.emplace_back(std::move(slice));
+                    finish();
 
-                    slice = std::vector<Coord>{};
 
                 } else if (bk < k2) { // |  <--|---
                     t = calc_progress<I>(a, b, k2);
-                    slice.emplace_back(intersect<I>(a, b, k2, t));
+                    append(intersect<I>(a, b, k2, t), i, t);
 
-                    if (isLastSeg) slice.emplace_back(b); // last point
+                    if (isLastSeg) append(b, i, 1.0); // last point
 
                 } else if (bk == k2 && !isLastSeg) { // |  ..|<---
 
-                    slice.emplace_back(b);
+                    append(b, i, 1.0);
                 }
             } else {
-                slice.emplace_back(a);
+                append(a, i, 0.0);
 
                 if (bk < k1) { // <--|---  |
                     t = calc_progress<I>(a, b, k1);
-                    slice.emplace_back(intersect<I>(a, b, k1, t));
+                    append(intersect<I>(a, b, k1, t), i, t);
 
-                    slices.emplace_back(std::move(slice));
-                    slice = std::vector<Coord>{};
+                    finish();
 
                 } else if (bk > k2) { // |  ---|-->
                     t = calc_progress<I>(a, b, k2);
-                    slice.emplace_back(intersect<I>(a, b, k2, t));
+                    append(intersect<I>(a, b, k2, t), i, t);
 
-                    slices.emplace_back(std::move(slice));
-                    slice = std::vector<Coord>{};
+                    finish();
 
                 } else if (isLastSeg) { // | --> |
-                    slice.emplace_back(b);
+                    append(b, i, 1.0);
                 }
             }
         }
 
         if (!slice.empty()) { // add the final slice
-            slices.emplace_back(std::move(slice));
+            finish();
         }
     }
 

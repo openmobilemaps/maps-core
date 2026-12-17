@@ -17,6 +17,8 @@ expect class KMTiled2dMapRasterLayerInterface constructor(nativeHandle: Any) {
 
     fun getAlpha(): Float
 
+    fun setRendering(rendering: KMRasterRenderingInterface?)
+
     fun setStyle(style: io.openmobilemaps.mapscore.kmp.KMRasterShaderStyle)
 
     fun getStyle(): io.openmobilemaps.mapscore.kmp.KMRasterShaderStyle
@@ -28,6 +30,10 @@ expect class KMTiled2dMapRasterLayerInterface constructor(nativeHandle: Any) {
     fun setTileLoadingPaused(paused: Boolean)
 
     fun setZoomLevelScaleFactor(value: Float)
+
+    fun setTileAvailability(availability: io.openmobilemaps.mapscore.kmp.KMTavIndexInterface?)
+
+    fun setTileAvailabilityUrl(url: String?)
 
     fun setMinZoomLevelIdentifier(value: Int?)
 
@@ -56,6 +62,6 @@ expect class KMTiled2dMapRasterLayerInterface constructor(nativeHandle: Any) {
 
         fun create(layerConfig: io.openmobilemaps.mapscore.kmp.KMTiled2dMapLayerConfig, loaders: List<io.openmobilemaps.mapscore.kmp.KMLoaderInterface>): KMTiled2dMapRasterLayerInterface
 
-        fun createDisplaced(layerConfig: io.openmobilemaps.mapscore.kmp.KMTiled2dMapLayerConfig, elevationConfig: io.openmobilemaps.mapscore.kmp.KMTiled2dMapLayerConfig, loaders: List<io.openmobilemaps.mapscore.kmp.KMLoaderInterface>): KMTiled2dMapRasterLayerInterface
+        fun createWithSamplingVisualization(layerConfig: io.openmobilemaps.mapscore.kmp.KMTiled2dMapLayerConfig, loaders: List<io.openmobilemaps.mapscore.kmp.KMLoaderInterface>): KMTiled2dMapRasterLayerInterface
     }
 }

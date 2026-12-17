@@ -8,19 +8,31 @@ import io.openmobilemaps.mapscore.shared.graphics.objects.GraphicsObjectFactoryI
 actual interface KMGraphicsObjectFactoryInterface
 {
 
+    actual fun supportsHardwareTessellation(): Boolean
+
+    actual fun supportsTextureDecoding(): Boolean
+
+    actual fun decodeTexture(data: io.openmobilemaps.mapscore.kmp.KMDataRef, retainCpuPixels: Boolean): KMTextureHolderInterface?
+
+    actual fun createMutableTextureHolder(rgbaBytes: io.openmobilemaps.mapscore.kmp.KMDataRef, width: Int, height: Int): KMMutableTextureHolderInterface
+
     actual fun createQuad(shader: io.openmobilemaps.mapscore.kmp.KMShaderProgramInterface): KMQuad2dInterface
 
     actual fun createTexturedPolygon(shader: io.openmobilemaps.mapscore.kmp.KMShaderProgramInterface): KMTexturedPolygonInterface
 
     actual fun createQuadTessellated(shader: io.openmobilemaps.mapscore.kmp.KMShaderProgramInterface): KMQuad2dInterface
 
-    actual fun createQuadTessellatedDisplaced(): KMQuad2dInterface
+    actual fun createQuadTessellatedDisplaced(shader: io.openmobilemaps.mapscore.kmp.KMShaderProgramInterface): KMQuad2dInterface
 
     actual fun createPolygon(shader: io.openmobilemaps.mapscore.kmp.KMShaderProgramInterface): KMPolygon2dInterface
 
     actual fun createPolygonTessellated(shader: io.openmobilemaps.mapscore.kmp.KMShaderProgramInterface): KMPolygon2dInterface
 
     actual fun createIcosahedronObject(shader: io.openmobilemaps.mapscore.kmp.KMShaderProgramInterface): KMIcosahedronInterface
+
+    actual fun createTriangleMesh(shader: io.openmobilemaps.mapscore.kmp.KMShaderProgramInterface): KMTriangleMeshInterface
+
+    actual fun createRenderTargetComposite(): KMRenderTargetCompositeInterface?
 
     actual fun createQuadInstanced(shader: io.openmobilemaps.mapscore.kmp.KMShaderProgramInterface): KMQuad2dInstancedInterface
 
@@ -29,6 +41,8 @@ actual interface KMGraphicsObjectFactoryInterface
     actual fun createLineGroup(shader: io.openmobilemaps.mapscore.kmp.KMShaderProgramInterface): KMLineGroup2dInterface
 
     actual fun createPolygonGroup(shader: io.openmobilemaps.mapscore.kmp.KMShaderProgramInterface): KMPolygonGroup2dInterface
+
+    actual fun createPolygonExtrusionPatternGroup(shader: io.openmobilemaps.mapscore.kmp.KMShaderProgramInterface): KMPolygonExtrusionPatternGroup2dInterface
 
     actual fun createPolygonPatternGroup(shader: io.openmobilemaps.mapscore.kmp.KMShaderProgramInterface): KMPolygonPatternGroup2dInterface
 
@@ -46,6 +60,26 @@ actual interface KMGraphicsObjectFactoryInterface
 private class KMGraphicsObjectFactoryInterfacePlatformWrapper(internal val nativeHandle: GraphicsObjectFactoryInterface) : KMGraphicsObjectFactoryInterface
 {
 
+    override fun supportsHardwareTessellation(): Boolean {
+        val result = nativeHandle.supportsHardwareTessellation()
+        return result
+    }
+
+    override fun supportsTextureDecoding(): Boolean {
+        val result = nativeHandle.supportsTextureDecoding()
+        return result
+    }
+
+    override fun decodeTexture(data: io.openmobilemaps.mapscore.kmp.KMDataRef, retainCpuPixels: Boolean): KMTextureHolderInterface? {
+        val result = nativeHandle.decodeTexture(data.asPlatform(), retainCpuPixels)
+        return result?.let { (it as io.openmobilemaps.mapscore.shared.graphics.objects.TextureHolderInterface).asKmp() }
+    }
+
+    override fun createMutableTextureHolder(rgbaBytes: io.openmobilemaps.mapscore.kmp.KMDataRef, width: Int, height: Int): KMMutableTextureHolderInterface {
+        val result = nativeHandle.createMutableTextureHolder(rgbaBytes.asPlatform(), width, height)
+        return (result as io.openmobilemaps.mapscore.shared.graphics.objects.MutableTextureHolderInterface).asKmp()
+    }
+
     override fun createQuad(shader: io.openmobilemaps.mapscore.kmp.KMShaderProgramInterface): KMQuad2dInterface {
         val result = nativeHandle.createQuad(shader.asPlatform())
         return (result as io.openmobilemaps.mapscore.shared.graphics.objects.Quad2dInterface).asKmp()
@@ -61,8 +95,8 @@ private class KMGraphicsObjectFactoryInterfacePlatformWrapper(internal val nativ
         return (result as io.openmobilemaps.mapscore.shared.graphics.objects.Quad2dInterface).asKmp()
     }
 
-    override fun createQuadTessellatedDisplaced(): KMQuad2dInterface {
-        val result = nativeHandle.createQuadTessellatedDisplaced()
+    override fun createQuadTessellatedDisplaced(shader: io.openmobilemaps.mapscore.kmp.KMShaderProgramInterface): KMQuad2dInterface {
+        val result = nativeHandle.createQuadTessellatedDisplaced(shader.asPlatform())
         return (result as io.openmobilemaps.mapscore.shared.graphics.objects.Quad2dInterface).asKmp()
     }
 
@@ -79,6 +113,16 @@ private class KMGraphicsObjectFactoryInterfacePlatformWrapper(internal val nativ
     override fun createIcosahedronObject(shader: io.openmobilemaps.mapscore.kmp.KMShaderProgramInterface): KMIcosahedronInterface {
         val result = nativeHandle.createIcosahedronObject(shader.asPlatform())
         return (result as io.openmobilemaps.mapscore.shared.graphics.objects.IcosahedronInterface).asKmp()
+    }
+
+    override fun createTriangleMesh(shader: io.openmobilemaps.mapscore.kmp.KMShaderProgramInterface): KMTriangleMeshInterface {
+        val result = nativeHandle.createTriangleMesh(shader.asPlatform())
+        return (result as io.openmobilemaps.mapscore.shared.graphics.objects.TriangleMeshInterface).asKmp()
+    }
+
+    override fun createRenderTargetComposite(): KMRenderTargetCompositeInterface? {
+        val result = nativeHandle.createRenderTargetComposite()
+        return result?.let { (it as io.openmobilemaps.mapscore.shared.graphics.objects.RenderTargetCompositeInterface).asKmp() }
     }
 
     override fun createQuadInstanced(shader: io.openmobilemaps.mapscore.kmp.KMShaderProgramInterface): KMQuad2dInstancedInterface {
@@ -99,6 +143,11 @@ private class KMGraphicsObjectFactoryInterfacePlatformWrapper(internal val nativ
     override fun createPolygonGroup(shader: io.openmobilemaps.mapscore.kmp.KMShaderProgramInterface): KMPolygonGroup2dInterface {
         val result = nativeHandle.createPolygonGroup(shader.asPlatform())
         return (result as io.openmobilemaps.mapscore.shared.graphics.objects.PolygonGroup2dInterface).asKmp()
+    }
+
+    override fun createPolygonExtrusionPatternGroup(shader: io.openmobilemaps.mapscore.kmp.KMShaderProgramInterface): KMPolygonExtrusionPatternGroup2dInterface {
+        val result = nativeHandle.createPolygonExtrusionPatternGroup(shader.asPlatform())
+        return (result as io.openmobilemaps.mapscore.shared.graphics.objects.PolygonExtrusionPatternGroup2dInterface).asKmp()
     }
 
     override fun createPolygonPatternGroup(shader: io.openmobilemaps.mapscore.kmp.KMShaderProgramInterface): KMPolygonPatternGroup2dInterface {
@@ -135,6 +184,26 @@ private class KMGraphicsObjectFactoryInterfacePlatformWrapper(internal val nativ
 private class KMGraphicsObjectFactoryInterfacePlatformProxy(private val delegate: KMGraphicsObjectFactoryInterface) : GraphicsObjectFactoryInterface()
 {
 
+    override fun supportsHardwareTessellation(): Boolean {
+        val result = delegate.supportsHardwareTessellation()
+        return result
+    }
+
+    override fun supportsTextureDecoding(): Boolean {
+        val result = delegate.supportsTextureDecoding()
+        return result
+    }
+
+    override fun decodeTexture(data: java.nio.ByteBuffer, retainCpuPixels: Boolean): io.openmobilemaps.mapscore.shared.graphics.objects.TextureHolderInterface? {
+        val result = delegate.decodeTexture((data as java.nio.ByteBuffer).asKmp(), retainCpuPixels)
+        return result?.let { it.asPlatform() }
+    }
+
+    override fun createMutableTextureHolder(rgbaBytes: java.nio.ByteBuffer, width: Int, height: Int): io.openmobilemaps.mapscore.shared.graphics.objects.MutableTextureHolderInterface {
+        val result = delegate.createMutableTextureHolder((rgbaBytes as java.nio.ByteBuffer).asKmp(), width, height)
+        return result.asPlatform()
+    }
+
     override fun createQuad(shader: io.openmobilemaps.mapscore.shared.graphics.shader.ShaderProgramInterface): io.openmobilemaps.mapscore.shared.graphics.objects.Quad2dInterface {
         val result = delegate.createQuad((shader as io.openmobilemaps.mapscore.shared.graphics.shader.ShaderProgramInterface).asKmp())
         return result.asPlatform()
@@ -150,8 +219,8 @@ private class KMGraphicsObjectFactoryInterfacePlatformProxy(private val delegate
         return result.asPlatform()
     }
 
-    override fun createQuadTessellatedDisplaced(): io.openmobilemaps.mapscore.shared.graphics.objects.Quad2dInterface {
-        val result = delegate.createQuadTessellatedDisplaced()
+    override fun createQuadTessellatedDisplaced(shader: io.openmobilemaps.mapscore.shared.graphics.shader.ShaderProgramInterface): io.openmobilemaps.mapscore.shared.graphics.objects.Quad2dInterface {
+        val result = delegate.createQuadTessellatedDisplaced((shader as io.openmobilemaps.mapscore.shared.graphics.shader.ShaderProgramInterface).asKmp())
         return result.asPlatform()
     }
 
@@ -168,6 +237,16 @@ private class KMGraphicsObjectFactoryInterfacePlatformProxy(private val delegate
     override fun createIcosahedronObject(shader: io.openmobilemaps.mapscore.shared.graphics.shader.ShaderProgramInterface): io.openmobilemaps.mapscore.shared.graphics.objects.IcosahedronInterface {
         val result = delegate.createIcosahedronObject((shader as io.openmobilemaps.mapscore.shared.graphics.shader.ShaderProgramInterface).asKmp())
         return result.asPlatform()
+    }
+
+    override fun createTriangleMesh(shader: io.openmobilemaps.mapscore.shared.graphics.shader.ShaderProgramInterface): io.openmobilemaps.mapscore.shared.graphics.objects.TriangleMeshInterface {
+        val result = delegate.createTriangleMesh((shader as io.openmobilemaps.mapscore.shared.graphics.shader.ShaderProgramInterface).asKmp())
+        return result.asPlatform()
+    }
+
+    override fun createRenderTargetComposite(): io.openmobilemaps.mapscore.shared.graphics.objects.RenderTargetCompositeInterface? {
+        val result = delegate.createRenderTargetComposite()
+        return result?.let { it.asPlatform() }
     }
 
     override fun createQuadInstanced(shader: io.openmobilemaps.mapscore.shared.graphics.shader.ShaderProgramInterface): io.openmobilemaps.mapscore.shared.graphics.objects.Quad2dInstancedInterface {
@@ -187,6 +266,11 @@ private class KMGraphicsObjectFactoryInterfacePlatformProxy(private val delegate
 
     override fun createPolygonGroup(shader: io.openmobilemaps.mapscore.shared.graphics.shader.ShaderProgramInterface): io.openmobilemaps.mapscore.shared.graphics.objects.PolygonGroup2dInterface {
         val result = delegate.createPolygonGroup((shader as io.openmobilemaps.mapscore.shared.graphics.shader.ShaderProgramInterface).asKmp())
+        return result.asPlatform()
+    }
+
+    override fun createPolygonExtrusionPatternGroup(shader: io.openmobilemaps.mapscore.shared.graphics.shader.ShaderProgramInterface): io.openmobilemaps.mapscore.shared.graphics.objects.PolygonExtrusionPatternGroup2dInterface {
+        val result = delegate.createPolygonExtrusionPatternGroup((shader as io.openmobilemaps.mapscore.shared.graphics.shader.ShaderProgramInterface).asKmp())
         return result.asPlatform()
     }
 

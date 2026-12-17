@@ -12,6 +12,8 @@
 
 #include "Value.h"
 #include "FeatureValueEvaluationResult.h"
+#include "FeatureStateTransition.h"
+#include <mutex>
 
 template<class ResultType>
 class FeatureValueEvaluator {
@@ -35,12 +37,15 @@ public:
 
         usedKeysCollection = newValue ? std::move(newValue->getUsedKeys()) : std::move(UsedKeysCollection());
 
-        isStatic = usedKeysCollection.empty();
+        if (value && usedKeysCollection.empty()) {
+            // Replacing a static expression also replaces its once_flag.
+            staticCache.emplace();
+        } else {
+            staticCache.reset();
+        }
         isZoomDependent = usedKeysCollection.usedKeys.contains(ValueKeys::ZOOM);
         isStateDependant = usedKeysCollection.isStateDependant();
         needsReevaluation = isZoomDependent || isStateDependant;
-
-        staticValue = std::nullopt;
 
         if(isZoomDependent) {
             getZoomRange();
@@ -62,12 +67,19 @@ public:
             return FeatureValueEvaluationResult<ResultType>::constant(defaultValue);
         }
 
-        if (isStatic) {
-            if(!staticValue) {
-                staticValue = value->evaluateOr(context, defaultValue);
+        if constexpr (std::is_floating_point_v<ResultType> || std::is_same_v<ResultType, Color> ||
+                      std::is_same_v<ResultType, Vec2F> || std::is_same_v<ResultType, std::vector<float>>) {
+            if (stateTransition && !usedKeysCollection.featureStateKeys.empty()) {
+                return stateTransition->evaluate(*value, context, defaultValue);
             }
+        }
 
-            return FeatureValueEvaluationResult<ResultType>::constant(*staticValue);
+        if (staticCache) {
+            // Tile workers share the style and can reach its first evaluation together.
+            std::call_once(staticCache->once, [&] {
+                staticCache->result = value->evaluateOr(context, defaultValue);
+            });
+            return FeatureValueEvaluationResult<ResultType>::constant(*staticCache->result);
         }
 
         if(!needsReevaluation) {
@@ -94,13 +106,18 @@ public:
         return value->evaluateOr(context, defaultValue);
     }
 
+    std::shared_ptr<FeatureStateTransition> stateTransition;
+
 private:
+    struct StaticCache {
+        std::once_flag once;
+        std::optional<ResultType> result;
+    };
+
     std::shared_ptr<Value> value;
     UsedKeysCollection usedKeysCollection;
-    std::optional<ResultType> staticValue;
-    std::optional<ResultType> globalValue;
+    std::optional<StaticCache> staticCache;
 
-    bool isStatic = false;
     bool isZoomDependent = false;
     bool usesFullZoomRange = true;
     bool isStateDependant = false;

@@ -9,5 +9,7 @@ expect class KMColorCircleShaderInterface constructor(nativeHandle: Any) {
 
     fun setCircleStyle(fillRed: Float, fillGreen: Float, fillBlue: Float, fillAlpha: Float, strokeRed: Float, strokeGreen: Float, strokeBlue: Float, strokeAlpha: Float, innerRadius: Float)
 
+    fun setSizeType(sizeType: io.openmobilemaps.mapscore.kmp.KMSizeType)
+
     fun asShaderProgramInterface(): KMShaderProgramInterface
 }

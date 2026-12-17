@@ -25,6 +25,10 @@ struct NativeErrorManagerListener : ::djinni::JsInterface<::ErrorManagerListener
 
     static void onTiledLayerErrorStateChanged(const CppType& self, const em::val& w_errors);
 
+    struct JsProxy: ::djinni::JsProxyBase, ::ErrorManagerListener, ::djinni::InstanceTracker<JsProxy> {
+        JsProxy(const em::val& v) : JsProxyBase(v) {}
+        void onTiledLayerErrorStateChanged(const std::vector<::TiledLayerError> & errors) override;
+    };
 };
 
 } // namespace djinni_generated

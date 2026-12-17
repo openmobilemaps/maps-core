@@ -12,6 +12,7 @@
 #include "TaskInterface.h"
 #include "TaskConfig.h"
 #include "SchedulerGraphicsTaskCallbacks.h"
+#include <array>
 #include <atomic>
 #include <condition_variable>
 #include <mutex>
@@ -47,12 +48,21 @@ public:
 
     static void setCurrentThreadName(const std::string& name);
 
+    static void setCurrentThreadBackgroundPriority();
+
+    static void setCurrentThreadForegroundPriority();
+
+    static bool isLowPowerModeEnabled();
+
 private:
     std::thread makeSchedulerThread(size_t index, TaskPriority priority);
     std::thread makeDelayedTasksThread();
-    
+
+    bool defaultQueuesEmpty() const;
+    std::shared_ptr<TaskInterface> popNextDefaultTask();
+
     std::mutex defaultMutex;
-    std::deque<std::shared_ptr<TaskInterface>> defaultQueue;
+    std::array<std::deque<std::shared_ptr<TaskInterface>>, 3> defaultQueues;
     std::condition_variable defaultCv;
 
     bool separateGraphicsQueue;
@@ -61,7 +71,7 @@ private:
     std::mutex graphicsMutex;
 
     std::deque<std::shared_ptr<TaskInterface>> graphicsQueue;
-    static const uint8_t DEFAULT_MIN_NUM_THREADS = 8;
+    static const uint8_t DEFAULT_NUM_THREADS = 4;
     std::vector<std::thread> threads;
 
     using TimeStamp = std::chrono::time_point<std::chrono::system_clock>;

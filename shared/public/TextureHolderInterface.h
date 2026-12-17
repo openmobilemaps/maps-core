@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include "DataRef.hpp"
 #include <cstdint>
 
 class TextureHolderInterface {
@@ -18,6 +19,11 @@ public:
     virtual int32_t getTextureHeight() = 0;
 
     virtual int32_t attachToGraphics() = 0;
+
+    virtual ::djinni::DataRef getTextureRgbaBytes() = 0;
+
+    /** CPU-only pixels, empty when unavailable. Must never wait for or read back the GPU. */
+    virtual ::djinni::DataRef getRetainedTextureRgbaBytes() = 0;
 
     virtual void clearFromGraphics() = 0;
 };

@@ -10,13 +10,15 @@ namespace djinni_generated {
 auto NativeTouchEvent::toCpp(const JsType& j) -> CppType {
     return {::djinni::List<::djinni_generated::NativeVec2F>::Boxed::toCpp(j["pointers"]),
             ::djinni::F32::Boxed::toCpp(j["scrollDelta"]),
-            ::djinni_generated::NativeTouchAction::Boxed::toCpp(j["touchAction"])};
+            ::djinni_generated::NativeTouchAction::Boxed::toCpp(j["touchAction"]),
+            ::djinni::Optional<std::optional, ::djinni::F32>::Boxed::toCpp(j["directTouchScale"])};
 }
 auto NativeTouchEvent::fromCpp(const CppType& c) -> JsType {
     em::val js = em::val::object();
     js.set("pointers", ::djinni::List<::djinni_generated::NativeVec2F>::Boxed::fromCpp(c.pointers));
     js.set("scrollDelta", ::djinni::F32::Boxed::fromCpp(c.scrollDelta));
     js.set("touchAction", ::djinni_generated::NativeTouchAction::Boxed::fromCpp(c.touchAction));
+    js.set("directTouchScale", ::djinni::Optional<std::optional, ::djinni::F32>::Boxed::fromCpp(c.directTouchScale));
     return js;
 }
 

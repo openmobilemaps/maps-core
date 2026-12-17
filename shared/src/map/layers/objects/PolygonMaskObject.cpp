@@ -9,10 +9,12 @@
  */
 
 #include "PolygonMaskObject.h"
+#include <cmath>
+#include <algorithm>
 #include "EarcutVec2D.h"
 #include "PolygonHelper.h"
+#include "RectCoord.h"
 #include <unordered_map>
-#include "TessellationSettings.h"
 
 std::shared_ptr<PolygonMaskObjectInterface>
 PolygonMaskObjectInterface::create(const std::shared_ptr<::GraphicsObjectFactoryInterface> &graphicsObjectFactory,
@@ -25,12 +27,14 @@ PolygonMaskObject::PolygonMaskObject(const std::shared_ptr<GraphicsObjectFactory
                                      const std::shared_ptr<CoordinateConversionHelperInterface> &conversionHelper,
                                      bool is3D)
     : conversionHelper(conversionHelper)
-#if HARDWARE_TESSELLATION_SUPPORTED
-    , polygon(is3D ? graphicsObjectFactory->createPolygonMaskTessellated(is3D) : graphicsObjectFactory->createPolygonMask(is3D))
-#else
-    , polygon(graphicsObjectFactory->createPolygonMask(is3D))
-#endif
-    , is3D(is3D) {}
+    , hardwareTessellationSupported(graphicsObjectFactory->supportsHardwareTessellation())
+    , is3D(is3D) {
+    if (is3D && hardwareTessellationSupported) {
+        polygon = graphicsObjectFactory->createPolygonMaskTessellated(is3D);
+    } else {
+        polygon = graphicsObjectFactory->createPolygonMask(is3D);
+    }
+}
 
 void PolygonMaskObject::setPositions(const std::vector<Coord> &positions,
                                      const Vec3D & origin,
@@ -86,11 +90,25 @@ void PolygonMaskObject::setPolygons(const std::vector<::PolygonCoord> &polygons,
         }
     }
     
-#if !HARDWARE_TESSELLATION_SUPPORTED
-    if (subdivisionFactor) {
+    if (!hardwareTessellationSupported && subdivisionFactor) {
         PolygonHelper::subdivision(vecVertices, indices, *subdivisionFactor);
     }
-#endif
+    // factors above the per-patch limit of 2^5: split the polygons on the CPU into 2^(factor - 5)
+    // pieces per side of their extent, each tessellated with 2^5, like the patch grid of the tiles
+    float hardwareFactor = subdivisionFactor.value_or(0.0f);
+    if (hardwareTessellationSupported && subdivisionFactor && *subdivisionFactor > 5.0f && !vecVertices.empty()) {
+        double minX = vecVertices.front().x, maxX = minX, minY = vecVertices.front().y, maxY = minY;
+        for (const auto &v : vecVertices) {
+            minX = std::min(minX, v.x); maxX = std::max(maxX, v.x);
+            minY = std::min(minY, v.y); maxY = std::max(maxY, v.y);
+        }
+        const double pieces = std::pow(2.0, std::min(*subdivisionFactor, 9.0f) - 5.0f);
+        const double maxSegmentLength = std::max(maxX - minX, maxY - minY) / pieces;
+        if (maxSegmentLength > 0.0) {
+            PolygonHelper::subdivision(vecVertices, indices, maxSegmentLength);
+        }
+        hardwareFactor = 5.0f;
+    }
     
     for (const auto& v : vecVertices) {
         double rx = origin.x;
@@ -109,24 +127,28 @@ void PolygonMaskObject::setPolygons(const std::vector<::PolygonCoord> &polygons,
         vertices.push_back(0.0f);
     #endif
         
-    #if HARDWARE_TESSELLATION_SUPPORTED
-        if (subdivisionFactor) {
+        if (hardwareTessellationSupported && subdivisionFactor) {
             // Frame Coord
             vertices.push_back(v.x);
             vertices.push_back(v.y);
         }
-    #endif
     }
 
     auto attr = SharedBytes((int64_t)vertices.data(), (int32_t)vertices.size(), (int32_t)sizeof(float));
     auto ind = SharedBytes((int64_t)indices.data(), (int32_t)indices.size(), (int32_t)sizeof(uint16_t));
     polygon->setVertices(attr, ind, origin, is3D);
     
-#if HARDWARE_TESSELLATION_SUPPORTED
-    if (subdivisionFactor) {
-        polygon->setSubdivisionFactor((int32_t)(subdivisionFactor.value_or(0.0f)));
+    if (hardwareTessellationSupported && subdivisionFactor) {
+        polygon->setSubdivisionFactor((int32_t)hardwareFactor);
     }
-#endif
+}
+
+void PolygonMaskObject::setTerrainDisplacement(bool enabled, float heightOffset) {
+    if (appliedTerrainDisplacement && appliedTerrainDisplacement->first == enabled && appliedTerrainDisplacement->second == heightOffset) {
+        return;
+    }
+    appliedTerrainDisplacement = std::make_pair(enabled, heightOffset);
+    polygon->setTerrainDisplacement(enabled, heightOffset);
 }
 
 std::shared_ptr<Polygon2dInterface> PolygonMaskObject::getPolygonObject() { return polygon; }

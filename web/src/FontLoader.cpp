@@ -39,7 +39,7 @@ static FontLoaderResult loadFontFromUrls(LoaderInterface &loader, const std::str
             return FontLoaderResult{nullptr, std::nullopt, LoaderStatus::ERROR_OTHER};
         }
     });
-    auto futTexture = loader.loadTextureAsync(fontTextureUrl, std::nullopt);
+    auto futTexture = loader.loadTextureAsync(fontTextureUrl, std::nullopt, /*generateMipmaps=*/false, /*premultiplyAlpha=*/false);
 
     auto manifestResult = futManifest.get();
     if(manifestResult.status != LoaderStatus::OK) {

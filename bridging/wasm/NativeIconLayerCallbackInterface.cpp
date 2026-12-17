@@ -33,6 +33,18 @@ bool NativeIconLayerCallbackInterface::onLongPress(const CppType& self, const em
     }
 }
 
+bool NativeIconLayerCallbackInterface::JsProxy::onClickConfirmed(const std::vector</*not-null*/ std::shared_ptr<::IconInfoInterface>> & icons) {
+    auto ret = callMethod("onClickConfirmed", ::djinni::List<::djinni_generated::NativeIconInfoInterface>::fromCpp(icons));
+    checkError(ret);
+    return ::djinni::Bool::toCpp(ret.as<bool>());
+}
+
+bool NativeIconLayerCallbackInterface::JsProxy::onLongPress(const std::vector</*not-null*/ std::shared_ptr<::IconInfoInterface>> & icons) {
+    auto ret = callMethod("onLongPress", ::djinni::List<::djinni_generated::NativeIconInfoInterface>::fromCpp(icons));
+    checkError(ret);
+    return ::djinni::Bool::toCpp(ret.as<bool>());
+}
+
 EMSCRIPTEN_BINDINGS(_icon_layer_callback_interface) {
     em::class_<::IconLayerCallbackInterface>("IconLayerCallbackInterface")
         .smart_ptr<std::shared_ptr<::IconLayerCallbackInterface>>("IconLayerCallbackInterface")

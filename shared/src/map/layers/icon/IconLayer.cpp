@@ -8,6 +8,7 @@
  *  SPDX-License-Identifier: MPL-2.0
  */
 
+#include <iterator>
 #include "IconLayer.h"
 #include "CameraInterface.h"
 #include "LambdaTask.h"
@@ -427,14 +428,18 @@ void IconLayer::resume() {
 }
 
 void IconLayer::hide() {
-    isHidden = true;
+    if (isHidden.exchange(true)) {
+        return;
+    }
     auto mapInterface = this->mapInterface;
     if (mapInterface)
         mapInterface->invalidate();
 }
 
 void IconLayer::show() {
-    isHidden = false;
+    if (!isHidden.exchange(false)) {
+        return;
+    }
     auto mapInterface = this->mapInterface;
     if (mapInterface)
         mapInterface->invalidate();

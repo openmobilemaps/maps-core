@@ -17,6 +17,7 @@
 #include "Polygon2dInterface.h"
 #include "ShaderProgramInterface.h"
 #include "BaseShaderProgramOpenGl.h"
+#include "TextureAttachment.h"
 #include "opengl_wrapper.h"
 #include <mutex>
 
@@ -43,9 +44,13 @@ class Polygon2dTessellatedOpenGl : public BaseGraphicsObjectOpenGl,
                               int64_t vpMatrix, int64_t mMatrix, const ::Vec3D & origin,
                               double screenPixelAsRealMeterFactor, bool isScreenSpaceCoords) override;
 
+    void setScreenSpaceDepthTestEnabled(bool enabled) override;
+
     void setSubdivisionFactor(int32_t factor) override;
 
     virtual void setVertices(const ::SharedBytes & vertices, const ::SharedBytes & indices, const ::Vec3D & origin, bool is3d) override;
+
+    virtual void setTerrainDisplacement(bool enabled, float heightOffset) override;
 
     virtual std::shared_ptr<GraphicsObjectInterface> asGraphicsObject() override;
 
@@ -74,6 +79,10 @@ protected:
     int is3dHandle;
     int positionHandle;
     int frameCoordHandle;
+
+    bool terrainDisplacementEnabled = false;
+    float terrainDisplacementOffset = 0.0f;
+
     GLuint vao;
     GLuint vertexBuffer;
     std::vector<GLfloat> vertices;
@@ -86,6 +95,7 @@ protected:
     int32_t subdivisionFactor = 0;
 
     bool dataReady = false;
+    bool screenSpaceDepthTestEnabled = false;
     bool ready = false;
     std::recursive_mutex dataMutex;
 

@@ -19,6 +19,10 @@ actual class KMColorCircleShaderInterface actual public constructor(
         native.setCircleStyle(fillRed, fillGreen, fillBlue, fillAlpha, strokeRed, strokeGreen, strokeBlue, strokeAlpha, innerRadius)
     }
 
+    actual fun setSizeType(sizeType: io.openmobilemaps.mapscore.kmp.KMSizeType) {
+        native.setSizeType(sizeType.asPlatform())
+    }
+
     actual fun asShaderProgramInterface(): KMShaderProgramInterface {
         val result = native.asShaderProgramInterface()
         return (result as io.openmobilemaps.mapscore.shared.graphics.shader.ShaderProgramInterface).asKmp()

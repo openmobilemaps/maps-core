@@ -11,5 +11,7 @@ expect class KMCamera3dConfigFactory constructor(nativeHandle: Any) {
         fun getBasicConfig(): KMCamera3dConfig
 
         fun getRestorConfig(): KMCamera3dConfig
+
+        fun getGlobeConfig(closestZoom: Float): KMCamera3dConfig
     }
 }

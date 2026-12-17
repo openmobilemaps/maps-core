@@ -14,9 +14,11 @@ import MapCoreSharedModule
 import simd
 
 final class Quad2d: BaseGraphicsObject, @unchecked Sendable {
+    private let terrain = TerrainMeshBuffers()
     private var verticesBuffer: MTLBuffer?
 
     private var indicesBuffer: MTLBuffer?
+    private let sharedIndexBuffers: Quad2dIndexBuffers
     private var is3d = false
 
     private var indicesCount: Int = 0
@@ -28,15 +30,20 @@ final class Quad2d: BaseGraphicsObject, @unchecked Sendable {
 
     private var stencilState: MTLDepthStencilState?
     private var renderPassStencilState: MTLDepthStencilState?
+    private var renderPassDepthStencilState: MTLDepthStencilState?
 
     private var renderAsMask = false
 
     private var subdivisionFactor: Int32 = 0
+    private var webMercator = false
 
     private var frame: MCQuad3dD?
     private var textureCoordinates: MCRectD?
+    private var indexSubdivision: Int32?
 
     private var nearestSampler: MTLSamplerState
+    // Mipmapped textures (raster tiles) are filtered trilinearly and anisotropically.
+    private let mipmappedSampler: MTLSamplerState
 
     private var samplerToUse = Sampler.magLinear
 
@@ -45,8 +52,10 @@ final class Quad2d: BaseGraphicsObject, @unchecked Sendable {
         label: String = "Quad2d"
     ) {
         self.shader = shader
+        sharedIndexBuffers = metalContext.quadIndexBuffers
         nearestSampler = metalContext.samplerLibrary.value(
             Sampler.magNearest.rawValue)!
+        mipmappedSampler = metalContext.samplerLibrary.value(Sampler.mipAnisotropic.rawValue)!
         super
             .init(
                 device: metalContext.device,
@@ -76,7 +85,7 @@ final class Quad2d: BaseGraphicsObject, @unchecked Sendable {
         guard ready else {
             return false
         }
-        if shader is AlphaShader || shader is RasterShader {
+        if shader is AlphaShader || shader is RasterShader || shader is TerrainHeightFieldBlitShader {
             return texture != nil
         }
         return true
@@ -103,7 +112,7 @@ final class Quad2d: BaseGraphicsObject, @unchecked Sendable {
             let indicesBuffer
         else { return }
 
-        if shader is AlphaShader || shader is RasterShader, texture == nil {
+        if shader is AlphaShader || shader is RasterShader || shader is TerrainHeightFieldBlitShader, texture == nil {
             ready = false
             return
         }
@@ -118,20 +127,26 @@ final class Quad2d: BaseGraphicsObject, @unchecked Sendable {
         if isMasked {
             // Raster and quad models compare against the mask value chosen by the renderer.
             // Inverse reads target the cleared stencil value, which represents the outside area.
-            encoder.setDepthStencilState(maskStencilState(for: renderPass))
+            encoder.setDepthStencilState(terrain.settings != nil && is3d ? maskDepthStencilState(for: renderPass) : maskStencilState(for: renderPass))
             encoder.setStencilReferenceValue(maskStencilReference(for: renderPass))
         } else if renderAsMask {
             applyMaskWriteState(context: context, renderPass: renderPass)
         } else if renderPass.isPassMasked {
             // Self-masked passes use the low stencil bit independently of geometry-mask reads.
-            if renderPassStencilState == nil {
-                renderPassStencilState = self.renderPassMaskStencilState()
+            if terrain.settings != nil && is3d {
+                if renderPassDepthStencilState == nil {
+                    renderPassDepthStencilState = self.renderPassMaskDepthStencilState()
+                }
+                encoder.setDepthStencilState(renderPassDepthStencilState)
+            } else {
+                if renderPassStencilState == nil {
+                    renderPassStencilState = self.renderPassMaskStencilState()
+                }
+                encoder.setDepthStencilState(renderPassStencilState)
             }
-
-            encoder.setDepthStencilState(renderPassStencilState)
             encoder.setStencilReferenceValue(0b0000_0000)
         } else {
-            encoder.setDepthStencilState(context.defaultMask)
+            encoder.setDepthStencilState(terrain.settings != nil && is3d ? context.defaultMaskDepth : context.defaultMask)
         }
 
         if renderAsMask {
@@ -154,20 +169,12 @@ final class Quad2d: BaseGraphicsObject, @unchecked Sendable {
             }
         }
 
-        let originOffsetBuffer = originOffsetBuffers.getNextBuffer(context)
-        if let bufferPointer = originOffsetBuffer?.contents()
-            .assumingMemoryBound(to: simd_float4.self)
-        {
-            bufferPointer.pointee.x = Float(originOffset.x - origin.x)
-            bufferPointer.pointee.y = Float(originOffset.y - origin.y)
-            bufferPointer.pointee.z = Float(originOffset.z - origin.z)
-        } else {
-            fatalError()
-        }
-        encoder.setVertexBuffer(originOffsetBuffer, offset: 0, index: 3)
+        setOriginOffsetBytes(encoder: encoder, origin: origin, index: 3)
 
         if samplerToUse == .magNearest {
             encoder.setFragmentSamplerState(nearestSampler, index: 0)
+        } else if (texture?.mipmapLevelCount ?? 1) > 1 {
+            encoder.setFragmentSamplerState(mipmappedSampler, index: 0)
         } else {
             encoder.setFragmentSamplerState(sampler, index: 0)
         }
@@ -181,6 +188,10 @@ final class Quad2d: BaseGraphicsObject, @unchecked Sendable {
             encoder.setFragmentTexture(texture, index: 1)
         }
 
+        if is3d, terrain.prepare(device: device, hardware: false) {
+            terrain.draw(encoder: encoder, device: device, vp: vpMatrix, model: mMatrix, origin: origin, context: context)
+            return
+        }
         encoder.drawIndexedPrimitives(
             type: .triangle,
             indexCount: indicesCount,
@@ -234,10 +245,33 @@ extension Quad2d: MCQuad2dInterface {
     }
 
     func setSubdivisionFactor(_ factor: Int32) {
-        let (optFrame, optTextureCoordinates) = lock.withCritical {
-            () -> (MCQuad3dD?, MCRectD?) in
+        let (optFrame, optTextureCoordinates, webMercator) = lock.withCritical {
+            () -> (MCQuad3dD?, MCRectD?, Bool) in
+            terrain.setSubdivisionFactor(factor)
+            let factor = max(0, min(factor, 9))
             if self.subdivisionFactor != factor {
                 self.subdivisionFactor = factor
+                return (frame, textureCoordinates, self.webMercator)
+            } else {
+                return (nil, nil, self.webMercator)
+            }
+        }
+        if let frame = optFrame,
+            let textureCoordinates = optTextureCoordinates
+        {
+            setFrame(
+                frame, textureCoordinates: textureCoordinates,
+                origin: self.originOffset, is3d: is3d, webMercator: webMercator)
+        }
+    }
+
+    func setTextureProjection(_ projection: MCTextureProjection) {
+        let enabled = projection == .WEB_MERCATOR
+        // The geometry is subdivided on the CPU, so a change requires rebuilding it.
+        let (optFrame, optTextureCoordinates) = lock.withCritical {
+            () -> (MCQuad3dD?, MCRectD?) in
+            if self.webMercator != enabled {
+                self.webMercator = enabled
                 return (frame, textureCoordinates)
             } else {
                 return (nil, nil)
@@ -248,142 +282,49 @@ extension Quad2d: MCQuad2dInterface {
         {
             setFrame(
                 frame, textureCoordinates: textureCoordinates,
-                origin: self.originOffset, is3d: is3d)
+                origin: self.originOffset, is3d: is3d, webMercator: enabled)
         }
     }
 
     func setFrame(
         _ frame: MCQuad3dD, textureCoordinates: MCRectD, origin: MCVec3D, is3d: Bool
     ) {
-        var vertices: [Vertex3DTexture] = []
-        var indices: [UInt16] = []
+        setFrame(
+            frame, textureCoordinates: textureCoordinates, origin: origin, is3d: is3d,
+            webMercator: lock.withCritical { self.webMercator })
+    }
 
-        let sFactor = lock.withCritical { subdivisionFactor }
-
-        func transform(_ coordinate: MCVec3D) -> MCVec3D {
-            if is3d {
-                let x = 1.0 * sin(coordinate.y) * cos(coordinate.x) - origin.x
-                let y = 1.0 * cos(coordinate.y) - origin.y
-                let z = -1.0 * sin(coordinate.y) * sin(coordinate.x) - origin.z
-                return MCVec3D(x: x, y: y, z: z)
-            } else {
-                let x = coordinate.x - origin.x
-                let y = coordinate.y - origin.y
-                return MCVec3D(x: x, y: y, z: 0)
-            }
-        }
-
-        if sFactor == 0 {
-            /*
-             The quad is made out of 4 vertices as following
-             B----C
-             |    |
-             |    |
-             A----D
-             Where A-C are joined to form two triangles
-             */
-            vertices = [
-                Vertex3DTexture(
-                    position: transform(frame.bottomLeft),
-                    textureU: textureCoordinates.xF,
-                    textureV: textureCoordinates.yF + textureCoordinates.heightF
-                ),  // A
-                Vertex3DTexture(
-                    position: transform(frame.topLeft),
-                    textureU: textureCoordinates.xF,
-                    textureV: textureCoordinates.yF),  // B
-                Vertex3DTexture(
-                    position: transform(frame.topRight),
-                    textureU: textureCoordinates.xF + textureCoordinates.widthF,
-                    textureV: textureCoordinates.yF),  // C
-                Vertex3DTexture(
-                    position: transform(frame.bottomRight),
-                    textureU: textureCoordinates.xF + textureCoordinates.widthF,
-                    textureV: textureCoordinates.yF + textureCoordinates.heightF
-                ),  // D
-            ]
-            indices = [
-                0, 2, 1,  // ACB
-                0, 3, 2,  // ADC
-            ]
-
-        } else {
-
-            let numSubd = Int(pow(2.0, Double(sFactor)))
-
-            let deltaRTop = MCVec3D(
-                x: Double(frame.topRight.x - frame.topLeft.x),
-                y: Double(frame.topRight.y - frame.topLeft.y),
-                z: Double(frame.topRight.z - frame.topLeft.z))
-            let deltaDLeft = MCVec3D(
-                x: Double(frame.bottomLeft.x - frame.topLeft.x),
-                y: Double(frame.bottomLeft.y - frame.topLeft.y),
-                z: Double(frame.bottomLeft.z - frame.topLeft.z))
-            let deltaDRight = MCVec3D(
-                x: Double(frame.bottomRight.x - frame.topRight.x),
-                y: Double(frame.bottomRight.y - frame.topRight.y),
-                z: Double(frame.bottomRight.z - frame.topRight.z))
-
-            for iR in 0...numSubd {
-                let pcR = Double(iR) / Double(numSubd)
-                let originX = frame.topLeft.x + pcR * deltaRTop.x
-                let originY = frame.topLeft.y + pcR * deltaRTop.y
-                let originZ = frame.topLeft.z + pcR * deltaRTop.z
-                for iD in 0...numSubd {
-                    let pcD = Double(iD) / Double(numSubd)
-                    let deltaDX =
-                        pcD * ((1.0 - pcR) * deltaDLeft.x + pcR * deltaDRight.x)
-                    let deltaDY =
-                        pcD * ((1.0 - pcR) * deltaDLeft.y + pcR * deltaDRight.y)
-                    let deltaDZ =
-                        pcD * ((1.0 - pcR) * deltaDLeft.z + pcR * deltaDRight.z)
-
-                    let u: Float = Float(
-                        textureCoordinates.x + pcR * textureCoordinates.width)
-                    let v: Float = Float(
-                        textureCoordinates.y + pcD * textureCoordinates.height)
-
-                    vertices.append(
-                        Vertex3DTexture(
-                            position: transform(
-                                .init(
-                                    x: originX + deltaDX, y: originY + deltaDY,
-                                    z: originZ + deltaDZ)), textureU: u,
-                            textureV: v))
-
-                    if iR < numSubd && iD < numSubd {
-                        let baseInd = UInt16(iD + (iR * (numSubd + 1)))
-                        let baseIndNextCol = UInt16(
-                            baseInd + UInt16(numSubd + 1))
-                        indices.append(contentsOf: [
-                            baseInd, baseInd + 1, baseIndNextCol + 1, baseInd,
-                            baseIndNextCol + 1, baseIndNextCol,
-                        ])
-                    }
-                }
-            }
-        }
+    private func setFrame(
+        _ frame: MCQuad3dD, textureCoordinates: MCRectD, origin: MCVec3D, is3d: Bool,
+        webMercator: Bool
+    ) {
+        let sFactor = lock.withCritical { terrain.settings == nil ? subdivisionFactor : 0 }
+        let geometry = Quad2dGeometry(
+            frame: frame, texture: textureCoordinates, origin: origin, is3d: is3d,
+            webMercator: webMercator, subdivision: sFactor)
+        let vertices = geometry.vertices()
 
         lock.withCritical {
             self.is3d = is3d
             self.originOffset = origin
+            if is3d, sFactor == 0 {
+                terrain.webMercator = webMercator
+                terrain.setSoftwareGeometry(vertices.withUnsafeBytes { Data($0) }, indices: Data(), origin: origin, quad: true)
+            }
             self.frame = frame
             self.textureCoordinates = textureCoordinates
             self.verticesBuffer.copyOrCreate(
                 bytes: vertices,
                 length: MemoryLayout<Vertex3DTexture>.stride * vertices.count,
                 device: device)
-            self.indicesBuffer.copyOrCreate(
-                bytes: indices,
-                length: MemoryLayout<UInt16>.stride * indices.count,
-                device: device)
-            if self.verticesBuffer != nil, self.indicesBuffer != nil {
-                self.indicesCount = indices.count
-                assert(
-                    self.indicesCount * 2 == MemoryLayout<UInt16>.stride
-                        * indices.count)
+            if indexSubdivision != sFactor || indicesBuffer == nil {
+                indicesBuffer = sharedIndexBuffers.buffer(subdivision: sFactor)
+                indexSubdivision = indicesBuffer == nil ? nil : sFactor
+            }
+            if verticesBuffer != nil, indicesBuffer != nil {
+                indicesCount = sFactor == 0 ? 6 : (1 << Int(sFactor)) * (1 << Int(sFactor)) * 6
             } else {
-                self.indicesCount = 0
+                indicesCount = 0
             }
         }
     }
@@ -401,30 +342,24 @@ extension Quad2d: MCQuad2dInterface {
         }
     }
 
-    func loadDualTexture(
+    func loadTextures(
         _ context: MCRenderingContextInterface?,
         textureHolder: MCTextureHolderInterface?,
-        elevationHolder: MCTextureHolderInterface?
+        lookupHolder: MCTextureHolderInterface?
     ) {
+        // The flat quad has no elevation stage; the lookup sprite is the only secondary texture.
         guard let textureHolder = textureHolder as? TextureHolder else {
             fatalError("unexpected TextureHolder")
         }
-        let lookupHolder = elevationHolder as? TextureHolder
+        let lookupHolder = lookupHolder as? TextureHolder
         lock.withCritical {
             texture = textureHolder.texture
             lookupTexture = lookupHolder?.texture
         }
     }
 
-    func loadTextures(
-        _ context: MCRenderingContextInterface?,
-        textureHolder: MCTextureHolderInterface?,
-        lookupHolder: MCTextureHolderInterface?,
-        elevationHolder: MCTextureHolderInterface?
-    ) {
-        // The flat quad has no elevation stage; the lookup sprite is the only secondary texture.
-        loadDualTexture(context, textureHolder: textureHolder, elevationHolder: lookupHolder)
-    }
+    // terrain displacement is only supported by Quad2dTessellatedDisplaced
+    func setTerrainDisplacement(_ enabled: Bool, heightOffset: Float) {}
 
     func removeTexture() {
         lock.withCritical {

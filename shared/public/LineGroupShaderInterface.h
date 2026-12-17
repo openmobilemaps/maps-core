@@ -12,6 +12,12 @@ class LineGroupShaderInterface {
 public:
     virtual ~LineGroupShaderInterface() = default;
 
+    /** 256 premultiplied RGBA float samples; empty disables the gradient. */
+    virtual void setGradient(const ::SharedBytes & colors) = 0;
+
+    /** Enable progress rendering before setup; eight floats: trim start/end, fades, premultiplied RGBA. */
+    virtual void setLineTrim(const ::SharedBytes & properties) = 0;
+
     virtual void setStyles(const ::SharedBytes & styles) = 0;
 
     virtual void setDashingScaleFactor(float factor) = 0;

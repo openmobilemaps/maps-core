@@ -35,10 +35,14 @@ static_assert(__has_feature(objc_arc), "Djinni requires ARC to be enabled for th
 }
 
 - (nonnull MCTextureLoaderResult *)loadTexture:(nonnull NSString *)url
-                                          etag:(nullable NSString *)etag {
+                                          etag:(nullable NSString *)etag
+                               generateMipmaps:(BOOL)generateMipmaps
+                              premultiplyAlpha:(BOOL)premultiplyAlpha {
     try {
         auto objcpp_result_ = _cppRefHandle.get()->loadTexture(::djinni::String::toCpp(url),
-                                                               ::djinni::Optional<std::optional, ::djinni::String>::toCpp(etag));
+                                                               ::djinni::Optional<std::optional, ::djinni::String>::toCpp(etag),
+                                                               ::djinni::Bool::toCpp(generateMipmaps),
+                                                               ::djinni::Bool::toCpp(premultiplyAlpha));
         return ::djinni_generated::TextureLoaderResult::fromCpp(objcpp_result_);
     } DJINNI_TRANSLATE_EXCEPTIONS()
 }
@@ -53,10 +57,14 @@ static_assert(__has_feature(objc_arc), "Djinni requires ARC to be enabled for th
 }
 
 - (nonnull DJFuture<MCTextureLoaderResult *> *)loadTextureAsync:(nonnull NSString *)url
-                                                           etag:(nullable NSString *)etag {
+                                                           etag:(nullable NSString *)etag
+                                                generateMipmaps:(BOOL)generateMipmaps
+                                               premultiplyAlpha:(BOOL)premultiplyAlpha {
     try {
         auto objcpp_result_ = _cppRefHandle.get()->loadTextureAsync(::djinni::String::toCpp(url),
-                                                                    ::djinni::Optional<std::optional, ::djinni::String>::toCpp(etag));
+                                                                    ::djinni::Optional<std::optional, ::djinni::String>::toCpp(etag),
+                                                                    ::djinni::Bool::toCpp(generateMipmaps),
+                                                                    ::djinni::Bool::toCpp(premultiplyAlpha));
         return ::djinni::FutureAdaptor<::djinni_generated::TextureLoaderResult>::fromCpp(std::move(objcpp_result_));
     } DJINNI_TRANSLATE_EXCEPTIONS()
 }
@@ -67,6 +75,13 @@ static_assert(__has_feature(objc_arc), "Djinni requires ARC to be enabled for th
         auto objcpp_result_ = _cppRefHandle.get()->loadDataAsync(::djinni::String::toCpp(url),
                                                                  ::djinni::Optional<std::optional, ::djinni::String>::toCpp(etag));
         return ::djinni::FutureAdaptor<::djinni_generated::DataLoaderResult>::fromCpp(std::move(objcpp_result_));
+    } DJINNI_TRANSLATE_EXCEPTIONS()
+}
+
+- (nullable NSNumber *)hasCached:(nonnull NSString *)url {
+    try {
+        auto objcpp_result_ = _cppRefHandle.get()->hasCached(::djinni::String::toCpp(url));
+        return ::djinni::Optional<std::optional, ::djinni::Bool>::fromCpp(objcpp_result_);
     } DJINNI_TRANSLATE_EXCEPTIONS()
 }
 
@@ -85,11 +100,13 @@ class LoaderInterface::ObjcProxy final
     friend class ::djinni_generated::LoaderInterface;
 public:
     using ObjcProxyBase::ObjcProxyBase;
-    ::TextureLoaderResult loadTexture(const std::string & c_url, const std::optional<std::string> & c_etag) override
+    ::TextureLoaderResult loadTexture(const std::string & c_url, const std::optional<std::string> & c_etag, bool c_generateMipmaps, bool c_premultiplyAlpha) override
     {
         @autoreleasepool {
             auto objcpp_result_ = [djinni_private_get_proxied_objc_object() loadTexture:(::djinni::String::fromCpp(c_url))
-                                                                                   etag:(::djinni::Optional<std::optional, ::djinni::String>::fromCpp(c_etag))];
+                                                                                   etag:(::djinni::Optional<std::optional, ::djinni::String>::fromCpp(c_etag))
+                                                                        generateMipmaps:(::djinni::Bool::fromCpp(c_generateMipmaps))
+                                                                       premultiplyAlpha:(::djinni::Bool::fromCpp(c_premultiplyAlpha))];
             return ::djinni_generated::TextureLoaderResult::toCpp(objcpp_result_);
         }
     }
@@ -101,11 +118,13 @@ public:
             return ::djinni_generated::DataLoaderResult::toCpp(objcpp_result_);
         }
     }
-    ::djinni::Future<::TextureLoaderResult> loadTextureAsync(const std::string & c_url, const std::optional<std::string> & c_etag) override
+    ::djinni::Future<::TextureLoaderResult> loadTextureAsync(const std::string & c_url, const std::optional<std::string> & c_etag, bool c_generateMipmaps, bool c_premultiplyAlpha) override
     {
         @autoreleasepool {
             auto objcpp_result_ = [djinni_private_get_proxied_objc_object() loadTextureAsync:(::djinni::String::fromCpp(c_url))
-                                                                                        etag:(::djinni::Optional<std::optional, ::djinni::String>::fromCpp(c_etag))];
+                                                                                        etag:(::djinni::Optional<std::optional, ::djinni::String>::fromCpp(c_etag))
+                                                                             generateMipmaps:(::djinni::Bool::fromCpp(c_generateMipmaps))
+                                                                            premultiplyAlpha:(::djinni::Bool::fromCpp(c_premultiplyAlpha))];
             return ::djinni::FutureAdaptor<::djinni_generated::TextureLoaderResult>::toCpp(objcpp_result_);
         }
     }
@@ -115,6 +134,13 @@ public:
             auto objcpp_result_ = [djinni_private_get_proxied_objc_object() loadDataAsync:(::djinni::String::fromCpp(c_url))
                                                                                      etag:(::djinni::Optional<std::optional, ::djinni::String>::fromCpp(c_etag))];
             return ::djinni::FutureAdaptor<::djinni_generated::DataLoaderResult>::toCpp(objcpp_result_);
+        }
+    }
+    std::optional<bool> hasCached(const std::string & c_url) override
+    {
+        @autoreleasepool {
+            auto objcpp_result_ = [djinni_private_get_proxied_objc_object() hasCached:(::djinni::String::fromCpp(c_url))];
+            return ::djinni::Optional<std::optional, ::djinni::Bool>::toCpp(objcpp_result_);
         }
     }
     void cancel(const std::string & c_url) override

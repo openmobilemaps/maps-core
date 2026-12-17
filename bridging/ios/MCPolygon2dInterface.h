@@ -10,12 +10,26 @@
 
 @protocol MCPolygon2dInterface
 
+/**
+ * Read-only depth testing for unmasked screen-space draws. Disabled by default.
+ * Does not affect world-space polygons or mask draws, and never writes depth.
+ */
+- (void)setScreenSpaceDepthTestEnabled:(BOOL)enabled;
+
 - (void)setVertices:(nonnull MCSharedBytes *)vertices
             indices:(nonnull MCSharedBytes *)indices
              origin:(nonnull MCVec3D *)origin
                is3d:(BOOL)is3d;
 
 - (void)setSubdivisionFactor:(int32_t)factor;
+
+/**
+ * Drapes the object onto the terrain height field bound by the rendering context (3d only): its
+ * vertices are lifted by the field height minus heightOffset (render system units). Disabled
+ * objects stay on the sphere.
+ */
+- (void)setTerrainDisplacement:(BOOL)enabled
+                  heightOffset:(float)heightOffset;
 
 - (nullable id<MCGraphicsObjectInterface>)asGraphicsObject;
 

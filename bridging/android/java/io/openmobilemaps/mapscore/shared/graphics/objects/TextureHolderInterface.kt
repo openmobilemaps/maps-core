@@ -18,6 +18,11 @@ abstract class TextureHolderInterface {
 
     abstract fun attachToGraphics(): Int
 
+    abstract fun getTextureRgbaBytes(): java.nio.ByteBuffer
+
+    /** CPU-only pixels, empty when unavailable. Must never wait for or read back the GPU. */
+    abstract fun getRetainedTextureRgbaBytes(): java.nio.ByteBuffer
+
     abstract fun clearFromGraphics()
 
     public class CppProxy : TextureHolderInterface {
@@ -64,6 +69,18 @@ abstract class TextureHolderInterface {
             return native_attachToGraphics(this.nativeRef)
         }
         private external fun native_attachToGraphics(_nativeRef: Long): Int
+
+        override fun getTextureRgbaBytes(): java.nio.ByteBuffer {
+            assert(!this.destroyed.get()) { error("trying to use a destroyed object") }
+            return native_getTextureRgbaBytes(this.nativeRef)
+        }
+        private external fun native_getTextureRgbaBytes(_nativeRef: Long): java.nio.ByteBuffer
+
+        override fun getRetainedTextureRgbaBytes(): java.nio.ByteBuffer {
+            assert(!this.destroyed.get()) { error("trying to use a destroyed object") }
+            return native_getRetainedTextureRgbaBytes(this.nativeRef)
+        }
+        private external fun native_getRetainedTextureRgbaBytes(_nativeRef: Long): java.nio.ByteBuffer
 
         override fun clearFromGraphics() {
             assert(!this.destroyed.get()) { error("trying to use a destroyed object") }

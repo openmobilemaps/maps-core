@@ -10,11 +10,14 @@ abstract class Tiled2dMapVectorLayerInterface {
 
     companion object {
         @JvmStatic
-        external fun createFromStyleJson(layerName: String, styleJsonUrl: String, loaders: ArrayList<io.openmobilemaps.mapscore.shared.map.loader.LoaderInterface>, fontLoader: io.openmobilemaps.mapscore.shared.map.loader.FontLoaderInterface): Tiled2dMapVectorLayerInterface
+        external fun createFromStyleJson(layerName: String, styleJsonUrl: String, loaders: ArrayList<io.openmobilemaps.mapscore.shared.map.loader.LoaderInterface>, fontLoader: io.openmobilemaps.mapscore.shared.map.loader.FontLoaderInterface?): Tiled2dMapVectorLayerInterface?
 
         @JvmStatic
-        external fun createExplicitly(layerName: String, styleJson: String?, localStyleJson: Boolean?, loaders: ArrayList<io.openmobilemaps.mapscore.shared.map.loader.LoaderInterface>, fontLoader: io.openmobilemaps.mapscore.shared.map.loader.FontLoaderInterface, localDataProvider: Tiled2dMapVectorLayerLocalDataProviderInterface?, customZoomInfo: io.openmobilemaps.mapscore.shared.map.layers.tiled.Tiled2dMapZoomInfo?, symbolDelegate: Tiled2dMapVectorLayerSymbolDelegateInterface?, sourceUrlParams: HashMap<String, String>?): Tiled2dMapVectorLayerInterface
+        external fun createExplicitly(layerName: String, styleJson: String?, localStyleJson: Boolean?, loaders: ArrayList<io.openmobilemaps.mapscore.shared.map.loader.LoaderInterface>, fontLoader: io.openmobilemaps.mapscore.shared.map.loader.FontLoaderInterface?, localDataProvider: Tiled2dMapVectorLayerLocalDataProviderInterface?, zoomInfoOverrides: io.openmobilemaps.mapscore.shared.map.layers.tiled.Tiled2dMapZoomInfoOverrides?, symbolDelegate: Tiled2dMapVectorLayerSymbolDelegateInterface?, sourceUrlParams: HashMap<String, String>?): Tiled2dMapVectorLayerInterface?
     }
+
+    /** Configure a raster style sublayer by its style layer id before attachment. */
+    abstract fun setRasterRendering(layerIdentifier: String, rendering: io.openmobilemaps.mapscore.shared.map.layers.tiled.raster.RasterRenderingInterface?)
 
     abstract fun setSelectionDelegate(selectionDelegate: Tiled2dMapVectorLayerSelectionCallbackInterface?)
 
@@ -42,6 +45,13 @@ abstract class Tiled2dMapVectorLayerInterface {
 
     abstract fun reloadLocalDataSource(sourceName: String, geoJson: String)
 
+    /**
+     * Replace a local source with Geobuf bytes. May be called before the style loads;
+     * the latest local update for each source wins across both formats.
+     * Malformed data leaves the current geometry unchanged.
+     */
+    abstract fun reloadLocalGeobufDataSource(sourceName: String, data: java.nio.ByteBuffer)
+
     abstract fun performClick(coord: io.openmobilemaps.mapscore.shared.map.coordinates.Coord)
 
     public class CppProxy : Tiled2dMapVectorLayerInterface {
@@ -58,6 +68,12 @@ abstract class Tiled2dMapVectorLayerInterface {
             @JvmStatic
             external fun nativeDestroy(nativeRef: Long)
         }
+
+        override fun setRasterRendering(layerIdentifier: String, rendering: io.openmobilemaps.mapscore.shared.map.layers.tiled.raster.RasterRenderingInterface?) {
+            assert(!this.destroyed.get()) { error("trying to use a destroyed object") }
+            native_setRasterRendering(this.nativeRef, layerIdentifier, rendering)
+        }
+        private external fun native_setRasterRendering(_nativeRef: Long, layerIdentifier: String, rendering: io.openmobilemaps.mapscore.shared.map.layers.tiled.raster.RasterRenderingInterface?)
 
         override fun setSelectionDelegate(selectionDelegate: Tiled2dMapVectorLayerSelectionCallbackInterface?) {
             assert(!this.destroyed.get()) { error("trying to use a destroyed object") }
@@ -136,6 +152,12 @@ abstract class Tiled2dMapVectorLayerInterface {
             native_reloadLocalDataSource(this.nativeRef, sourceName, geoJson)
         }
         private external fun native_reloadLocalDataSource(_nativeRef: Long, sourceName: String, geoJson: String)
+
+        override fun reloadLocalGeobufDataSource(sourceName: String, data: java.nio.ByteBuffer) {
+            assert(!this.destroyed.get()) { error("trying to use a destroyed object") }
+            native_reloadLocalGeobufDataSource(this.nativeRef, sourceName, data)
+        }
+        private external fun native_reloadLocalGeobufDataSource(_nativeRef: Long, sourceName: String, data: java.nio.ByteBuffer)
 
         override fun performClick(coord: io.openmobilemaps.mapscore.shared.map.coordinates.Coord) {
             assert(!this.destroyed.get()) { error("trying to use a destroyed object") }

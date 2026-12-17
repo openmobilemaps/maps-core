@@ -17,13 +17,15 @@ NativeLoaderInterface::JavaProxy::JavaProxy(JniType j) : Handle(::djinni::jniGet
 
 NativeLoaderInterface::JavaProxy::~JavaProxy() = default;
 
-::TextureLoaderResult NativeLoaderInterface::JavaProxy::loadTexture(const std::string & c_url, const std::optional<std::string> & c_etag) {
+::TextureLoaderResult NativeLoaderInterface::JavaProxy::loadTexture(const std::string & c_url, const std::optional<std::string> & c_etag, bool c_generateMipmaps, bool c_premultiplyAlpha) {
     auto jniEnv = ::djinni::jniGetThreadEnv();
     ::djinni::JniLocalScope jscope(jniEnv, 10);
     const auto& data = ::djinni::JniClass<::djinni_generated::NativeLoaderInterface>::get();
     auto jret = jniEnv->CallObjectMethod(Handle::get().get(), data.method_loadTexture,
                                          ::djinni::get(::djinni::String::fromCpp(jniEnv, c_url)),
-                                         ::djinni::get(::djinni::Optional<std::optional, ::djinni::String>::fromCpp(jniEnv, c_etag)));
+                                         ::djinni::get(::djinni::Optional<std::optional, ::djinni::String>::fromCpp(jniEnv, c_etag)),
+                                         ::djinni::get(::djinni::Bool::fromCpp(jniEnv, c_generateMipmaps)),
+                                         ::djinni::get(::djinni::Bool::fromCpp(jniEnv, c_premultiplyAlpha)));
     ::djinni::jniExceptionCheck(jniEnv);
     return ::djinni_generated::NativeTextureLoaderResult::toCpp(jniEnv, jret);
 }
@@ -37,13 +39,15 @@ NativeLoaderInterface::JavaProxy::~JavaProxy() = default;
     ::djinni::jniExceptionCheck(jniEnv);
     return ::djinni_generated::NativeDataLoaderResult::toCpp(jniEnv, jret);
 }
-::djinni::Future<::TextureLoaderResult> NativeLoaderInterface::JavaProxy::loadTextureAsync(const std::string & c_url, const std::optional<std::string> & c_etag) {
+::djinni::Future<::TextureLoaderResult> NativeLoaderInterface::JavaProxy::loadTextureAsync(const std::string & c_url, const std::optional<std::string> & c_etag, bool c_generateMipmaps, bool c_premultiplyAlpha) {
     auto jniEnv = ::djinni::jniGetThreadEnv();
     ::djinni::JniLocalScope jscope(jniEnv, 10);
     const auto& data = ::djinni::JniClass<::djinni_generated::NativeLoaderInterface>::get();
     auto jret = jniEnv->CallObjectMethod(Handle::get().get(), data.method_loadTextureAsync,
                                          ::djinni::get(::djinni::String::fromCpp(jniEnv, c_url)),
-                                         ::djinni::get(::djinni::Optional<std::optional, ::djinni::String>::fromCpp(jniEnv, c_etag)));
+                                         ::djinni::get(::djinni::Optional<std::optional, ::djinni::String>::fromCpp(jniEnv, c_etag)),
+                                         ::djinni::get(::djinni::Bool::fromCpp(jniEnv, c_generateMipmaps)),
+                                         ::djinni::get(::djinni::Bool::fromCpp(jniEnv, c_premultiplyAlpha)));
     ::djinni::jniExceptionCheck(jniEnv);
     return ::djinni::FutureAdaptor<::djinni_generated::NativeTextureLoaderResult>::toCpp(jniEnv, jret);
 }
@@ -56,6 +60,15 @@ NativeLoaderInterface::JavaProxy::~JavaProxy() = default;
                                          ::djinni::get(::djinni::Optional<std::optional, ::djinni::String>::fromCpp(jniEnv, c_etag)));
     ::djinni::jniExceptionCheck(jniEnv);
     return ::djinni::FutureAdaptor<::djinni_generated::NativeDataLoaderResult>::toCpp(jniEnv, jret);
+}
+std::optional<bool> NativeLoaderInterface::JavaProxy::hasCached(const std::string & c_url) {
+    auto jniEnv = ::djinni::jniGetThreadEnv();
+    ::djinni::JniLocalScope jscope(jniEnv, 10);
+    const auto& data = ::djinni::JniClass<::djinni_generated::NativeLoaderInterface>::get();
+    auto jret = jniEnv->CallObjectMethod(Handle::get().get(), data.method_hasCached,
+                                         ::djinni::get(::djinni::String::fromCpp(jniEnv, c_url)));
+    ::djinni::jniExceptionCheck(jniEnv);
+    return ::djinni::Optional<std::optional, ::djinni::Bool>::toCpp(jniEnv, jret);
 }
 void NativeLoaderInterface::JavaProxy::cancel(const std::string & c_url) {
     auto jniEnv = ::djinni::jniGetThreadEnv();
@@ -73,12 +86,14 @@ CJNIEXPORT void JNICALL Java_io_openmobilemaps_mapscore_shared_map_loader_Loader
     } JNI_TRANSLATE_EXCEPTIONS_RETURN(jniEnv, )
 }
 
-CJNIEXPORT jobject JNICALL Java_io_openmobilemaps_mapscore_shared_map_loader_LoaderInterface_00024CppProxy_native_1loadTexture(JNIEnv* jniEnv, jobject /*this*/, jlong nativeRef, jstring j_url, jstring j_etag)
+CJNIEXPORT jobject JNICALL Java_io_openmobilemaps_mapscore_shared_map_loader_LoaderInterface_00024CppProxy_native_1loadTexture(JNIEnv* jniEnv, jobject /*this*/, jlong nativeRef, jstring j_url, jstring j_etag, jboolean j_generateMipmaps, jboolean j_premultiplyAlpha)
 {
     try {
         const auto& ref = ::djinni::objectFromHandleAddress<::LoaderInterface>(nativeRef);
         auto r = ref->loadTexture(::djinni::String::toCpp(jniEnv, j_url),
-                                  ::djinni::Optional<std::optional, ::djinni::String>::toCpp(jniEnv, j_etag));
+                                  ::djinni::Optional<std::optional, ::djinni::String>::toCpp(jniEnv, j_etag),
+                                  ::djinni::Bool::toCpp(jniEnv, j_generateMipmaps),
+                                  ::djinni::Bool::toCpp(jniEnv, j_premultiplyAlpha));
         return ::djinni::release(::djinni_generated::NativeTextureLoaderResult::fromCpp(jniEnv, r));
     } JNI_TRANSLATE_EXCEPTIONS_RETURN(jniEnv, 0 /* value doesn't matter */)
 }
@@ -93,12 +108,14 @@ CJNIEXPORT jobject JNICALL Java_io_openmobilemaps_mapscore_shared_map_loader_Loa
     } JNI_TRANSLATE_EXCEPTIONS_RETURN(jniEnv, 0 /* value doesn't matter */)
 }
 
-CJNIEXPORT ::djinni::FutureAdaptor<::djinni_generated::NativeTextureLoaderResult>::JniType JNICALL Java_io_openmobilemaps_mapscore_shared_map_loader_LoaderInterface_00024CppProxy_native_1loadTextureAsync(JNIEnv* jniEnv, jobject /*this*/, jlong nativeRef, jstring j_url, jstring j_etag)
+CJNIEXPORT ::djinni::FutureAdaptor<::djinni_generated::NativeTextureLoaderResult>::JniType JNICALL Java_io_openmobilemaps_mapscore_shared_map_loader_LoaderInterface_00024CppProxy_native_1loadTextureAsync(JNIEnv* jniEnv, jobject /*this*/, jlong nativeRef, jstring j_url, jstring j_etag, jboolean j_generateMipmaps, jboolean j_premultiplyAlpha)
 {
     try {
         const auto& ref = ::djinni::objectFromHandleAddress<::LoaderInterface>(nativeRef);
         auto r = ref->loadTextureAsync(::djinni::String::toCpp(jniEnv, j_url),
-                                       ::djinni::Optional<std::optional, ::djinni::String>::toCpp(jniEnv, j_etag));
+                                       ::djinni::Optional<std::optional, ::djinni::String>::toCpp(jniEnv, j_etag),
+                                       ::djinni::Bool::toCpp(jniEnv, j_generateMipmaps),
+                                       ::djinni::Bool::toCpp(jniEnv, j_premultiplyAlpha));
         return ::djinni::release(::djinni::FutureAdaptor<::djinni_generated::NativeTextureLoaderResult>::fromCpp(jniEnv, std::move(r)));
     } JNI_TRANSLATE_EXCEPTIONS_RETURN(jniEnv, 0 /* value doesn't matter */)
 }
@@ -110,6 +127,15 @@ CJNIEXPORT ::djinni::FutureAdaptor<::djinni_generated::NativeDataLoaderResult>::
         auto r = ref->loadDataAsync(::djinni::String::toCpp(jniEnv, j_url),
                                     ::djinni::Optional<std::optional, ::djinni::String>::toCpp(jniEnv, j_etag));
         return ::djinni::release(::djinni::FutureAdaptor<::djinni_generated::NativeDataLoaderResult>::fromCpp(jniEnv, std::move(r)));
+    } JNI_TRANSLATE_EXCEPTIONS_RETURN(jniEnv, 0 /* value doesn't matter */)
+}
+
+CJNIEXPORT jobject JNICALL Java_io_openmobilemaps_mapscore_shared_map_loader_LoaderInterface_00024CppProxy_native_1hasCached(JNIEnv* jniEnv, jobject /*this*/, jlong nativeRef, jstring j_url)
+{
+    try {
+        const auto& ref = ::djinni::objectFromHandleAddress<::LoaderInterface>(nativeRef);
+        auto r = ref->hasCached(::djinni::String::toCpp(jniEnv, j_url));
+        return ::djinni::release(::djinni::Optional<std::optional, ::djinni::Bool>::fromCpp(jniEnv, r));
     } JNI_TRANSLATE_EXCEPTIONS_RETURN(jniEnv, 0 /* value doesn't matter */)
 }
 

@@ -55,6 +55,7 @@ public extension Int64 {
     }
 }
 
+@available(macOS 11.0, *)
 public extension Color {
     func toVectorLayerFeatureValue() -> MCVectorLayerFeatureInfoValue {
         return PlatformColor(self).toVectorLayerFeatureValue()

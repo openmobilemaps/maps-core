@@ -8,6 +8,12 @@
 
 @protocol MCLineGroupShaderInterface
 
+/** 256 premultiplied RGBA float samples; empty disables the gradient. */
+- (void)setGradient:(nonnull MCSharedBytes *)colors;
+
+/** Enable progress rendering before setup; eight floats: trim start/end, fades, premultiplied RGBA. */
+- (void)setLineTrim:(nonnull MCSharedBytes *)properties;
+
 - (void)setStyles:(nonnull MCSharedBytes *)styles;
 
 - (void)setDashingScaleFactor:(float)factor;

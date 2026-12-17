@@ -7,15 +7,17 @@ expect interface KMQuad2dInterface {
 
     fun setFrame(frame: io.openmobilemaps.mapscore.kmp.KMQuad3dD, textureCoordinates: io.openmobilemaps.mapscore.kmp.KMRectD, origin: io.openmobilemaps.mapscore.kmp.KMVec3D, is3d: Boolean)
 
+    fun setTextureProjection(projection: KMTextureProjection)
+
     fun setSubdivisionFactor(factor: Int)
 
     fun setMinMagFilter(filterType: KMTextureFilterType)
 
     fun loadTexture(context: io.openmobilemaps.mapscore.kmp.KMRenderingContextInterface, textureHolder: KMTextureHolderInterface)
 
-    fun loadDualTexture(context: io.openmobilemaps.mapscore.kmp.KMRenderingContextInterface, textureHolder: KMTextureHolderInterface, elevationHolder: KMTextureHolderInterface?)
+    fun loadTextures(context: io.openmobilemaps.mapscore.kmp.KMRenderingContextInterface, textureHolder: KMTextureHolderInterface, lookupHolder: KMTextureHolderInterface?)
 
-    fun loadTextures(context: io.openmobilemaps.mapscore.kmp.KMRenderingContextInterface, textureHolder: KMTextureHolderInterface, lookupHolder: KMTextureHolderInterface?, elevationHolder: KMTextureHolderInterface?)
+    fun setTerrainDisplacement(enabled: Boolean, heightOffset: Float)
 
     fun removeTexture()
 

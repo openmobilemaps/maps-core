@@ -12,12 +12,15 @@
 
 #include "SchedulerInterface.h"
 #include "TouchHandlerInterface.h"
+#include "TouchHandlerInternalAccess.h"
 #include "Vec2F.h"
+#include "TwoFingerTiltGesture.h"
+#include "TiltGestureTarget.h"
 #include <list>
 #include <map>
 #include <mutex>
 
-class DefaultTouchHandler : public TouchHandlerInterface {
+class DefaultTouchHandler : public TouchHandlerInterface, public TouchHandlerInternalAccess {
 
 public:
     DefaultTouchHandler(const std::shared_ptr<SchedulerInterface> SchedulerInterface, float density);
@@ -30,9 +33,12 @@ public:
 
     virtual void insertListener(const std::shared_ptr<TouchInterface> &listener, int32_t index) override;
 
+    void insertInternalListener(const std::shared_ptr<TouchInterface> &listener, Priority priority) override;
+
 private:
+    void insertListenerAtPriority(const std::shared_ptr<TouchInterface> &listener, int64_t index);
     struct ListenerEntry {
-        int32_t index;
+        int64_t index;
         std::shared_ptr<TouchInterface> listener;
     };
 
@@ -64,7 +70,8 @@ private:
 
     void handleTwoFingerDown();
 
-    void handleTwoFingerMove(std::tuple<Vec2F, Vec2F> oldpointer, std::tuple<Vec2F, Vec2F> pointer);
+    void handleTwoFingerMove(std::tuple<Vec2F, Vec2F> oldpointer, std::tuple<Vec2F, Vec2F> pointer,
+                             const std::shared_ptr<TouchInterface> &firstListener = nullptr);
 
     void handleTwoFingerUp(std::tuple<Vec2F, Vec2F> doubleTouchPointer);
 
@@ -73,6 +80,18 @@ private:
     std::recursive_mutex stateMutex;
 
     void checkState();
+    bool handleDirectTouch(const TouchEvent &event);
+    bool offerTwoFingerMoveAheadOfTiltTarget(const std::tuple<Vec2F, Vec2F> &oldPointer, const std::tuple<Vec2F, Vec2F> &newPointer);
+    std::optional<TwoFingerTiltGesture> directTilt;
+    std::shared_ptr<TiltGestureTarget> tiltTarget;
+    std::shared_ptr<TouchInterface> tiltListener;
+    std::optional<TwoFingerTiltGesture::Points> forwardedDirectPoints;
+    std::tuple<Vec2F, Vec2F> directRawPointer{Vec2F(0, 0), Vec2F(0, 0)};
+    float directScale = 1;
+    bool directPair = false;
+    bool directDelegated = false;
+    bool suppressDirectTouches = false;
+
 
     int32_t TWO_FINGER_TOUCH_TIMEOUT = 100;
     int32_t DOUBLE_TAP_TIMEOUT = 300;

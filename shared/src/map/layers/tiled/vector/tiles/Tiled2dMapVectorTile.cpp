@@ -9,10 +9,13 @@
  */
 
 #include "Tiled2dMapVectorTile.h"
+#include "Tiled2dMapVectorLayer.h"
+#include "TerrainHeightField.h"
 #include "CoordinateSystemIdentifiers.h"
 #include "QuadCoord.h"
 #include "RenderObject.h"
 #include "MapCameraInterface.h"
+#include "TessellationSettings.h"
 
 Tiled2dMapVectorTile::Tiled2dMapVectorTile(const std::weak_ptr<MapInterface> &mapInterface,
                                            const std::weak_ptr<Tiled2dMapVectorLayer> &vectorLayer,
@@ -63,6 +66,21 @@ float Tiled2dMapVectorTile::getAlpha() {
     return alpha;
 }
 
+void Tiled2dMapVectorTile::setZoomLevelFade(const Tiled2dMapTileFadeInfo &zoomLevelFadeInfo) {
+    (void)zoomLevelFadeInfo;
+}
+
 void Tiled2dMapVectorTile::setSelectionDelegate(const std::weak_ptr<Tiled2dMapVectorLayerSelectionCallbackInterface> &selectionDelegate) {
     this->selectionDelegate = selectionDelegate;
+}
+
+int32_t Tiled2dMapVectorTile::getTerrainMeshSegments() const {
+    return 1 << POLYGON_SUBDIVISION_FACTOR;
+}
+
+void Tiled2dMapVectorTile::refreshTerrainDisplacement() {
+    const auto layer = vectorLayer.lock();
+    const auto field = layer ? layer->getTerrainHeightField() : nullptr;
+    updateTerrainDisplacement(field ? field->terrainDisplacementFor(tileInfo.tileInfo.bounds, getTerrainMeshSegments())
+                                    : std::optional<bool>{false});
 }

@@ -106,8 +106,7 @@ std::string StretchShaderOpenGl::getFragmentShader() {
                                           texCoordNorm = texCoordNorm * uvSprite.zw + uvSprite.xy;
 
                                           vec4 color = texture(textureSampler, texCoordNorm);
-                                          float a = color.a * alpha;
-                                          fragmentColor = vec4(color.rgb * a, a);
+                                          fragmentColor = color * alpha;
                                       }
     );
 }

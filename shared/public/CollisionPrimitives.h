@@ -22,6 +22,7 @@ struct CollisionRectD {
     double height;
     size_t contentHash;
     double symbolSpacing; // In projected space of the CollisionGrid
+    double elevation; // terrain elevation of the anchor in render-system units (3d only)
 
 
     CollisionRectD(double anchorX,
@@ -31,8 +32,9 @@ struct CollisionRectD {
                    double width,
                    double height,
                    size_t contentHash = 0,
-                   double symbolSpacing = 0)
-            : anchorX(anchorX), anchorY(anchorY), x(x), y(y), width(width), height(height), contentHash(contentHash), symbolSpacing(symbolSpacing) {}
+                   double symbolSpacing = 0,
+                   double elevation = 0)
+            : anchorX(anchorX), anchorY(anchorY), x(x), y(y), width(width), height(height), contentHash(contentHash), symbolSpacing(symbolSpacing), elevation(elevation) {}
 };
 
 struct CollisionCircleD {

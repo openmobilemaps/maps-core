@@ -11,14 +11,24 @@ namespace djinni_generated {
 
 em::val NativePolygon2dInterface::cppProxyMethods() {
     static const em::val methods = em::val::array(std::vector<std::string> {
+        "setScreenSpaceDepthTestEnabled",
         "setVertices",
         "setSubdivisionFactor",
+        "setTerrainDisplacement",
         "asGraphicsObject",
         "asMaskingObject",
     });
     return methods;
 }
 
+void NativePolygon2dInterface::setScreenSpaceDepthTestEnabled(const CppType& self, bool w_enabled) {
+    try {
+        self->setScreenSpaceDepthTestEnabled(::djinni::Bool::toCpp(w_enabled));
+    }
+    catch(const std::exception& e) {
+        return ::djinni::ExceptionHandlingTraits<void>::handleNativeException(e);
+    }
+}
 void NativePolygon2dInterface::setVertices(const CppType& self, const em::val& w_vertices,const em::val& w_indices,const em::val& w_origin,bool w_is3d) {
     try {
         self->setVertices(::djinni_generated::NativeSharedBytes::toCpp(w_vertices),
@@ -33,6 +43,15 @@ void NativePolygon2dInterface::setVertices(const CppType& self, const em::val& w
 void NativePolygon2dInterface::setSubdivisionFactor(const CppType& self, int32_t w_factor) {
     try {
         self->setSubdivisionFactor(::djinni::I32::toCpp(w_factor));
+    }
+    catch(const std::exception& e) {
+        return ::djinni::ExceptionHandlingTraits<void>::handleNativeException(e);
+    }
+}
+void NativePolygon2dInterface::setTerrainDisplacement(const CppType& self, bool w_enabled,float w_heightOffset) {
+    try {
+        self->setTerrainDisplacement(::djinni::Bool::toCpp(w_enabled),
+                               ::djinni::F32::toCpp(w_heightOffset));
     }
     catch(const std::exception& e) {
         return ::djinni::ExceptionHandlingTraits<void>::handleNativeException(e);
@@ -61,8 +80,10 @@ EMSCRIPTEN_BINDINGS(_polygon_2d_interface) {
     em::class_<::Polygon2dInterface>("Polygon2dInterface")
         .smart_ptr<std::shared_ptr<::Polygon2dInterface>>("Polygon2dInterface")
         .function("nativeDestroy", &NativePolygon2dInterface::nativeDestroy)
+        .function("setScreenSpaceDepthTestEnabled", NativePolygon2dInterface::setScreenSpaceDepthTestEnabled)
         .function("setVertices", NativePolygon2dInterface::setVertices)
         .function("setSubdivisionFactor", NativePolygon2dInterface::setSubdivisionFactor)
+        .function("setTerrainDisplacement", NativePolygon2dInterface::setTerrainDisplacement)
         .function("asGraphicsObject", NativePolygon2dInterface::asGraphicsObject)
         .function("asMaskingObject", NativePolygon2dInterface::asMaskingObject)
         ;

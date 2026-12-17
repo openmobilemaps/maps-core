@@ -1,0 +1,21 @@
+{
+  "expression": ["get-first", ["global-state", "labelKeys"]],
+  "inputs": [
+    [{"globalState": {"labelKeys": ["name_de", "name_fr"]}}, {"properties": {"name_de": "Genf", "name_fr": "Genève", "name": "Geneva"}}],
+    [{"globalState": {"labelKeys": ["name_fr", "name_de"]}}, {"properties": {"name_de": "Genf", "name_fr": "Genève", "name": "Geneva"}}],
+    [{"globalState": {"labelKeys": []}}, {"properties": {"name_de": "Genf", "name_fr": "Genève", "name": "Geneva"}}],
+    [{"globalState": {"labelKeys": ["name_it", "name_fr"]}}, {"properties": {"name_de": "Genf", "name_fr": "Genève", "name": "Geneva"}}],
+    [{}, {"properties": {"name_de": "Genf", "name_fr": "Genève", "name": "Geneva"}}],
+    [{"globalState": {"labelKeys": "name_de"}}, {"properties": {"name_de": "Genf", "name_fr": "Genève", "name": "Geneva"}}]
+  ],
+  "expected": {
+    "compiled": {
+      "result": "success",
+      "isFeatureConstant": false,
+      "isZoomConstant": true,
+      "type": "value"
+    },
+    "outputs": ["Genf", "Genève", null, "Genève", null, null],
+    "serialized": ["get-first", ["global-state", "labelKeys"]]
+  }
+}

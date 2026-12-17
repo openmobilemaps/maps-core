@@ -11,4 +11,7 @@
 
 + (nonnull MCCamera3dConfig *)getRestorConfig;
 
+/** closestZoom must be greater than 0 and less than the 46M peak zoom. */
++ (nonnull MCCamera3dConfig *)getGlobeConfig:(float)closestZoom;
+
 @end

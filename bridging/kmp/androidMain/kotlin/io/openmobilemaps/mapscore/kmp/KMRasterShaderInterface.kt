@@ -15,6 +15,10 @@ actual class KMRasterShaderInterface actual public constructor(
         native.setStyle(style.asPlatform())
     }
 
+    actual fun setDrapedDepth(writesDepth: Boolean, toleranceMeters: Float) {
+        native.setDrapedDepth(writesDepth, toleranceMeters)
+    }
+
     actual fun asShaderProgramInterface(): KMShaderProgramInterface {
         val result = native.asShaderProgramInterface()
         return (result as io.openmobilemaps.mapscore.shared.graphics.shader.ShaderProgramInterface).asKmp()

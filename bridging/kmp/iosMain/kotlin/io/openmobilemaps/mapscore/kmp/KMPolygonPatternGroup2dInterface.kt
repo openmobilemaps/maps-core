@@ -7,6 +7,7 @@
 package io.openmobilemaps.mapscore.kmp
 
 import swiftPMImport.io.openmobilemaps.mapscore.kmp.MCGraphicsObjectInterfaceProtocol
+import swiftPMImport.io.openmobilemaps.mapscore.kmp.MCIndexedGeometryInterfaceProtocol
 import swiftPMImport.io.openmobilemaps.mapscore.kmp.MCPolygonPatternGroup2dInterfaceProtocol
 import swiftPMImport.io.openmobilemaps.mapscore.kmp.MCRenderingContextInterfaceProtocol
 import swiftPMImport.io.openmobilemaps.mapscore.kmp.MCSharedBytes
@@ -23,6 +24,10 @@ import platform.darwin.NSObject
 actual interface KMPolygonPatternGroup2dInterface
 {
 
+    actual fun getGeometry(): KMIndexedGeometryInterface?
+
+    actual fun setGeometry(geometry: KMIndexedGeometryInterface)
+
     actual fun setVertices(vertices: io.openmobilemaps.mapscore.kmp.KMSharedBytes, indices: io.openmobilemaps.mapscore.kmp.KMSharedBytes, origin: io.openmobilemaps.mapscore.kmp.KMVec3D)
 
     actual fun setOpacities(values: io.openmobilemaps.mapscore.kmp.KMSharedBytes)
@@ -37,11 +42,22 @@ actual interface KMPolygonPatternGroup2dInterface
 
     actual fun removeTexture()
 
+    actual fun setTerrainDisplacement(enabled: Boolean, heightOffset: Float)
+
     actual fun asGraphicsObject(): KMGraphicsObjectInterface
 }
 
 private class KMPolygonPatternGroup2dInterfacePlatformWrapper(internal val nativeHandle: MCPolygonPatternGroup2dInterfaceProtocol) : KMPolygonPatternGroup2dInterface
 {
+
+    override fun getGeometry(): KMIndexedGeometryInterface? {
+        val result = nativeHandle.getGeometry()
+        return result?.let { (it as MCIndexedGeometryInterfaceProtocol).asKmp() }
+    }
+
+    override fun setGeometry(geometry: KMIndexedGeometryInterface) {
+        nativeHandle.setGeometry(geometry.asPlatform())
+    }
 
     override fun setVertices(vertices: io.openmobilemaps.mapscore.kmp.KMSharedBytes, indices: io.openmobilemaps.mapscore.kmp.KMSharedBytes, origin: io.openmobilemaps.mapscore.kmp.KMVec3D) {
         nativeHandle.setVertices(vertices.asPlatform(), indices.asPlatform(), origin.asPlatform())
@@ -71,6 +87,10 @@ private class KMPolygonPatternGroup2dInterfacePlatformWrapper(internal val nativ
         nativeHandle.removeTexture()
     }
 
+    override fun setTerrainDisplacement(enabled: Boolean, heightOffset: Float) {
+        nativeHandle.setTerrainDisplacement(enabled, heightOffset)
+    }
+
     override fun asGraphicsObject(): KMGraphicsObjectInterface {
         val result = nativeHandle.asGraphicsObject()
         return (result as MCGraphicsObjectInterfaceProtocol).asKmp()
@@ -79,6 +99,15 @@ private class KMPolygonPatternGroup2dInterfacePlatformWrapper(internal val nativ
 
 private class KMPolygonPatternGroup2dInterfacePlatformProxy(private val delegate: KMPolygonPatternGroup2dInterface) : NSObject(), MCPolygonPatternGroup2dInterfaceProtocol
 {
+
+    override fun getGeometry(): MCIndexedGeometryInterfaceProtocol? {
+        val result = delegate.getGeometry()
+        return result?.let { it.asPlatform() }
+    }
+
+    override fun setGeometry(geometry: MCIndexedGeometryInterfaceProtocol?) {
+        delegate.setGeometry((geometry as MCIndexedGeometryInterfaceProtocol).asKmp())
+    }
 
     override fun setVertices(vertices: MCSharedBytes, indices: MCSharedBytes, origin: MCVec3D) {
         delegate.setVertices((vertices as MCSharedBytes).asKmp(), (indices as MCSharedBytes).asKmp(), (origin as MCVec3D).asKmp())
@@ -106,6 +135,10 @@ private class KMPolygonPatternGroup2dInterfacePlatformProxy(private val delegate
 
     override fun removeTexture() {
         delegate.removeTexture()
+    }
+
+    override fun setTerrainDisplacement(enabled: Boolean, heightOffset: Float) {
+        delegate.setTerrainDisplacement(enabled, heightOffset)
     }
 
     override fun asGraphicsObject(): MCGraphicsObjectInterfaceProtocol? {

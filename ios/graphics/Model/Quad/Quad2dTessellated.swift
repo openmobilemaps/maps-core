@@ -18,6 +18,7 @@ final class Quad2dTessellated: BaseGraphicsObject, @unchecked Sendable {
 
     private var tessellationFactorsBuffer: MTLBuffer?
     private var is3d = false
+    private var webMercator = false
     private var subdivisionFactor: Int32 = 0
 
     private var texture: MTLTexture?
@@ -34,6 +35,8 @@ final class Quad2dTessellated: BaseGraphicsObject, @unchecked Sendable {
     private var textureCoordinates: MCRectD?
 
     private var nearestSampler: MTLSamplerState
+    // Mipmapped textures (raster tiles) are filtered trilinearly and anisotropically.
+    private let mipmappedSampler: MTLSamplerState
 
     private var samplerToUse = Sampler.magLinear
 
@@ -44,6 +47,7 @@ final class Quad2dTessellated: BaseGraphicsObject, @unchecked Sendable {
         self.shader = shader
         nearestSampler = metalContext.samplerLibrary.value(
             Sampler.magNearest.rawValue)!
+        mipmappedSampler = metalContext.samplerLibrary.value(Sampler.mipAnisotropic.rawValue)!
         super
             .init(
                 device: metalContext.device,
@@ -127,20 +131,21 @@ final class Quad2dTessellated: BaseGraphicsObject, @unchecked Sendable {
         if isMasked {
             // Tessellated quads apply masking after tessellation through the shared stencil contract.
             // Inverse reads target the cleared value for outside-of-mask rendering.
-            encoder.setDepthStencilState(maskStencilState(for: renderPass))
+            encoder.setDepthStencilState(maskStencilState(for: renderPass, writesDepth: is3d))
             encoder.setStencilReferenceValue(maskStencilReference(for: renderPass))
         } else if renderAsMask {
             applyMaskWriteState(context: context, renderPass: renderPass)
         } else if renderPass.isPassMasked {
             // Self-masked passes use the low stencil bit independently of geometry-mask reads.
             if renderPassStencilState == nil {
-                renderPassStencilState = self.renderPassMaskStencilState()
+                renderPassStencilState = self.renderPassMaskStencilState(writesDepth: is3d)
             }
 
             encoder.setDepthStencilState(renderPassStencilState)
             encoder.setStencilReferenceValue(0b0000_0000)
         } else {
-            encoder.setDepthStencilState(context.defaultMask)
+            // Globe rasters composite in style order but record sphere depth for later 3D content.
+            encoder.setDepthStencilState(is3d ? context.defaultMaskDepthAlways : context.defaultMask)
         }
 
         if renderAsMask {
@@ -163,20 +168,12 @@ final class Quad2dTessellated: BaseGraphicsObject, @unchecked Sendable {
             }
         }
 
-        let originOffsetBuffer = originOffsetBuffers.getNextBuffer(context)
-        if let bufferPointer = originOffsetBuffer?.contents()
-            .assumingMemoryBound(to: simd_float4.self)
-        {
-            bufferPointer.pointee.x = Float(originOffset.x - origin.x)
-            bufferPointer.pointee.y = Float(originOffset.y - origin.y)
-            bufferPointer.pointee.z = Float(originOffset.z - origin.z)
-        } else {
-            fatalError()
-        }
-        encoder.setVertexBuffer(originOffsetBuffer, offset: 0, index: 3)
+        setOriginOffsetBytes(encoder: encoder, origin: origin, index: 3)
 
         if samplerToUse == .magNearest {
             encoder.setFragmentSamplerState(nearestSampler, index: 0)
+        } else if (texture?.mipmapLevelCount ?? 1) > 1 {
+            encoder.setFragmentSamplerState(mipmappedSampler, index: 0)
         } else {
             encoder.setFragmentSamplerState(sampler, index: 0)
         }
@@ -191,6 +188,7 @@ final class Quad2dTessellated: BaseGraphicsObject, @unchecked Sendable {
         }
 
         encoder.setVertexBytes(&self.is3d, length: MemoryLayout<Bool>.stride, index: 5)
+        encoder.setVertexBytes(&self.webMercator, length: MemoryLayout<Bool>.stride, index: 7)
 
         encoder.setTessellationFactorBuffer(tessellationFactorsBuffer, offset: 0, instanceStride: 0)
 
@@ -292,6 +290,12 @@ extension Quad2dTessellated: MCQuad2dInterface {
         }
     }
 
+    func setTextureProjection(_ projection: MCTextureProjection) {
+        lock.withCritical {
+            self.webMercator = projection == .WEB_MERCATOR
+        }
+    }
+
     func setFrame(
         _ frame: MCQuad3dD, textureCoordinates: MCRectD, origin: MCVec3D, is3d: Bool
     ) {
@@ -346,6 +350,10 @@ extension Quad2dTessellated: MCQuad2dInterface {
         ]
 
         lock.withCritical {
+            if self.is3d != is3d {
+                // Cached pass states depend on whether sphere depth is written.
+                renderPassStencilState = nil
+            }
             self.is3d = is3d
             self.originOffset = origin
             self.frame = frame
@@ -370,30 +378,24 @@ extension Quad2dTessellated: MCQuad2dInterface {
         }
     }
 
-    func loadDualTexture(
+    func loadTextures(
         _ context: MCRenderingContextInterface?,
         textureHolder: MCTextureHolderInterface?,
-        elevationHolder: MCTextureHolderInterface?
+        lookupHolder: MCTextureHolderInterface?
     ) {
+        // The tessellated (non-displaced) quad has no elevation stage; only the lookup sprite is used.
         guard let textureHolder = textureHolder as? TextureHolder else {
             fatalError("unexpected TextureHolder")
         }
-        let lookupHolder = elevationHolder as? TextureHolder
+        let lookupHolder = lookupHolder as? TextureHolder
         lock.withCritical {
             texture = textureHolder.texture
             lookupTexture = lookupHolder?.texture
         }
     }
 
-    func loadTextures(
-        _ context: MCRenderingContextInterface?,
-        textureHolder: MCTextureHolderInterface?,
-        lookupHolder: MCTextureHolderInterface?,
-        elevationHolder: MCTextureHolderInterface?
-    ) {
-        // The tessellated (non-displaced) quad has no elevation stage; only the lookup sprite is used.
-        loadDualTexture(context, textureHolder: textureHolder, elevationHolder: lookupHolder)
-    }
+    // terrain displacement is only supported by Quad2dTessellatedDisplaced
+    func setTerrainDisplacement(_ enabled: Bool, heightOffset: Float) {}
 
     func removeTexture() {
         lock.withCritical {

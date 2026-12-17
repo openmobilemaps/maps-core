@@ -12,16 +12,18 @@
 #include "DataStructures.metal"
 using namespace metal;
 
-fragment half4
+fragment FragmentOut
 skySphereFragmentShader(VertexOut in [[stage_in]],
                         constant const float4 *alpha [[buffer(0)]],
                         constant float4 &cameraPosition [[buffer(1)]],
                         constant float4x4 &inverseVPMatrix [[buffer(2)]],
                         texture2d<half> texture0 [[ texture(0)]],
-                        sampler textureSampler [[sampler(0)]])
+                        sampler textureSampler [[sampler(0)]],
+                        constant float4 &logDepth [[buffer(MC_GLOBAL_LOGARITHMIC_DEPTH_BUFFER_INDEX)]])
 {
     // Transform screen position to Cartesian coordinates
-    float4 posCart = inverseVPMatrix * float4(in.uv.x, -in.uv.y, 1.0, 1.0);
+    // Use a finite depth: automatic camera depth can use an infinite far plane.
+    float4 posCart = inverseVPMatrix * float4(in.uv.x, -in.uv.y, 0.5, 1.0);
     posCart /= posCart.w;
 
     // Compute direction relative to the camera
@@ -38,19 +40,21 @@ skySphereFragmentShader(VertexOut in [[stage_in]],
     );
 
     // Sample the texture
-    return texture0.sample(textureSampler, texCoords);
+    return fragmentOut(texture0.sample(textureSampler, texCoords), in.position, logDepth);
 }
 
-fragment half4
+fragment FragmentOut
 skySphereLocalFragmentShader(VertexOut in [[stage_in]],
                         constant const float4 *alpha [[buffer(0)]],
                         constant float4 &cameraPosition [[buffer(1)]],
                         constant float4x4 &inverseVPMatrix [[buffer(2)]],
                         texture2d<half> texture0 [[ texture(0)]],
-                        sampler textureSampler [[sampler(0)]])
+                        sampler textureSampler [[sampler(0)]],
+                        constant float4 &logDepth [[buffer(MC_GLOBAL_LOGARITHMIC_DEPTH_BUFFER_INDEX)]])
 {
     // Transform screen position to Cartesian coordinates
-    float4 posCart = inverseVPMatrix * float4(in.uv.x, -in.uv.y, 1.0, 1.0);
+    // Use a finite depth: automatic camera depth can use an infinite far plane.
+    float4 posCart = inverseVPMatrix * float4(in.uv.x, -in.uv.y, 0.5, 1.0);
     posCart /= posCart.w;
 
     // Compute direction relative to the camera
@@ -78,5 +82,5 @@ skySphereLocalFragmentShader(VertexOut in [[stage_in]],
     );
 
     // Sample the texture
-    return texture0.sample(textureSampler, texCoords);
+    return fragmentOut(texture0.sample(textureSampler, texCoords), in.position, logDepth);
 }

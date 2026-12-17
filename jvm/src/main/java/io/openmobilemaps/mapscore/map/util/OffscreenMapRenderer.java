@@ -85,17 +85,7 @@ public class OffscreenMapRenderer {
     }
 
     public BufferedImage drawFrame(@Nullable Duration timeout) throws MapLayerException {
-        // Text icon fade in workaround:
-        // - getVpMatrix must be called before first update.
-        // - need two calls to update before first actual draw.
-        //    -> first update runs symbol collision detection
-        //    -> snd update to show non-colliding symbols.
-        //    (and another one that is implicit in prepare() - why?)
-        //
-        // This _used_ to work to some extent, now we need even more update calls.
-        // Just do everything 3 times (update layers, including the draw) -- :sadpanda:
-        // Not analyzed in detail if this is minimal, but at least it seems to work fow now.
-
+        // Initialize the camera matrix before awaitReady() updates the layers.
         map.getCamera().asCameraInterface().getVpMatrix();
         for (var layer : map.getLayers()) {
             layer.enableAnimations(false);
@@ -104,13 +94,8 @@ public class OffscreenMapRenderer {
         awaitReady(timeout);
 
         for (int i = 0; i < 3; i++) {
-            for (var layer : map.getLayers()) {
-                layer.update();
-                layer.update();
-            }
-
             map.prepare();
-            map.drawFrame();
+            drawPreparedFrame();
         }
         return ctx.getImage();
     }
@@ -121,56 +106,53 @@ public class OffscreenMapRenderer {
      */
     public BufferedImage forceDrawFrame() {
         map.prepare();
-        map.drawFrame();
+        drawPreparedFrame();
         return ctx.getImage();
     }
 
-    private void awaitReady(@Nullable Duration timeout) throws MapLayerException {
-        // Note: this sort of duplicates `map.drawReadyFrame`.
-        // The key difference is that this implementation assumes that we're already on the render
-        // thread so we don't have to juggle with invalidate and callbacks etc.
-
-        if (timeout == null) {
-            timeout = Duration.ofMinutes(1); // basically an eternity.
+    private void drawPreparedFrame() {
+        var context = map.getRenderingContext();
+        for (var target : context.getOffscreenRenderTargets()) {
+            var glTarget = target.asGlRenderTargetInterface();
+            if (glTarget == null || !target.needsRender()) continue;
+            // Allocation failure leaves the target dirty for the next requested frame.
+            if (target.getTexture(context.getViewportSize()) == null) continue;
+            glTarget.bindFramebuffer(context);
+            map.drawOffscreenFrame(target);
+            target.didRender();
+            glTarget.unbindFramebuffer();
         }
-        final long hopeTime = Math.clamp(0, 10, timeout.toMillis() - 10);
+        map.compute();
+        map.drawFrame();
+    }
 
-        boolean allReady = false;
-        final long deadline = System.currentTimeMillis() + timeout.toMillis();
-        while (!allReady && System.currentTimeMillis() < (deadline - hopeTime)) {
+    private void awaitReady(@Nullable Duration timeout) throws MapLayerException {
+        final Duration readinessTimeout = timeout == null ? Duration.ofMinutes(1) : timeout;
+        final long start = System.nanoTime();
+        while (true) {
             runGraphicsTasks();
-            allReady = true;
+            // Preparation publishes any pending render passes before we check readiness.
+            map.prepare();
+            LayerInterface pendingLayer = null;
             for (var layer : map.getLayers()) {
                 var readyState = layer.isReadyToRenderOffscreen();
-                if (readyState == LayerReadyState.NOT_READY) {
-                    // not ready yet, stay in the wait loop
-                    allReady = false;
-                    break;
-                } else if (readyState != LayerReadyState.READY) {
+                if (readyState == LayerReadyState.READY) {
+                    continue;
+                }
+                if (readyState != LayerReadyState.NOT_READY) {
                     throw new MapLayerException(layer, readyState);
                 }
+                if (pendingLayer == null) {
+                    pendingLayer = layer;
+                }
+            }
+            if (pendingLayer == null) {
+                return;
+            }
+            if (Duration.ofNanos(System.nanoTime() - start).compareTo(readinessTimeout) >= 0) {
+                throw new MapLayerException(pendingLayer, LayerReadyState.NOT_READY);
             }
             Thread.yield();
-        }
-
-        // timeout
-        if (!allReady) {
-            // The layer might have gotten stuck somehow. Try to kick "update" on the layers and see
-            // if this helps. Shouldn't have to, but who knows.
-            while (System.currentTimeMillis() < deadline) {
-                for (var layer : map.getLayers()) {
-                    layer.update();
-                }
-                runGraphicsTasks();
-                Thread.yield();
-            }
-
-            for (var layer : map.getLayers()) {
-                var readyState = layer.isReadyToRenderOffscreen();
-                if (readyState != LayerReadyState.READY) {
-                    throw new MapLayerException(layer, readyState);
-                }
-            }
         }
     }
 

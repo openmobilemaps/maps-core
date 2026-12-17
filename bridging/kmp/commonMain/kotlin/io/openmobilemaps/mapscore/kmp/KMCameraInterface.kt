@@ -11,5 +11,7 @@ expect interface KMCameraInterface {
 
     fun getOrigin(): io.openmobilemaps.mapscore.kmp.KMVec3D
 
+    fun getLogarithmicDepthSettings(): KMLogarithmicDepthSettings
+
     fun viewportSizeChanged()
 }

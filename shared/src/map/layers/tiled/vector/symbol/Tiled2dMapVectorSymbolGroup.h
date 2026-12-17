@@ -10,6 +10,8 @@
 
 #pragma once
 
+#include <atomic>
+#include "TerrainElevationAccess.h"
 #include "Tiled2dMapVectorLayer.h"
 #include "Tiled2dMapVectorSymbolObject.h"
 #include "MapInterface.h"
@@ -29,11 +31,15 @@
 #include "RenderObjectInterface.h"
 #include "RenderingContextInterface.h"
 #include "VectorModificationWrapper.h"
+#include <map>
+#include <unordered_map>
 
 //#define DRAW_TEXT_BOUNDING_BOX
 //#define DRAW_TEXT_BOUNDING_BOX_WITH_COLLISIONS
 
 class Tiled2dMapVectorSourceSymbolDataManager;
+
+enum class SymbolPreparationState { Loading, Ready, Failed };
 
 class Tiled2dMapVectorSymbolGroup : public ActorObject, public std::enable_shared_from_this<Tiled2dMapVectorSymbolGroup> {
 public:
@@ -41,7 +47,7 @@ public:
                                 const std::weak_ptr<MapInterface> &mapInterface,
                                 const std::weak_ptr<Tiled2dMapVectorLayer> &vectorLayer,
                                 const std::shared_ptr<Tiled2dMapVectorLayerConfig> &layerConfig,
-                                const WeakActor<Tiled2dMapVectorFontProvider> &fontProvider,
+                                const WeakActor<FontProvider> &fontProvider,
                                 const Tiled2dMapVersionedTileInfo &tileInfo,
                                 const std::string &layerIdentifier,
                                 const std::shared_ptr<SymbolVectorLayerDescription> &layerDescription,
@@ -55,6 +61,11 @@ public:
                     const WeakActor<Tiled2dMapVectorSourceSymbolDataManager> &symbolManagerActor,
                     float alpha = 1.0);
 
+    void initializeRetained(std::shared_ptr<std::vector<Tiled2dMapVectorTileInfo::FeatureTuple>> features,
+                             std::shared_ptr<std::atomic<SymbolPreparationState>> ready);
+
+    std::optional<SymbolStatePresentation> getStatePresentation(double zoomIdentifier, SymbolVectorStyle &style);
+
     bool update(const double zoomIdentifier, const double rotation, const double scaleFactor, int64_t now, const Vec2I viewPortSize, const std::vector<float>& vpMatrix, const Vec3D& origin);
 
     void setupObjects(const std::vector<std::pair<std::shared_ptr<SpriteData>, std::shared_ptr<::TextureHolderInterface>>> &sprites, const std::optional<WeakActor<Tiled2dMapVectorSourceSymbolDataManager>> &symbolDataManager = std::nullopt);
@@ -66,6 +77,9 @@ public:
 
     void setAlpha(float alpha);
 
+    // Batch-samples the current live DEM for all symbols in this group.
+    void setTerrainElevationReader(const std::shared_ptr<TerrainElevationReader> &reader);
+
     void placedInCache();
 
     void removeFromCache();
@@ -74,12 +88,24 @@ public:
 
     void resume(const std::shared_ptr<::RenderingContextInterface> &context);
 
-    void clear();
+    void clearGraphics();
 
     void updateLayerDescription(const std::shared_ptr<SymbolVectorLayerDescription> layerDescription);
 
     std::vector<std::shared_ptr< ::RenderObjectInterface>> getRenderObjects();
+    bool isReady() const { return isInitialized; }
 private:
+    void notifyInitialized(bool success, const WeakActor<Tiled2dMapVectorSourceSymbolDataManager> &manager);
+    std::shared_ptr<std::atomic<SymbolPreparationState>> retainedReady;
+
+    void initializeLoaded(std::weak_ptr<std::vector<Tiled2dMapVectorTileInfo::FeatureTuple>> weakFeatures,
+                          int32_t featuresBase,
+                          int32_t featuresCount,
+                          std::shared_ptr<SymbolAnimationCoordinatorMap> animationCoordinatorMap,
+                          const WeakActor<Tiled2dMapVectorSourceSymbolDataManager> &symbolManagerActor,
+                          float alpha);
+    void initializeCustomTexture(std::vector<std::shared_ptr<FeatureContext>> featuresWithCustomAssets);
+
     void setupGraphicsObjects(const std::shared_ptr<::RenderingContextInterface> &context, bool forceAll);
 
     void rebuildRenderOrderedSymbolObjects();
@@ -113,6 +139,9 @@ public:
     uint32_t groupId;
 private:
     std::vector<std::shared_ptr<Tiled2dMapVectorSymbolObject>> symbolObjects;
+    // The reader is a live provider handle, not a DEM tile snapshot.
+    std::shared_ptr<TerrainElevationReader> appliedTerrainReader;
+    bool terrainReaderApplied = false;
     std::vector<std::shared_ptr<Tiled2dMapVectorSymbolObject>> renderOrderedSymbolObjects;
 
     const std::weak_ptr<MapInterface> mapInterface;
@@ -122,7 +151,10 @@ private:
     const std::string layerIdentifier;
     std::shared_ptr<SymbolVectorLayerDescription> layerDescription;
     BlendMode layerBlendMode;
-    const WeakActor<Tiled2dMapVectorFontProvider> fontProvider;
+    const WeakActor<FontProvider> fontProvider;
+    std::vector<FontProvider::FontRequest> fontRequests;
+    std::map<std::vector<std::string>, std::shared_ptr<FontLoaderResult>> fontResults;
+    std::map<std::vector<std::string>, std::unordered_map<std::string, int>> fontGlyphIndices;
 
     struct SpriteIconDescriptor {
         std::string identifier;

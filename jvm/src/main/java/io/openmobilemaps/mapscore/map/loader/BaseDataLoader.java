@@ -28,7 +28,9 @@ public abstract class BaseDataLoader extends LoaderInterface {
     protected final Logger logger = LoggerFactory.getLogger(getClass());
     private final ConcurrentHashMap<String, CompletableFuture<DataLoaderResult>> dataLoads =
             new ConcurrentHashMap<>();
-    private final ConcurrentHashMap<String, CompletableFuture<TextureLoaderResult>> textureLoads =
+    private record TextureRequest(String url, boolean premultiplyAlpha) {}
+
+    private final ConcurrentHashMap<TextureRequest, CompletableFuture<TextureLoaderResult>> textureLoads =
             new ConcurrentHashMap<>();
 
     /**
@@ -108,7 +110,8 @@ public abstract class BaseDataLoader extends LoaderInterface {
                                                             null,
                                                             null,
                                                             LoaderStatus.ERROR_OTHER,
-                                                            e.toString());
+                                                            e.toString(),
+                                                            null);
                                                 })
                                         .thenApply(
                                                 result -> {
@@ -135,48 +138,21 @@ public abstract class BaseDataLoader extends LoaderInterface {
     @NotNull
     @Override
     public Future<TextureLoaderResult> loadTextureAsync(
-            @NotNull String url, @Nullable String etag) {
+            @NotNull String url, @Nullable String etag, boolean generateMipmaps, boolean premultiplyAlpha) {
         var promise = new Promise<TextureLoaderResult>();
-        textureLoads.compute(
-                url,
-                (paramUrl, ongoingLoad) -> {
-                    if (ongoingLoad != null) {
-                        return ongoingLoad.thenApply(
-                                result -> {
-                                    promise.setValue(result);
-                                    return result;
-                                });
-                    } else {
-                        var future =
-                                fetchTexture(paramUrl, etag)
-                                        .thenApplyAsync(this::completeLoadTexture)
-                                        .exceptionally(
-                                                e -> {
-                                                    logger.info(
-                                                            "loadTexture {} -> {}",
-                                                            paramUrl,
-                                                            LoaderStatus.ERROR_OTHER,
-                                                            e);
-                                                    return new TextureLoaderResult(
-                                                            null,
-                                                            null,
-                                                            LoaderStatus.ERROR_OTHER,
-                                                            e.toString());
-                                                })
-                                        .thenApply(
-                                                result -> {
-                                                    promise.setValue(result);
-                                                    return result;
-                                                });
-                        if (!future.isDone()) {
-                            return future.whenCompleteAsync(
-                                    (ignoredResult, ignoredException) ->
-                                            textureLoads.remove(paramUrl));
-                        } else {
-                            return null;
-                        }
-                    }
-                });
+        var request = new TextureRequest(url, premultiplyAlpha);
+        var load = textureLoads.computeIfAbsent(request, key ->
+                fetchTexture(key.url(), etag)
+                        .thenApplyAsync(result -> completeLoadTexture(result, key.premultiplyAlpha())));
+        load.whenComplete((result, error) -> {
+            textureLoads.remove(request, load);
+            if (error == null) {
+                promise.setValue(result);
+            } else {
+                logger.info("loadTexture {} -> {}", url, LoaderStatus.ERROR_OTHER, error);
+                promise.setValue(new TextureLoaderResult(null, null, LoaderStatus.ERROR_OTHER, error.toString(), null));
+            }
+        });
         return promise.getFuture();
     }
 
@@ -186,17 +162,17 @@ public abstract class BaseDataLoader extends LoaderInterface {
         try {
             return loadDataAsync(url, etag).get();
         } catch (InterruptedException | ExecutionException e) {
-            return new DataLoaderResult(null, null, LoaderStatus.ERROR_OTHER, e.getMessage());
+            return new DataLoaderResult(null, null, LoaderStatus.ERROR_OTHER, e.getMessage(), null);
         }
     }
 
     @NotNull
     @Override
-    public TextureLoaderResult loadTexture(@NotNull String url, @Nullable String etag) {
+    public TextureLoaderResult loadTexture(@NotNull String url, @Nullable String etag, boolean generateMipmaps, boolean premultiplyAlpha) {
         try {
-            return loadTextureAsync(url, etag).get();
+            return loadTextureAsync(url, etag, generateMipmaps, premultiplyAlpha).get();
         } catch (InterruptedException | ExecutionException e) {
-            return new TextureLoaderResult(null, null, LoaderStatus.ERROR_OTHER, e.getMessage());
+            return new TextureLoaderResult(null, null, LoaderStatus.ERROR_OTHER, e.getMessage(), null);
         }
     }
 
@@ -210,7 +186,7 @@ public abstract class BaseDataLoader extends LoaderInterface {
                     loadResult.status(),
                     loadResult.errorCode());
             return new DataLoaderResult(
-                    null, loadResult.etag(), loadResult.status(), loadResult.errorCode());
+                    null, loadResult.etag(), loadResult.status(), loadResult.errorCode(), null);
         }
 
         try (InputStream data = loadResult.data()) {
@@ -221,16 +197,16 @@ public abstract class BaseDataLoader extends LoaderInterface {
                 buf.put(tmp);
             }
             logger.info("loadData {} -> {}", loadResult.url(), LoaderStatus.OK);
-            return new DataLoaderResult(buf, loadResult.etag(), LoaderStatus.OK, null);
+            return new DataLoaderResult(buf, loadResult.etag(), LoaderStatus.OK, null, null);
         } catch (IOException | UnsupportedOperationException e) {
             logger.info("loadData {} -> {}", loadResult.url(), LoaderStatus.ERROR_OTHER, e);
-            return new DataLoaderResult(null, null, LoaderStatus.ERROR_OTHER, e.getMessage());
+            return new DataLoaderResult(null, null, LoaderStatus.ERROR_OTHER, e.getMessage(), null);
         }
     }
 
     // Finalize the texture load by decoding the image from the data InputStream and wrapping this
     // in a BufferedImageTextureHolder.
-    private TextureLoaderResult completeLoadTexture(LoadResult loadResult) {
+    private TextureLoaderResult completeLoadTexture(LoadResult loadResult, boolean premultiplyAlpha) {
         if (loadResult.status() != LoaderStatus.OK) {
             logger.info(
                     "loadTexture {} -> {}, {}",
@@ -238,7 +214,7 @@ public abstract class BaseDataLoader extends LoaderInterface {
                     loadResult.status(),
                     loadResult.errorCode());
             return new TextureLoaderResult(
-                    null, loadResult.etag(), loadResult.status(), loadResult.errorCode());
+                    null, loadResult.etag(), loadResult.status(), loadResult.errorCode(), null);
         }
 
         LoaderStatus error;
@@ -249,9 +225,10 @@ public abstract class BaseDataLoader extends LoaderInterface {
             if (image != null) {
                 logger.info("loadTexture {} -> {}", loadResult.url(), LoaderStatus.OK);
                 return new TextureLoaderResult(
-                        new BufferedImageTextureHolder(image),
+                        new BufferedImageTextureHolder(image, premultiplyAlpha),
                         loadResult.etag(),
                         LoaderStatus.OK,
+                        null,
                         null);
             } else {
                 error = LoaderStatus.ERROR_OTHER;
@@ -263,7 +240,12 @@ public abstract class BaseDataLoader extends LoaderInterface {
         }
         logger.info(
                 "loadTexture {} -> {}, {}", loadResult.url(), LoaderStatus.ERROR_OTHER, errorMsg);
-        return new TextureLoaderResult(null, null, error, errorMsg);
+        return new TextureLoaderResult(null, null, error, errorMsg, null);
+    }
+
+    @Override
+    public @Nullable Boolean hasCached(@NotNull String url) {
+        return null;
     }
 
     @Override
@@ -272,9 +254,11 @@ public abstract class BaseDataLoader extends LoaderInterface {
         if (ongoingDataLoad != null) {
             ongoingDataLoad.cancel(true);
         }
-        var ongoingTextureLoad = textureLoads.remove(url);
-        if (ongoingTextureLoad != null) {
-            ongoingTextureLoad.cancel(true);
+        for (boolean premultiplyAlpha : new boolean[] {true, false}) {
+            var ongoingTextureLoad = textureLoads.remove(new TextureRequest(url, premultiplyAlpha));
+            if (ongoingTextureLoad != null) {
+                ongoingTextureLoad.cancel(true);
+            }
         }
     }
 }

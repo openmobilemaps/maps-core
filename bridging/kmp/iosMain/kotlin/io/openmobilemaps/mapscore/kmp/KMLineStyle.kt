@@ -24,6 +24,7 @@ actual class KMLineStyle actual public constructor(
     blur: Float,
     widthType: io.openmobilemaps.mapscore.kmp.KMSizeType,
     width: Float,
+    gapWidth: Float,
     dashArray: List<Float>,
     dashFade: Float,
     dashAnimationSpeed: Float,
@@ -39,6 +40,7 @@ actual class KMLineStyle actual public constructor(
     actual val blur: Float = blur
     actual val widthType: io.openmobilemaps.mapscore.kmp.KMSizeType = widthType
     actual val width: Float = width
+    actual val gapWidth: Float = gapWidth
     actual val dashArray: List<Float> = dashArray
     actual val dashFade: Float = dashFade
     actual val dashAnimationSpeed: Float = dashAnimationSpeed
@@ -56,6 +58,7 @@ public fun KMLineStyle.asPlatform(): MCLineStyle = MCLineStyle(
     blur = blur,
     widthType = widthType.asPlatform(),
     width = width,
+    gapWidth = gapWidth,
     dashArray = ArrayList(dashArray.map { platform.Foundation.NSNumber(float = it) }),
     dashFade = dashFade,
     dashAnimationSpeed = dashAnimationSpeed,
@@ -72,6 +75,7 @@ public fun MCLineStyle.asKmp(): KMLineStyle = KMLineStyle(
     blur = this.blur,
     widthType = io.openmobilemaps.mapscore.kmp.KMSizeType.fromPlatform((this.widthType as MCSizeType)),
     width = this.width,
+    gapWidth = this.gapWidth,
     dashArray = ArrayList(((this.dashArray as? List<*>)?.map { (it as platform.Foundation.NSNumber).floatValue } ?: (0 until (this.dashArray as platform.Foundation.NSArray).count.toInt()).map { idx -> ((this.dashArray as platform.Foundation.NSArray).objectAtIndex(idx.toULong()) as platform.Foundation.NSNumber).floatValue })),
     dashFade = this.dashFade,
     dashAnimationSpeed = this.dashAnimationSpeed,

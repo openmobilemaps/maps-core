@@ -33,7 +33,11 @@ private:
         JavaProxy(JniType j);
         ~JavaProxy();
 
+        /*nullable*/ std::shared_ptr<::IndexedGeometryInterface> getGeometry() override;
+        void setGeometry(const /*not-null*/ std::shared_ptr<::IndexedGeometryInterface> & geometry) override;
         void setLines(const ::OwnedBytes & lines, const ::OwnedBytes & indices, const ::Vec3D & origin, bool is3d) override;
+        void setTerrainDraped(bool draped) override;
+        void setTerrainDisplacement(bool enabled, float heightOffset) override;
         /*not-null*/ std::shared_ptr<::GraphicsObjectInterface> asGraphicsObject() override;
 
     private:
@@ -41,7 +45,11 @@ private:
     };
 
     const ::djinni::GlobalRef<jclass> clazz { ::djinni::jniFindClass("io/openmobilemaps/mapscore/shared/graphics/objects/LineGroup2dInterface") };
+    const jmethodID method_getGeometry { ::djinni::jniGetMethodID(clazz.get(), "getGeometry", "()Lio/openmobilemaps/mapscore/shared/graphics/objects/IndexedGeometryInterface;") };
+    const jmethodID method_setGeometry { ::djinni::jniGetMethodID(clazz.get(), "setGeometry", "(Lio/openmobilemaps/mapscore/shared/graphics/objects/IndexedGeometryInterface;)V") };
     const jmethodID method_setLines { ::djinni::jniGetMethodID(clazz.get(), "setLines", "(Lio/openmobilemaps/mapscore/shared/graphics/common/OwnedBytes;Lio/openmobilemaps/mapscore/shared/graphics/common/OwnedBytes;Lio/openmobilemaps/mapscore/shared/graphics/common/Vec3D;Z)V") };
+    const jmethodID method_setTerrainDraped { ::djinni::jniGetMethodID(clazz.get(), "setTerrainDraped", "(Z)V") };
+    const jmethodID method_setTerrainDisplacement { ::djinni::jniGetMethodID(clazz.get(), "setTerrainDisplacement", "(ZF)V") };
     const jmethodID method_asGraphicsObject { ::djinni::jniGetMethodID(clazz.get(), "asGraphicsObject", "()Lio/openmobilemaps/mapscore/shared/graphics/objects/GraphicsObjectInterface;") };
 };
 

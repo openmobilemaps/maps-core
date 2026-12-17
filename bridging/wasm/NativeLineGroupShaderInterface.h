@@ -23,6 +23,8 @@ struct NativeLineGroupShaderInterface : ::djinni::JsInterface<::LineGroupShaderI
 
     static em::val cppProxyMethods();
 
+    static void setGradient(const CppType& self, const em::val& w_colors);
+    static void setLineTrim(const CppType& self, const em::val& w_properties);
     static void setStyles(const CppType& self, const em::val& w_styles);
     static void setDashingScaleFactor(const CppType& self, float w_factor);
     static em::val asShaderProgramInterface(const CppType& self);

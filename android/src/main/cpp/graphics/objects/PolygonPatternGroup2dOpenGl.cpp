@@ -9,13 +9,19 @@
  */
 
 #include "PolygonPatternGroup2dOpenGl.h"
+#include "PolygonPatternGroup2dShaderOpenGl.h"
 #include "Logger.h"
 #include "OpenGlHelper.h"
 #include "TextureHolderInterface.h"
+#include <algorithm>
+#include <cmath>
 #include <cstring>
 
 PolygonPatternGroup2dOpenGl::PolygonPatternGroup2dOpenGl(const std::shared_ptr<::BaseShaderProgramOpenGl> &shader)
-    : shaderProgram(shader) {}
+    : shaderProgram(shader) {
+    const auto patternShader = std::dynamic_pointer_cast<PolygonPatternGroup2dShaderOpenGl>(shader);
+    isUnitSphere = patternShader && patternShader->isUnitSphere();
+}
 
 bool PolygonPatternGroup2dOpenGl::isReady() { return ready && textureAttachment.isAttached() && !buffersNotReady; }
 
@@ -23,31 +29,36 @@ std::shared_ptr<GraphicsObjectInterface> PolygonPatternGroup2dOpenGl::asGraphics
 
 void PolygonPatternGroup2dOpenGl::setIsInverseMasked(bool inversed) { isMaskInversed = inversed; }
 
-void PolygonPatternGroup2dOpenGl::setVertices(const SharedBytes &vertices_, const SharedBytes &indices_, const ::Vec3D & origin) {
-    std::lock_guard<std::recursive_mutex> lock(dataMutex);
+std::shared_ptr<IndexedGeometryInterface> PolygonPatternGroup2dOpenGl::getGeometry() {
+    std::lock_guard lock(dataMutex);
+    return geometry;
+}
+
+void PolygonPatternGroup2dOpenGl::setGeometry(const std::shared_ptr<IndexedGeometryInterface> &value) {
+    auto shared = std::dynamic_pointer_cast<IndexedGeometryOpenGl>(value);
+    if (!shared || (shared->kind != IndexedGeometryOpenGl::Kind::PolygonPattern)) throw std::invalid_argument("Incompatible geometry");
+    std::lock_guard lock(dataMutex);
+    geometry = std::move(shared);
+    polygonOrigin = geometry->origin;
+    geometryIndexCount = geometry->indexCount;
     ready = false;
-    dataReady = false;
-
-    indices.resize(indices_.elementCount);
-    vertices.resize(vertices_.elementCount);
-    polygonOrigin = origin;
-
-    if(indices_.elementCount > 0) {
-        std::memcpy(indices.data(), (void *)indices_.address, indices_.elementCount * indices_.bytesPerElement);
-    }
-
-    if(vertices_.elementCount > 0) {
-        std::memcpy(vertices.data(), (void *)vertices_.address,
-                    vertices_.elementCount * vertices_.bytesPerElement);
-    }
-
     dataReady = true;
 }
 
+void PolygonPatternGroup2dOpenGl::setVertices(const SharedBytes &vertices, const SharedBytes &indices, const Vec3D &origin) {
+    setGeometry(std::make_shared<IndexedGeometryOpenGl>(vertices, indices, origin, IndexedGeometryOpenGl::Kind::PolygonPattern));
+}
+
 void PolygonPatternGroup2dOpenGl::setup(const std::shared_ptr<::RenderingContextInterface> &context) {
+    std::lock_guard setupLock(dataMutex);
+    if (!geometry || geometry->indexCount == 0) {
+        removeGlBuffers();
+        ready = false;
+        return;
+    }
+
     if (ready || !dataReady)
         return;
-    std::lock_guard<std::recursive_mutex> lock(dataMutex);
 
     std::shared_ptr<OpenGlContext> openGlContext = std::static_pointer_cast<OpenGlContext>(context);
     programName = shaderProgram->getProgramName();
@@ -57,12 +68,12 @@ void PolygonPatternGroup2dOpenGl::setup(const std::shared_ptr<::RenderingContext
         program = openGlContext->getProgram(programName);
     }
 
-    prepareGlData(program);
+    prepareGlData(program, openGlContext);
 
     ready = true;
 }
 
-void PolygonPatternGroup2dOpenGl::prepareGlData(int program) {
+void PolygonPatternGroup2dOpenGl::prepareGlData(int program, const std::shared_ptr<OpenGlContext> &openGlContext) {
     glUseProgram(program);
 
     if (!glDataBuffersGenerated) {
@@ -72,27 +83,29 @@ void PolygonPatternGroup2dOpenGl::prepareGlData(int program) {
 
     positionHandle = glGetAttribLocation(program, "vPosition");
     styleIndexHandle = glGetAttribLocation(program, "vStyleIndex");
-    if (!glDataBuffersGenerated) {
-        glGenBuffers(1, &vertexBuffer);
+    patternPositionHandle = glGetAttribLocation(program, "vPatternPosition");
+    if (boundGeometry != geometry) {
+        if (boundGeometry) boundGeometry->release();
+        geometry->acquire(openGlContext, clearOnPause);
+        boundGeometry = geometry;
     }
+    vertexBuffer = geometry->vertexBuffer;
+    indexBuffer = geometry->indexBuffer;
     glBindBuffer(GL_ARRAY_BUFFER, vertexBuffer);
-    glBufferData(GL_ARRAY_BUFFER, sizeof(GLfloat) * vertices.size(), &vertices[0], GL_STATIC_DRAW);
 
     // enable vPosition attribs
     size_t floatSize = sizeof(GLfloat);
-    size_t stride = 4 * floatSize;
+    size_t stride = 6 * floatSize;
     glEnableVertexAttribArray(positionHandle);
     glEnableVertexAttribArray(styleIndexHandle);
+    glEnableVertexAttribArray(patternPositionHandle);
     glVertexAttribPointer(positionHandle, 3, GL_FLOAT, false, stride, nullptr);
     glVertexAttribPointer(styleIndexHandle, 1, GL_FLOAT, false, stride, (float *)(3 * floatSize));
+    glVertexAttribPointer(patternPositionHandle, 2, GL_FLOAT, false, stride, (float *)(4 * floatSize));
 
     glBindBuffer(GL_ARRAY_BUFFER, 0);
 
-    if (!glDataBuffersGenerated) {
-        glGenBuffers(1, &indexBuffer);
-    }
     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, indexBuffer);
-    glBufferData(GL_ELEMENT_ARRAY_BUFFER, sizeof(GLushort) * indices.size(), &indices[0], GL_STATIC_DRAW);
 
     glBindVertexArray(0);
 
@@ -100,17 +113,21 @@ void PolygonPatternGroup2dOpenGl::prepareGlData(int program) {
 
     mMatrixHandle = glGetUniformLocation(program, "umMatrix");
     originOffsetHandle = glGetUniformLocation(program, "uOriginOffset");
+    discardTransparentHandle = glGetUniformLocation(program, "uDiscardTransparent");
+    tileOriginHandle = glGetUniformLocation(program, "uTileOrigin");
 
     glDataBuffersGenerated = true;
 }
 
 void PolygonPatternGroup2dOpenGl::clear() {
     std::lock_guard<std::recursive_mutex> lock(dataMutex);
-    if (ready) {
+    if (glDataBuffersGenerated) {
         removeGlBuffers();
     }
     textureAttachment.clear();
     ready = false;
+    geometry.reset();
+    dataReady = false;
 }
 
 void PolygonPatternGroup2dOpenGl::pause() {
@@ -118,7 +135,7 @@ void PolygonPatternGroup2dOpenGl::pause() {
         return;
     }
     std::lock_guard<std::recursive_mutex> lock(dataMutex);
-    if (ready) {
+    if (glDataBuffersGenerated) {
         removeGlBuffers();
     }
     textureAttachment.detach();
@@ -135,8 +152,8 @@ void PolygonPatternGroup2dOpenGl::resume(const std::shared_ptr<::RenderingContex
 
 void PolygonPatternGroup2dOpenGl::removeGlBuffers() {
     if (glDataBuffersGenerated) {
-        glDeleteBuffers(1, &vertexBuffer);
-        glDeleteBuffers(1, &indexBuffer);
+        if (boundGeometry) boundGeometry->release();
+        boundGeometry.reset();
         glDeleteVertexArrays(1, &vao);
         glDataBuffersGenerated = false;
     }
@@ -172,31 +189,16 @@ PolygonPatternGroup2dOpenGl::render(const std::shared_ptr<::RenderingContextInte
         return;
     }
 
-
-    GLuint stencilMask = 0;
-    GLuint validTarget = 0;
-    GLenum zpass = GL_KEEP;
-    if (isMasked) {
-        if (renderPass.stencilReadMask != 0) {
-            stencilMask = static_cast<GLuint>(renderPass.stencilReadMask);
-            validTarget = static_cast<GLuint>(renderPass.stencilReadReference);
-        } else {
-            stencilMask += 128;
-            validTarget = isMaskInversed ? 0 : 128;
-        }
-    }
-    if (renderPass.isPassMasked) {
-        stencilMask |= 127;
-        zpass = GL_INCR;
+    const bool hasElevation = terrainDisplacementEnabled;
+    if (hasElevation) {
+        enableElevationDepthTest();
     }
 
-    if (stencilMask != 0) {
-        glStencilMask(0xFF);
-        glStencilFunc(GL_EQUAL, validTarget, stencilMask);
-        glStencilOp(GL_KEEP, GL_KEEP, zpass);
-    }
+    applyMaskStencilState(isMasked, renderPass, isMaskInversed);
 
+    std::shared_ptr<OpenGlContext> openGlContext = std::static_pointer_cast<OpenGlContext>(context);
     glUseProgram(program);
+    glUniform1i(discardTransparentHandle, isMasked && renderPass.stencilWriteMask != 0);
     glBindVertexArray(vao);
 
     prepareTextureDraw(program);
@@ -206,6 +208,40 @@ PolygonPatternGroup2dOpenGl::render(const std::shared_ptr<::RenderingContextInte
 
     auto scalingFactorHandle = glGetUniformLocation(program, "uScalingFactor");
     glUniform2f(scalingFactorHandle, scalingFactor.x, scalingFactor.y);
+
+    auto patternOriginHandle = glGetUniformLocation(program, "uPatternOrigin");
+    if (patternOriginHandle >= 0 &&
+        textureCoordinates.size() >= (size_t) sizeTextureCoordinatesValuesArray) {
+        std::vector<GLfloat> patternOrigins(3 * maxNumStyles, 0.0f);
+        double patternOriginX = polygonOrigin.x;
+        double patternOriginY = polygonOrigin.y;
+        if (isUnitSphere) {
+            patternOriginX = std::atan2(polygonOrigin.z, -polygonOrigin.x);
+            if (patternOriginX > 0.0) patternOriginX -= 2.0 * M_PI;
+            patternOriginY = std::atanh(std::clamp(polygonOrigin.y, -1.0 + 1e-12, 1.0 - 1e-12));
+        }
+        const double scaleX = (double) scalingFactor.x;
+        const double scaleY = (double) scalingFactor.y;
+        for (int i = 0; i < maxNumStyles; i++) {
+            const float combined = textureCoordinates[5 * i + 4];
+            if (combined <= 0.0f) {
+                continue;
+            }
+            const double pixelSizeX = (double) std::fmod(combined, 65536.0f);
+            const double pixelSizeY = (double) std::floor(combined / 65536.0f);
+            const double periodX = pixelSizeX * scaleX;
+            const double periodY = pixelSizeY * scaleY;
+            if (periodX > 0.0) {
+                patternOrigins[3 * i] = (GLfloat) (patternOriginX - std::floor(patternOriginX / (2.0 * periodX)) * (2.0 * periodX));
+                // Mercator Y becomes texture U in the east/west projection: reduce by width, not height.
+                patternOrigins[3 * i + 2] = (GLfloat) (patternOriginY - std::floor(patternOriginY / (2.0 * periodX)) * (2.0 * periodX));
+            }
+            if (periodY > 0.0) {
+                patternOrigins[3 * i + 1] = (GLfloat) (patternOriginY - std::floor(patternOriginY / (2.0 * periodY)) * (2.0 * periodY));
+            }
+        }
+        glUniform3fv(patternOriginHandle, maxNumStyles, patternOrigins.data());
+    }
 
     auto screenPixelAsRealMeterFactorHandle = glGetUniformLocation(program, "uScreenPixelAsRealMeterFactor");
     if (screenPixelAsRealMeterFactorHandle >= 0) {
@@ -217,6 +253,9 @@ PolygonPatternGroup2dOpenGl::render(const std::shared_ptr<::RenderingContextInte
     int opacitiesHandle = glGetUniformLocation(program, "opacities");
     glUniform1fv(opacitiesHandle, sizeOpacitiesValuesArray, &opacities[0]);
 
+    openGlContext->bindTerrainField(program, terrainDisplacementEnabled, terrainDisplacementOffset);
+
+    shaderProgram->setDrapedDepthToleranceMeters(hasElevation ? drapedDepthToleranceMeters : 0.0f);
     shaderProgram->preRender(context, isScreenSpaceCoords);
 
     if(shaderProgram->usesModelMatrix()) {
@@ -224,8 +263,13 @@ PolygonPatternGroup2dOpenGl::render(const std::shared_ptr<::RenderingContextInte
     }
 
     glUniform4f(originOffsetHandle, polygonOrigin.x - origin.x, polygonOrigin.y - origin.y, polygonOrigin.z - origin.z, 0.0);
+    glUniform4f(tileOriginHandle, polygonOrigin.x, polygonOrigin.y, polygonOrigin.z, 0.0);
 
-    glDrawElements(GL_TRIANGLES, indices.size(), GL_UNSIGNED_SHORT, nullptr);
+    glDrawElements(GL_TRIANGLES, geometryIndexCount, GL_UNSIGNED_SHORT, nullptr);
+
+    if (hasElevation) {
+        disableDepthTest();
+    }
 
     glBindVertexArray(0);
 
@@ -252,6 +296,12 @@ void PolygonPatternGroup2dOpenGl::prepareTextureDraw(int program) {
     // Tell the texture uniform sampler to use this texture in the shader by binding to texture unit 0.
     int textureUniformHandle = glGetUniformLocation(program, "uTextureSampler");
     glUniform1i(textureUniformHandle, 0);
+}
+
+void PolygonPatternGroup2dOpenGl::setTerrainDisplacement(bool enabled, float heightOffset) {
+    std::lock_guard<std::recursive_mutex> lock(dataMutex);
+    terrainDisplacementEnabled = enabled;
+    terrainDisplacementOffset = heightOffset;
 }
 
 void PolygonPatternGroup2dOpenGl::setScalingFactor(float factor) {

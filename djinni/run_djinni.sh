@@ -33,6 +33,8 @@ TS_OUT="$DJINNI_OUT_DIR/ts"
 YAML_OUT="${base_dir}/yaml"
 KMP_COMMON_OUT="$base_dir/../bridging/kmp/commonMain/kotlin/io/openmobilemaps/mapscore/kmp"
 KMP_ANDROID_OUT="$base_dir/../bridging/kmp/androidMain/kotlin/io/openmobilemaps/mapscore/kmp"
+KMP_WASM_OUT="$base_dir/../bridging/kmp/wasmJsMain/kotlin/io/openmobilemaps/mapscore/kmp"
+KMP_JS_OUT="$base_dir/../bridging/kmp/jsMain/kotlin/io/openmobilemaps/mapscore/kmp"
 KMP_IOS_OUT="$base_dir/../bridging/kmp/iosMain/kotlin/io/openmobilemaps/mapscore/kmp"
 KMP_PACKAGE="io.openmobilemaps.mapscore.kmp"
 KMP_IOS_MODULE="swiftPMImport.io.openmobilemaps.mapscore.kmp"
@@ -48,7 +50,7 @@ IDENT_CPP_METHOD="fooBar"
 IDENT_JNI_CLASS="NativeFooBar"
 IDENT_JAVA="fooBar"
 
-for dir in "$OBJCPP_OUT" "$OBJC_OUT" "$JNI_OUT" "$KOTLIN_OUT" "$WASM_OUT" "$TS_OUT" "$KMP_COMMON_OUT" "$KMP_ANDROID_OUT" "$KMP_IOS_OUT"; do
+for dir in "$OBJCPP_OUT" "$OBJC_OUT" "$JNI_OUT" "$KOTLIN_OUT" "$WASM_OUT" "$TS_OUT" "$KMP_COMMON_OUT" "$KMP_ANDROID_OUT" "$KMP_IOS_OUT" "$KMP_JS_OUT" "$KMP_WASM_OUT"; do
   if [ -e "$dir" ]; then
     echo "Deleting \"$dir\"..."
     rm -r "$dir"
@@ -96,6 +98,8 @@ for file in $(git ls-files "*.djinni"); do
 	--kotlin-kmp-common-out "$KMP_COMMON_OUT" \
     --kotlin-kmp-android-out "$KMP_ANDROID_OUT" \
     --kotlin-kmp-ios-out "$KMP_IOS_OUT" \
+    --kotlin-kmp-js-out "$KMP_JS_OUT" \
+    --kotlin-kmp-wasm-out "$KMP_WASM_OUT" \
     --kotlin-kmp-package "$KMP_PACKAGE" \
     --kotlin-kmp-ios-module "$KMP_IOS_MODULE" \
     --kotlin-kmp-bridge-prefix "$KMP_BRIDGE_PREFIX" \

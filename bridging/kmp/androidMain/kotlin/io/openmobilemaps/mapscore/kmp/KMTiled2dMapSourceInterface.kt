@@ -11,6 +11,10 @@ actual class KMTiled2dMapSourceInterface actual public constructor(
     internal val nativeHandle: Any = nativeHandle
     private val native = nativeHandle as Tiled2dMapSourceInterface
 
+    actual fun setLayerAttached(attached: Boolean) {
+        native.setLayerAttached(attached)
+    }
+
     actual fun onVisibleBoundsChanged(visibleBounds: io.openmobilemaps.mapscore.kmp.KMRectCoord, curT: Int, zoom: Double) {
         native.onVisibleBoundsChanged(visibleBounds.asPlatform(), curT, zoom)
     }
@@ -51,6 +55,10 @@ actual class KMTiled2dMapSourceInterface actual public constructor(
 
     actual fun setTileLoadingPaused(paused: Boolean) {
         native.setTileLoadingPaused(paused)
+    }
+
+    actual fun setTileAvailability(availability: io.openmobilemaps.mapscore.kmp.KMTavIndexInterface?) {
+        native.setTileAvailability(availability?.let { it.asPlatform() })
     }
 
     actual fun isReadyToRenderOffscreen(): io.openmobilemaps.mapscore.kmp.KMLayerReadyState {

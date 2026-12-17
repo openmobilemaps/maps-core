@@ -1,0 +1,82 @@
+@extern "../../../yaml/layer_interface.yaml"
+@extern "../../../yaml/loader_interface.yaml"
+@extern "../../../yaml/color.yaml"
+@extern "../../../yaml/coord.yaml"
+@extern "../../../yaml/vec_3_d.yaml"
+@extern "../../../yaml/shared_bytes.yaml"
+@extern "../../../yaml/texture_holder_interface.yaml"
+@extern "../../../yaml/mesh_shading_parameters.yaml"
+@extern "../../../../external/djinni/support-lib/dataref.yaml"
+
+# Wavefront OBJ geometry, or binary/ASCII STL. OBJ vt UVs are planted into the
+# vertex buffer; bind a base-color texture with set_texture when available.
+triangle_mesh_format = enum {
+    obj;
+    stl;
+}
+
+# Optional color and normal maps. Missing maps use white albedo and the mesh's
+# geometric normals. Lighting is controlled by mesh_shading_parameters.
+triangle_mesh_texture_kind = enum {
+    base_color;
+    normal;
+}
+
+triangle_mesh_up_axis = enum {
+    y_up;
+    z_up;
+}
+
+# url may be empty when bytes are supplied via add_from_data, or when vertices
+# are supplied later via set_vertices.
+triangle_mesh_description = record {
+    identifier: string;
+    url: string;
+    format: triangle_mesh_format;
+    position: coord;
+    meters_per_unit: f64;
+    up_axis: triangle_mesh_up_axis;
+    color: color;
+}
+
+# Layer holding one or more triangle meshes. The usual case is a single add().
+triangle_mesh_layer_interface = interface +c {
+    static create(loader: loader_interface): triangle_mesh_layer_interface;
+    # Fetch description.url through the loader (http(s) or a loader that can
+    # resolve the given locator).
+    add(description: triangle_mesh_description);
+    # Raw OBJ/STL file bytes, same payload as Data(contentsOf:) / assets.open().
+    # Parsed in C++. description.url is ignored.
+    add_from_data(description: triangle_mesh_description, data: DataRef);
+    remove(identifier: string);
+    clear();
+    # Render-space vertices (float4 position + float4 normal + float4 material color) and uint32 indices,
+    # same layout as triangle_mesh_interface.set_vertices.
+    set_vertices(identifier: string, vertices: shared_bytes, indices: shared_bytes, origin: vec_3_d);
+    # Optional base-color texture (same as set_texture_map with base_color).
+    # OBJ UVs are used when present; otherwise the mesh keeps description.color.
+    set_texture(identifier: string, texture: texture_holder_interface);
+    # Optional extra map. Missing kinds are fine; only bind what you have.
+    set_texture_map(identifier: string, kind: triangle_mesh_texture_kind, texture: texture_holder_interface);
+    # World-space light direction (not a point). Applied to every mesh in the layer.
+    set_sun_position(direction: vec_3_d);
+    set_color(identifier: string, color: color);
+    # Per-mesh lighting; may be set before add, including while assets load.
+    # Preserved on position/geometry updates; remove/clear discard the override.
+    # Invalid parameters are ignored. Missing overrides use default_parameters.
+    set_shading_parameters(identifier: string, parameters: mesh_shading_parameters);
+    # Returns this identifier's override, or default_parameters if none was set.
+    get_shading_parameters(identifier: string): mesh_shading_parameters;
+    # Apply a multiplier to this mesh's planted transform without reloading its geometry.
+    set_scale_multiplier(identifier: string, scale_multiplier: f64);
+    # Keep this mesh in the camera local frame (chase / fly view), like a SceneKit
+    # child of pointOfView. Offsets are meters along camera forward/right/up
+    # (negative up = below the view center). Yaw/pitch/roll are degrees in that
+    # camera frame; positive roll is right wing down. meters_per_unit 0 keeps the
+    # planted scale. enabled=false restores the planted pose.
+    set_camera_follow(identifier: string, enabled: bool, forward_offset_meters: f64, right_offset_meters: f64, vertical_offset_meters: f64, yaw_degrees: f64, pitch_degrees: f64, roll_degrees: f64, meters_per_unit: f64);
+    # Rotate vertices inside aabb around origin/axis in the mesh local frame
+    # (+X right, +Y up, +Z = -model Z for Y-up OBJ). degrees_per_second 0 stops.
+    set_local_spin(identifier: string, enabled: bool, origin: vec_3_d, axis: vec_3_d, aabb_min: vec_3_d, aabb_max: vec_3_d, degrees_per_second: f64);
+    as_layer_interface(): layer_interface;
+}

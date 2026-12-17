@@ -3,6 +3,7 @@
 
 #include "NativePolygonPatternGroup2dInterface.h"  // my header
 #include "NativeGraphicsObjectInterface.h"
+#include "NativeIndexedGeometryInterface.h"
 #include "NativeRenderingContextInterface.h"
 #include "NativeSharedBytes.h"
 #include "NativeTextureHolderInterface.h"
@@ -13,6 +14,8 @@ namespace djinni_generated {
 
 em::val NativePolygonPatternGroup2dInterface::cppProxyMethods() {
     static const em::val methods = em::val::array(std::vector<std::string> {
+        "getGeometry",
+        "setGeometry",
         "setVertices",
         "setOpacities",
         "setTextureCoordinates",
@@ -20,11 +23,29 @@ em::val NativePolygonPatternGroup2dInterface::cppProxyMethods() {
         "setScalingFactors",
         "loadTexture",
         "removeTexture",
+        "setTerrainDisplacement",
         "asGraphicsObject",
     });
     return methods;
 }
 
+em::val NativePolygonPatternGroup2dInterface::getGeometry(const CppType& self) {
+    try {
+        auto r = self->getGeometry();
+        return ::djinni::Optional<std::optional, ::djinni_generated::NativeIndexedGeometryInterface>::fromCpp(r);
+    }
+    catch(const std::exception& e) {
+        return ::djinni::ExceptionHandlingTraits<::djinni::Optional<std::optional, ::djinni_generated::NativeIndexedGeometryInterface>>::handleNativeException(e);
+    }
+}
+void NativePolygonPatternGroup2dInterface::setGeometry(const CppType& self, const em::val& w_geometry) {
+    try {
+        self->setGeometry(::djinni_generated::NativeIndexedGeometryInterface::toCpp(w_geometry));
+    }
+    catch(const std::exception& e) {
+        return ::djinni::ExceptionHandlingTraits<void>::handleNativeException(e);
+    }
+}
 void NativePolygonPatternGroup2dInterface::setVertices(const CppType& self, const em::val& w_vertices,const em::val& w_indices,const em::val& w_origin) {
     try {
         self->setVertices(::djinni_generated::NativeSharedBytes::toCpp(w_vertices),
@@ -84,6 +105,15 @@ void NativePolygonPatternGroup2dInterface::removeTexture(const CppType& self) {
         return ::djinni::ExceptionHandlingTraits<void>::handleNativeException(e);
     }
 }
+void NativePolygonPatternGroup2dInterface::setTerrainDisplacement(const CppType& self, bool w_enabled,float w_heightOffset) {
+    try {
+        self->setTerrainDisplacement(::djinni::Bool::toCpp(w_enabled),
+                               ::djinni::F32::toCpp(w_heightOffset));
+    }
+    catch(const std::exception& e) {
+        return ::djinni::ExceptionHandlingTraits<void>::handleNativeException(e);
+    }
+}
 em::val NativePolygonPatternGroup2dInterface::asGraphicsObject(const CppType& self) {
     try {
         auto r = self->asGraphicsObject();
@@ -98,6 +128,8 @@ EMSCRIPTEN_BINDINGS(_polygon_pattern_group_2d_interface) {
     em::class_<::PolygonPatternGroup2dInterface>("PolygonPatternGroup2dInterface")
         .smart_ptr<std::shared_ptr<::PolygonPatternGroup2dInterface>>("PolygonPatternGroup2dInterface")
         .function("nativeDestroy", &NativePolygonPatternGroup2dInterface::nativeDestroy)
+        .function("getGeometry", NativePolygonPatternGroup2dInterface::getGeometry)
+        .function("setGeometry", NativePolygonPatternGroup2dInterface::setGeometry)
         .function("setVertices", NativePolygonPatternGroup2dInterface::setVertices)
         .function("setOpacities", NativePolygonPatternGroup2dInterface::setOpacities)
         .function("setTextureCoordinates", NativePolygonPatternGroup2dInterface::setTextureCoordinates)
@@ -105,6 +137,7 @@ EMSCRIPTEN_BINDINGS(_polygon_pattern_group_2d_interface) {
         .function("setScalingFactors", NativePolygonPatternGroup2dInterface::setScalingFactors)
         .function("loadTexture", NativePolygonPatternGroup2dInterface::loadTexture)
         .function("removeTexture", NativePolygonPatternGroup2dInterface::removeTexture)
+        .function("setTerrainDisplacement", NativePolygonPatternGroup2dInterface::setTerrainDisplacement)
         .function("asGraphicsObject", NativePolygonPatternGroup2dInterface::asGraphicsObject)
         ;
 }

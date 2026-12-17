@@ -8,6 +8,7 @@ package io.openmobilemaps.mapscore.kmp
 
 import swiftPMImport.io.openmobilemaps.mapscore.kmp.MCColorCircleShaderInterfaceProtocol
 import swiftPMImport.io.openmobilemaps.mapscore.kmp.MCShaderProgramInterfaceProtocol
+import swiftPMImport.io.openmobilemaps.mapscore.kmp.MCSizeType
 
 import kotlin.experimental.ExperimentalObjCName
 import kotlin.native.ObjCName
@@ -26,6 +27,10 @@ actual class KMColorCircleShaderInterface actual public constructor(
 
     actual fun setCircleStyle(fillRed: Float, fillGreen: Float, fillBlue: Float, fillAlpha: Float, strokeRed: Float, strokeGreen: Float, strokeBlue: Float, strokeAlpha: Float, innerRadius: Float) {
         native.setCircleStyle(fillRed, fillGreen, fillBlue, fillAlpha, strokeRed, strokeGreen, strokeBlue, strokeAlpha, innerRadius)
+    }
+
+    actual fun setSizeType(sizeType: io.openmobilemaps.mapscore.kmp.KMSizeType) {
+        native.setSizeType(sizeType.asPlatform())
     }
 
     actual fun asShaderProgramInterface(): KMShaderProgramInterface {

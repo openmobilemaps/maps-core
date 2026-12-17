@@ -21,9 +21,9 @@ bool Tiled2dMapVectorInteractionManager::onTouchDown(const Vec2F &posScreen) {
 }
 
 bool Tiled2dMapVectorInteractionManager::onClickUnconfirmed(const Vec2F &posScreen) {
-    const auto lambda = [&posScreen](std::unordered_set<std::string> &layers, auto &manager) -> bool {
+    const auto lambda = [&posScreen](std::string &layer, auto &manager) -> bool {
         if (auto strongManager = manager.lock()) {
-            return strongManager->onClickUnconfirmed(layers, posScreen);
+            return strongManager->onClickUnconfirmed(layer, posScreen);
         }
         return false;
     };
@@ -31,9 +31,9 @@ bool Tiled2dMapVectorInteractionManager::onClickUnconfirmed(const Vec2F &posScre
 }
 
 bool Tiled2dMapVectorInteractionManager::onClickConfirmed(const Vec2F &posScreen) {
-    const auto lambda = [&posScreen](std::unordered_set<std::string> &layers, auto &manager) -> bool {
+    const auto lambda = [&posScreen](std::string &layer, auto &manager) -> bool {
         if (auto strongManager = manager.lock()) {
-            return strongManager->onClickConfirmed(layers, posScreen);
+            return strongManager->onClickConfirmed(layer, posScreen);
         }
         return false;
     };
@@ -41,9 +41,9 @@ bool Tiled2dMapVectorInteractionManager::onClickConfirmed(const Vec2F &posScreen
 }
 
 bool Tiled2dMapVectorInteractionManager::onDoubleClick(const Vec2F &posScreen) {
-    const auto lambda = [&posScreen](std::unordered_set<std::string> &layers, auto &manager) -> bool {
+    const auto lambda = [&posScreen](std::string &layer, auto &manager) -> bool {
         if (auto strongManager = manager.lock()) {
-            return strongManager->onDoubleClick(layers, posScreen);
+            return strongManager->onDoubleClick(layer, posScreen);
         }
         return false;
     };
@@ -51,9 +51,9 @@ bool Tiled2dMapVectorInteractionManager::onDoubleClick(const Vec2F &posScreen) {
 }
 
 bool Tiled2dMapVectorInteractionManager::onLongPress(const Vec2F &posScreen) {
-    const auto lambda = [&posScreen](std::unordered_set<std::string> &layers, auto &manager) -> bool {
+    const auto lambda = [&posScreen](std::string &layer, auto &manager) -> bool {
         if (auto strongManager = manager.lock()) {
-            return strongManager->onLongPress(layers, posScreen);
+            return strongManager->onLongPress(layer, posScreen);
         }
         return false;
     };
@@ -82,9 +82,9 @@ bool Tiled2dMapVectorInteractionManager::onOneFingerDoubleClickMoveComplete() {
 
 bool Tiled2dMapVectorInteractionManager::onTwoFingerClick(const Vec2F &posScreen1, const Vec2F &posScreen2) {
     const auto lambda =
-            [&posScreen1, &posScreen2](std::unordered_set<std::string> &layers, auto &manager) -> bool {
+            [&posScreen1, &posScreen2](std::string &layer, auto &manager) -> bool {
                 if (auto strongManager = manager.lock()) {
-                    return strongManager->onTwoFingerClick(layers, posScreen1, posScreen2);
+                    return strongManager->onTwoFingerClick(layer, posScreen1, posScreen2);
                 }
                 return false;
             };
@@ -117,9 +117,9 @@ void Tiled2dMapVectorInteractionManager::clearTouch() {
 }
 
 void Tiled2dMapVectorInteractionManager::performClick(const Coord &coord) {
-    const auto lambda = [&coord](std::unordered_set<std::string> &layers, auto &manager) -> bool {
+    const auto lambda = [&coord](std::string &layer, auto &manager) -> bool {
         if (auto strongManager = manager.lock()) {
-            return strongManager->performClick(layers, coord);
+            return strongManager->performClick(layer, coord);
         }
         return false;
     };
@@ -131,19 +131,21 @@ bool Tiled2dMapVectorInteractionManager::callInReverseOrder(F&& managerLambda) {
     if (!mapDescription) {
         return false;
     }
-    std::unordered_set<std::string> layers;
+    std::vector<std::string> layers;
     std::string currentSource;
 
     for (auto revIt = mapDescription->layers.rbegin(); revIt != mapDescription->layers.rend(); revIt++) {
         const auto &layer = *revIt;
         if (layer->source != currentSource) {
             if (!currentSource.empty()) {
-                auto reducedLambda = std::bind(managerLambda, layers, std::placeholders::_1);
                 auto sourceDataManagers = sourceDataManagersMap.find(currentSource);
                 if (sourceDataManagers != sourceDataManagersMap.end()) {
-                    for(auto const &sourceDataManager: sourceDataManagers->second) {
-                        if (sourceDataManager.syncAccess(reducedLambda)) {
-                            return true;
+                    for(auto const &layer : layers) {
+                        auto reducedLambda = std::bind(managerLambda, layer, std::placeholders::_1);
+                        for (auto const &sourceDataManager: sourceDataManagers->second) {
+                            if (sourceDataManager.syncAccess(reducedLambda)) {
+                                return true;
+                            }
                         }
                     }
                 }
@@ -151,15 +153,17 @@ bool Tiled2dMapVectorInteractionManager::callInReverseOrder(F&& managerLambda) {
             layers.clear();
             currentSource = layer->source;
         }
-        layers.insert(layer->identifier);
+        layers.push_back(layer->identifier);
     }
     if (!currentSource.empty()) {
-        auto reducedLambda = std::bind(managerLambda, layers, std::placeholders::_1);
         auto sourceDataManagers = sourceDataManagersMap.find(currentSource);
         if (sourceDataManagers != sourceDataManagersMap.end()) {
-            for(auto const &sourceDataManager: sourceDataManagers->second) {
-                if (sourceDataManager.syncAccess(reducedLambda)) {
-                    return true;
+            for(auto const &layer : layers) {
+                auto reducedLambda = std::bind(managerLambda, layer, std::placeholders::_1);
+                for (auto const &sourceDataManager: sourceDataManagers->second) {
+                    if (sourceDataManager.syncAccess(reducedLambda)) {
+                        return true;
+                    }
                 }
             }
         }

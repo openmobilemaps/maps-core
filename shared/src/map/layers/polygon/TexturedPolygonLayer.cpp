@@ -127,14 +127,18 @@ void TexturedPolygonLayer::resume() {
 }
 
 void TexturedPolygonLayer::hide() {
-    isHidden = true;
+    if (isHidden.exchange(true)) {
+        return;
+    }
     if (mapInterface) {
         mapInterface->invalidate();
     }
 }
 
 void TexturedPolygonLayer::show() {
-    isHidden = false;
+    if (!isHidden.exchange(false)) {
+        return;
+    }
     if (mapInterface) {
         mapInterface->invalidate();
     }

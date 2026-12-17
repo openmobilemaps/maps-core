@@ -9,11 +9,17 @@
  */
 
 #include "PolygonGroup2dOpenGl.h"
+#include "ColorPolygonGroup2dShaderOpenGl.h"
+#include "TessellationSettings.h"
+#include "TextureHolderInterface.h"
 #include <cmath>
 #include <cstring>
 
 PolygonGroup2dOpenGl::PolygonGroup2dOpenGl(const std::shared_ptr<::BaseShaderProgramOpenGl> &shader)
-    : shaderProgram(shader) {}
+    : shaderProgram(shader) {
+    const auto polygonGroupShader = std::dynamic_pointer_cast<ColorPolygonGroup2dShaderOpenGl>(shader);
+    useTessellation = polygonGroupShader && polygonGroupShader->usesHardwareTessellation();
+}
 
 std::shared_ptr<GraphicsObjectInterface> PolygonGroup2dOpenGl::asGraphicsObject() { return shared_from_this(); }
 
@@ -21,30 +27,34 @@ std::shared_ptr<MaskingObjectInterface> PolygonGroup2dOpenGl::asMaskingObject() 
 
 bool PolygonGroup2dOpenGl::isReady() { return ready; }
 
-void
-PolygonGroup2dOpenGl::setVertices(const ::SharedBytes & vertices, const ::SharedBytes & indices, const ::Vec3D & origin) {
-    std::lock_guard<std::recursive_mutex> lock(dataMutex);
+std::shared_ptr<IndexedGeometryInterface> PolygonGroup2dOpenGl::getGeometry() {
+    std::lock_guard lock(dataMutex);
+    return geometry;
+}
+
+void PolygonGroup2dOpenGl::setGeometry(const std::shared_ptr<IndexedGeometryInterface> &value) {
+    auto shared = std::dynamic_pointer_cast<IndexedGeometryOpenGl>(value);
+    if (!shared || (shared->kind != IndexedGeometryOpenGl::Kind::Polygon)) throw std::invalid_argument("Incompatible geometry");
+    std::lock_guard lock(dataMutex);
+    geometry = std::move(shared);
+    polygonOrigin = geometry->origin;
+    polygonIndicesSize = geometry->indexCount;
     ready = false;
-    dataReady = false;
-
-    polygonIndicesSize = indices.elementCount;
-    polygonIndices.resize(indices.elementCount);
-    polygonAttributes.resize(vertices.elementCount);
-    polygonOrigin = origin;
-    if(indices.elementCount > 0) {
-        std::memcpy(polygonIndices.data(), (void *) indices.address,indices.elementCount * indices.bytesPerElement);
-    }
-
-    if(vertices.elementCount > 0) {
-        std::memcpy(polygonAttributes.data(), (void *) vertices.address,
-                    vertices.elementCount * vertices.bytesPerElement);
-    }
-
     dataReady = true;
 }
 
+void PolygonGroup2dOpenGl::setVertices(const SharedBytes &vertices, const SharedBytes &indices, const Vec3D &origin) {
+    setGeometry(std::make_shared<IndexedGeometryOpenGl>(vertices, indices, origin, IndexedGeometryOpenGl::Kind::Polygon));
+}
+
 void PolygonGroup2dOpenGl::setup(const std::shared_ptr<::RenderingContextInterface> &context) {
-    std::lock_guard<std::recursive_mutex> lock(dataMutex);
+    std::lock_guard setupLock(dataMutex);
+    if (!geometry || geometry->indexCount == 0) {
+        removeGlBuffers();
+        ready = false;
+        return;
+    }
+
     if (ready || !dataReady)
         return;
 
@@ -66,34 +76,38 @@ void PolygonGroup2dOpenGl::setup(const std::shared_ptr<::RenderingContextInterfa
     positionHandle = glGetAttribLocation(program, "vPosition");
     styleIndexHandle = glGetAttribLocation(program, "vStyleIndex");
 
-    if (!glDataBuffersGenerated) {
-        glGenBuffers(1, &attribBuffer);
+    if (boundGeometry != geometry) {
+        if (boundGeometry) boundGeometry->release();
+        geometry->acquire(openGlContext, clearOnPause);
+        boundGeometry = geometry;
     }
+    attribBuffer = geometry->vertexBuffer;
+    indexBuffer = geometry->indexBuffer;
     glBindBuffer(GL_ARRAY_BUFFER, attribBuffer);
-    glBufferData(GL_ARRAY_BUFFER, sizeof(GLfloat) * polygonAttributes.size(), &polygonAttributes[0], GL_STATIC_DRAW);
-    if (!clearOnPause) {
-        polygonAttributes = {};
-        dataReady = false;
-    }
 
     size_t floatSize = sizeof(GLfloat);
-    size_t stride = 4 * floatSize;
+    auto polygonShader = std::dynamic_pointer_cast<ColorPolygonGroup2dShaderOpenGl>(shaderProgram);
+    const bool extruded = polygonShader && polygonShader->isExtruded();
+    size_t stride = vertexStride(extruded);
     glEnableVertexAttribArray(positionHandle);
     glVertexAttribPointer(positionHandle, 3, GL_FLOAT, false, stride, nullptr);
     glEnableVertexAttribArray(styleIndexHandle);
     glVertexAttribPointer(styleIndexHandle, 1, GL_FLOAT, false, stride, (float *)(3 * floatSize));
 
+    if (extruded) {
+        const char *attributes[] = {"vNormalLevel", "vInsetDrop", "vAnchorUp"};
+        for (int i = 0; i < 3; ++i) {
+            auto handle = glGetAttribLocation(program, attributes[i]);
+            if (handle < 0) continue;
+            glEnableVertexAttribArray(handle);
+            glVertexAttribPointer(handle, 4, GL_FLOAT, false, stride, reinterpret_cast<void *>((i + 1) * 4 * floatSize));
+        }
+    }
+
+    setupAdditionalAttributes();
     glBindBuffer(GL_ARRAY_BUFFER, 0);
 
-    if (!glDataBuffersGenerated) {
-        glGenBuffers(1, &indexBuffer);
-    }
     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, indexBuffer);
-    glBufferData(GL_ELEMENT_ARRAY_BUFFER, sizeof(GLushort) * polygonIndices.size(), &polygonIndices[0], GL_STATIC_DRAW);
-    if (!clearOnPause) {
-        polygonIndices = {};
-        dataReady = false;
-    }
 
     glBindVertexArray(0);
 
@@ -101,7 +115,10 @@ void PolygonGroup2dOpenGl::setup(const std::shared_ptr<::RenderingContextInterfa
 
     mMatrixHandle = glGetUniformLocation(program, "umMatrix");
     originOffsetHandle = glGetUniformLocation(program, "uOriginOffset");
+    discardTransparentHandle = glGetUniformLocation(program, "uDiscardTransparent");
     scaleFactorHandle = glGetUniformLocation(program, "scaleFactors");
+
+    tileOriginHandle = glGetUniformLocation(program, "uTileOrigin");
 
     if (const auto &glShader = std::static_pointer_cast<BaseShaderProgramOpenGl>(shaderProgram)) {
         glShader->setupGlObjects(openGlContext);
@@ -111,27 +128,44 @@ void PolygonGroup2dOpenGl::setup(const std::shared_ptr<::RenderingContextInterfa
     glDataBuffersGenerated = true;
 }
 
+void PolygonGroup2dOpenGl::pause() {
+    if (!clearOnPause) return;
+    std::lock_guard lock(dataMutex);
+    auto retainedGeometry = geometry;
+    clear();
+    geometry = std::move(retainedGeometry);
+    dataReady = geometry != nullptr;
+}
+
 void PolygonGroup2dOpenGl::clear() {
     std::lock_guard<std::recursive_mutex> lock(dataMutex);
-    if (ready) {
+    if (glDataBuffersGenerated) {
         removeGlBuffers();
         if (const auto &glShader = std::static_pointer_cast<BaseShaderProgramOpenGl>(shaderProgram)) {
             glShader->clearGlObjects();
         }
         ready = false;
     }
+    geometry.reset();
+    dataReady = false;
 }
 
 void PolygonGroup2dOpenGl::removeGlBuffers() {
     if (glDataBuffersGenerated) {
-        glDeleteBuffers(1, &attribBuffer);
-        glDeleteBuffers(1, &indexBuffer);
+        if (boundGeometry) boundGeometry->release();
+        boundGeometry.reset();
         glDeleteVertexArrays(1, &vao);
         glDataBuffersGenerated = false;
     }
 }
 
 void PolygonGroup2dOpenGl::setIsInverseMasked(bool inversed) { isMaskInversed = inversed; }
+
+void PolygonGroup2dOpenGl::setTerrainDisplacement(bool enabled, float heightOffset) {
+    std::lock_guard<std::recursive_mutex> lock(dataMutex);
+    terrainDisplacementEnabled = enabled;
+    terrainDisplacementOffset = heightOffset;
+}
 
 void PolygonGroup2dOpenGl::renderAsMask(const std::shared_ptr<::RenderingContextInterface> &context,
                                         const RenderPassConfig &renderPass,
@@ -154,31 +188,19 @@ void PolygonGroup2dOpenGl::render(const std::shared_ptr<::RenderingContextInterf
     if (!ready || !shaderProgram->isRenderable())
         return;
 
-    GLuint stencilMask = 0;
-    GLuint validTarget = 0;
-    GLenum zpass = GL_KEEP;
-    if (isMasked) {
-        if (renderPass.stencilReadMask != 0) {
-            stencilMask = static_cast<GLuint>(renderPass.stencilReadMask);
-            validTarget = static_cast<GLuint>(renderPass.stencilReadReference);
-        } else {
-            stencilMask += 128;
-            validTarget = isMaskInversed ? 0 : 128;
-        }
-    }
-    if (renderPass.isPassMasked) {
-        stencilMask |= 127;
-        zpass = GL_INCR;
+    const auto polygonShader = std::dynamic_pointer_cast<ColorPolygonGroup2dShaderOpenGl>(shaderProgram);
+    const bool extruded = polygonShader && polygonShader->isExtruded();
+    const bool hasElevation = terrainDisplacementEnabled;
+    if (hasElevation || extruded) {
+        enableElevationDepthTest();
+        glDepthMask(extruded ? GL_TRUE : GL_FALSE);
     }
 
-    if (stencilMask != 0) {
-        glStencilMask(0xFF);
-        glStencilFunc(GL_EQUAL, validTarget, stencilMask);
-        glStencilOp(GL_KEEP, GL_KEEP, zpass);
-    }
+    applyMaskStencilState(isMasked, renderPass, isMaskInversed);
 
     std::shared_ptr<OpenGlContext> openGlContext = std::static_pointer_cast<OpenGlContext>(context);
     glUseProgram(program);
+    glUniform1i(discardTransparentHandle, isMasked && renderPass.stencilWriteMask != 0);
     glBindVertexArray(vao);
 
     if(shaderProgram->usesModelMatrix()) {
@@ -186,15 +208,32 @@ void PolygonGroup2dOpenGl::render(const std::shared_ptr<::RenderingContextInterf
     }
 
     glUniform4f(originOffsetHandle, polygonOrigin.x - origin.x, polygonOrigin.y - origin.y, polygonOrigin.z - origin.z, 0.0);
+    glUniform4f(tileOriginHandle, polygonOrigin.x, polygonOrigin.y, polygonOrigin.z, 0.0);
 
     if (scaleFactorHandle >= 0) {
-        glUniform2f(scaleFactorHandle, screenPixelAsRealMeterFactor,
-                std::pow(2.0, ceil(log2(screenPixelAsRealMeterFactor))));
+        const double scaleFactorY = std::pow(2.0, ceil(log2(screenPixelAsRealMeterFactor)));
+        glUniform2f(scaleFactorHandle, screenPixelAsRealMeterFactor, scaleFactorY);
+        shaderProgram->setPatternTileOrigin(polygonOrigin, scaleFactorY);
     }
 
+    openGlContext->bindTerrainField(program, terrainDisplacementEnabled, terrainDisplacementOffset);
+
+    bindAdditionalTextures();
+    shaderProgram->setDrapedDepthToleranceMeters(hasElevation && !extruded ? drapedDepthToleranceMeters : 0.0f);
     shaderProgram->preRender(context, isScreenSpaceCoords);
 
-    glDrawElements(GL_TRIANGLES, polygonIndicesSize, GL_UNSIGNED_SHORT, nullptr);
+    GLenum drawMode = GL_TRIANGLES;
+#if HARDWARE_TESSELLATION_SUPPORTED
+    if (useTessellation) {
+        glPatchParameteri(GL_PATCH_VERTICES, 3);
+        drawMode = GL_PATCHES;
+    }
+#endif
+    glDrawElements(drawMode, polygonIndicesSize, GL_UNSIGNED_SHORT, nullptr);
+
+    if (hasElevation || extruded) {
+        disableDepthTest();
+    }
 
     glBindVertexArray(0);
 

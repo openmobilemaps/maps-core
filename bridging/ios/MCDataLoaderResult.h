@@ -3,6 +3,7 @@
 
 #import "MCLoaderStatus.h"
 #import <Foundation/Foundation.h>
+@protocol MCDataLoaderResultFutureInterface;
 
 NS_SWIFT_SENDABLE
 @interface MCDataLoaderResult : NSObject
@@ -11,11 +12,13 @@ NS_SWIFT_SENDABLE
 - (nonnull instancetype)initWithData:(nullable NSData *)data
                                 etag:(nullable NSString *)etag
                               status:(MCLoaderStatus)status
-                           errorCode:(nullable NSString *)errorCode NS_DESIGNATED_INITIALIZER;
+                           errorCode:(nullable NSString *)errorCode
+                             refresh:(nullable id<MCDataLoaderResultFutureInterface>)refresh NS_DESIGNATED_INITIALIZER;
 + (nonnull instancetype)dataLoaderResultWithData:(nullable NSData *)data
                                             etag:(nullable NSString *)etag
                                           status:(MCLoaderStatus)status
-                                       errorCode:(nullable NSString *)errorCode;
+                                       errorCode:(nullable NSString *)errorCode
+                                         refresh:(nullable id<MCDataLoaderResultFutureInterface>)refresh;
 
 @property (nonatomic, readonly, nullable) NSData * data;
 
@@ -24,5 +27,7 @@ NS_SWIFT_SENDABLE
 @property (nonatomic, readonly) MCLoaderStatus status;
 
 @property (nonatomic, readonly, nullable) NSString * errorCode;
+
+@property (nonatomic, readonly, nullable) id<MCDataLoaderResultFutureInterface> refresh;
 
 @end

@@ -30,6 +30,15 @@ em::val NativeCamera3dConfigFactory::getRestorConfig() {
         return ::djinni::ExceptionHandlingTraits<::djinni_generated::NativeCamera3dConfig>::handleNativeException(e);
     }
 }
+em::val NativeCamera3dConfigFactory::getGlobeConfig(float w_closestZoom) {
+    try {
+        auto r = ::Camera3dConfigFactory::getGlobeConfig(::djinni::F32::toCpp(w_closestZoom));
+        return ::djinni_generated::NativeCamera3dConfig::fromCpp(r);
+    }
+    catch(const std::exception& e) {
+        return ::djinni::ExceptionHandlingTraits<::djinni_generated::NativeCamera3dConfig>::handleNativeException(e);
+    }
+}
 
 EMSCRIPTEN_BINDINGS(_camera_3d_config_factory) {
     em::class_<::Camera3dConfigFactory>("Camera3dConfigFactory")
@@ -37,6 +46,7 @@ EMSCRIPTEN_BINDINGS(_camera_3d_config_factory) {
         .function("nativeDestroy", &NativeCamera3dConfigFactory::nativeDestroy)
         .class_function("getBasicConfig", NativeCamera3dConfigFactory::getBasicConfig)
         .class_function("getRestorConfig", NativeCamera3dConfigFactory::getRestorConfig)
+        .class_function("getGlobeConfig", NativeCamera3dConfigFactory::getGlobeConfig)
         ;
 }
 

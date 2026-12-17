@@ -16,6 +16,8 @@
 #include "FeatureValueEvaluator.h"
 #include "SpriteIconId.h"
 
+#include <algorithm>
+
 enum class RasterTextureLookupMode {
     MONO,
     DUAL,
@@ -27,6 +29,11 @@ struct RasterTextureLookup {
     double zoomMin;
     double zoomMax;
     RasterTextureLookupMode mode;
+    bool clampToTileZoom = false;
+
+    double paletteZoom(double styleZoom, int tileZoom) const {
+        return clampToTileZoom ? std::max(styleZoom, static_cast<double>(tileZoom)) : styleZoom;
+    }
 
     RasterTextureLookup(SpriteIconId sprite,
                         double zoomMin,
@@ -37,6 +44,8 @@ struct RasterTextureLookup {
         , zoomMax(zoomMax)
         , mode(mode) {}
 };
+
+#include <cassert>
 
 class RasterVectorStyle {
 public:
@@ -152,6 +161,20 @@ public:
 
 struct RasterVectorMapSourceDescription : public VectorMapSourceDescription {
     bool maskTiles;
+    int tileSize = 512; // Raster style source default, in pixels.
+    // Set when the style gives the source its own zoomLevelScaleFactor, which then replaces the
+    // tile size scale.
+    bool explicitZoomLevelScaleFactor = false;
+
+    // The zoom level thresholds are calibrated for 512 px tiles: a source with smaller tiles needs
+    // the next finer level for the same screen detail, larger tiles the next coarser one. A layer-wide
+    // zoomLevelScaleFactor override replaces the source's own factor, so the tile size scale applies again.
+    float tileSizeZoomScale(bool layerOverridesScale = false) const {
+        if ((explicitZoomLevelScaleFactor && !layerOverridesScale) || tileSize <= 0) {
+            return 1.0f;
+        }
+        return 512.0f / static_cast<float>(tileSize);
+    }
 
     RasterVectorMapSourceDescription(std::string identifier,
                                std::string url,
@@ -163,15 +186,28 @@ struct RasterVectorMapSourceDescription : public VectorMapSourceDescription {
                                std::optional<int> numDrawPreviousLayers,
                                std::optional<bool> underzoom,
                                std::optional<bool> overzoom,
+                               std::optional<bool> forceDrawPreviousLayers,
+                               std::optional<bool> crossfadeDrawPreviousLayers,
                                std::optional<std::vector<int>> levels,
                                std::optional<int32_t> coordinateReferenceSystem,
                                bool maskTiles)
-    : VectorMapSourceDescription(identifier, url, minZoom, maxZoom, bounds, zoomLevelScaleFactor, adaptScaleToScreen, numDrawPreviousLayers, underzoom, overzoom, levels, coordinateReferenceSystem)
-    , maskTiles(maskTiles) {}
+    : VectorMapSourceDescription(identifier, url, minZoom, maxZoom, bounds, zoomLevelScaleFactor, adaptScaleToScreen, numDrawPreviousLayers, underzoom, overzoom, forceDrawPreviousLayers, crossfadeDrawPreviousLayers, levels, coordinateReferenceSystem)
+    , maskTiles(maskTiles && !crossfadeDrawPreviousLayers.value_or(false)) {}
 
-    virtual Tiled2dMapZoomInfo getZoomInfo(bool is3d) const {
+    Tiled2dMapZoomInfo getZoomInfo(bool is3d) const override {
         auto zoomInfo = VectorMapSourceDescription::getZoomInfo(is3d);
         zoomInfo.maskTile = maskTiles;
+        return zoomInfo;
+    }
+
+    Tiled2dMapZoomInfo getEffectiveZoomInfo(bool is3d, const std::optional<Tiled2dMapZoomInfoOverrides> &overrides) const override {
+        auto zoomInfo = VectorMapSourceDescription::getEffectiveZoomInfo(is3d, overrides);
+        // Relative to any layer-wide override: the tile size still decides which level matches it.
+        zoomInfo.zoomLevelScaleFactor *= tileSizeZoomScale(overrides && overrides->zoomLevelScaleFactor.has_value());
+        // A maskTile override must not re-enable masking: it cuts away the fallback level a crossfade fades from.
+        if (crossfadeDrawPreviousLayers.value_or(false)) {
+            zoomInfo.maskTile = false;
+        }
         return zoomInfo;
     }
 };

@@ -16,6 +16,11 @@
 
 - (int32_t)attachToGraphics;
 
+- (nonnull NSData *)getTextureRgbaBytes;
+
+/** CPU-only pixels, empty when unavailable. Must never wait for or read back the GPU. */
+- (nonnull NSData *)getRetainedTextureRgbaBytes;
+
 - (void)clearFromGraphics;
 
 @end

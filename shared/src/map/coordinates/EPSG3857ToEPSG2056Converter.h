@@ -15,6 +15,7 @@
 #include "CoordinateConverterInterface.h"
 #include "CoordinateSystemIdentifiers.h"
 #include "MapCoordinateSystem.h"
+#include "TrigonometryLUT.h"
 #include <cmath>
 
 /// Convert WGS 84 / Pseudo-Mercator to LV03
@@ -28,7 +29,7 @@ public:
         static constexpr double lngDegScale = 180.0 / 20037508.34;
         static constexpr double degToArcSec = 3600.0;
 
-        const double latDeg = std::atan(std::exp(coordinate.y * invHalfEarth)) * (360.0 / M_PI) - 90.0;
+        const double latDeg = lut::atanExp(coordinate.y * invHalfEarth) * (360.0 / M_PI) - 90.0;
         const double lngDeg = coordinate.x * lngDegScale;
         const double lat = latDeg * degToArcSec;
         const double lng = lngDeg * degToArcSec;

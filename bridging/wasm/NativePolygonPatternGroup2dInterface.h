@@ -23,6 +23,8 @@ struct NativePolygonPatternGroup2dInterface : ::djinni::JsInterface<::PolygonPat
 
     static em::val cppProxyMethods();
 
+    static em::val getGeometry(const CppType& self);
+    static void setGeometry(const CppType& self, const em::val& w_geometry);
     static void setVertices(const CppType& self, const em::val& w_vertices,const em::val& w_indices,const em::val& w_origin);
     static void setOpacities(const CppType& self, const em::val& w_values);
     static void setTextureCoordinates(const CppType& self, const em::val& w_values);
@@ -30,6 +32,7 @@ struct NativePolygonPatternGroup2dInterface : ::djinni::JsInterface<::PolygonPat
     static void setScalingFactors(const CppType& self, const em::val& w_factor);
     static void loadTexture(const CppType& self, const em::val& w_context,const em::val& w_textureHolder);
     static void removeTexture(const CppType& self);
+    static void setTerrainDisplacement(const CppType& self, bool w_enabled,float w_heightOffset);
     static em::val asGraphicsObject(const CppType& self);
 
 };

@@ -9,11 +9,13 @@
 - (nonnull instancetype)initWithPointers:(nonnull NSArray<MCVec2F *> *)pointers
                              scrollDelta:(float)scrollDelta
                              touchAction:(MCTouchAction)touchAction
+                        directTouchScale:(nullable NSNumber *)directTouchScale
 {
     if (self = [super init]) {
         _pointers = [pointers copy];
         _scrollDelta = scrollDelta;
         _touchAction = touchAction;
+        _directTouchScale = directTouchScale;
     }
     return self;
 }
@@ -21,16 +23,18 @@
 + (nonnull instancetype)touchEventWithPointers:(nonnull NSArray<MCVec2F *> *)pointers
                                    scrollDelta:(float)scrollDelta
                                    touchAction:(MCTouchAction)touchAction
+                              directTouchScale:(nullable NSNumber *)directTouchScale
 {
     return [[self alloc] initWithPointers:pointers
                               scrollDelta:scrollDelta
-                              touchAction:touchAction];
+                              touchAction:touchAction
+                         directTouchScale:directTouchScale];
 }
 
 #ifndef DJINNI_DISABLE_DESCRIPTION_METHODS
 - (NSString *)description
 {
-    return [NSString stringWithFormat:@"<%@ %p pointers:%@ scrollDelta:%@ touchAction:%@>", self.class, (void *)self, self.pointers, @(self.scrollDelta), @(self.touchAction)];
+    return [NSString stringWithFormat:@"<%@ %p pointers:%@ scrollDelta:%@ touchAction:%@ directTouchScale:%@>", self.class, (void *)self, self.pointers, @(self.scrollDelta), @(self.touchAction), self.directTouchScale];
 }
 
 #endif

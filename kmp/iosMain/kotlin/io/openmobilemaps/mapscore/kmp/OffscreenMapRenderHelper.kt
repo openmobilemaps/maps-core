@@ -30,13 +30,12 @@ private class IosOffscreenMapRenderHelper(
 		boundsPaddingPc: Float,
 		renderSizePx: KMVec2I,
 		renderDensity: Float,
+		is3D: Boolean,
 		onSetupMap: (KMMapInterface) -> Unit,
 	): OffscreenMapRenderResult = withContext(Dispatchers.Main) {
-		val is3D = mapConfig.mapCoordinateSystem.identifier == KMCoordinateSystemIdentifiers.UnitSphere()
 
 		// Honor the caller's `mapConfig` (coordinate system) instead of falling back to the
-		// no-arg `MCMapView()` initializer, which hard-codes EPSG:3857. Also derive the view's
-		// 3D mode from the coordinate system so unit-sphere renders use the globe pipeline.
+		// no-arg `MCMapView()` initializer, which hard-codes EPSG:3857.
 		val mapView = MCMapView(
 			mapConfig = mapConfig.asPlatform(),
 			pixelsPerInch = null,
@@ -53,7 +52,7 @@ private class IosOffscreenMapRenderHelper(
 				bounds = bounds.asPlatform(),
 				boundsPaddingPc = boundsPaddingPc,
 				callbackQueue = null,
-				callback = callback@ { image, state ->
+				callback = callback@{ image, state ->
 					if (continuation.isCompleted) {
 						return@callback
 					}

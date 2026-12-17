@@ -5,6 +5,7 @@
 #include "NativeCamera3dConfig.h"
 #include "NativeCoord.h"
 #include "NativeMapCamera3dMode.h"
+#include "NativeMapCameraInterface.h"
 
 namespace djinni_generated {
 
@@ -12,15 +13,27 @@ em::val NativeMapCamera3dInterface::cppProxyMethods() {
     static const em::val methods = em::val::array(std::vector<std::string> {
         "getCameraConfig",
         "setCameraConfig",
+        "setVerticalFieldOfView",
+        "getVerticalFieldOfView",
+        "setPitchLimits",
+        "getMinPitch",
+        "getMaxPitch",
+        "getPitch",
+        "setPitch",
+        "isTiltGestureEnabled",
+        "applyTiltGesture",
         "getCameraMode",
         "setCameraMode",
         "isPoseCameraActive",
         "setPoseCamera",
+        "setPoseCameraWithProjection",
         "clearPoseCamera",
+        "getPoseCameraPosition",
         "setCustomViewMatrix",
         "clearCustomViewMatrix",
         "setCustomProjectionMatrix",
         "clearCustomProjectionMatrix",
+        "asMapCameraInterface",
     });
     return methods;
 }
@@ -40,6 +53,84 @@ void NativeMapCamera3dInterface::setCameraConfig(const CppType& self, const em::
                         ::djinni::Optional<std::optional, ::djinni::F32>::toCpp(w_durationSeconds),
                         ::djinni::Optional<std::optional, ::djinni::F32>::toCpp(w_targetZoom),
                         ::djinni::Optional<std::optional, ::djinni_generated::NativeCoord>::toCpp(w_targetCoordinate));
+    }
+    catch(const std::exception& e) {
+        return ::djinni::ExceptionHandlingTraits<void>::handleNativeException(e);
+    }
+}
+void NativeMapCamera3dInterface::setVerticalFieldOfView(const CppType& self, const em::val& w_degrees) {
+    try {
+        self->setVerticalFieldOfView(::djinni::Optional<std::optional, ::djinni::F32>::toCpp(w_degrees));
+    }
+    catch(const std::exception& e) {
+        return ::djinni::ExceptionHandlingTraits<void>::handleNativeException(e);
+    }
+}
+em::val NativeMapCamera3dInterface::getVerticalFieldOfView(const CppType& self) {
+    try {
+        auto r = self->getVerticalFieldOfView();
+        return ::djinni::Optional<std::optional, ::djinni::F32>::fromCpp(r);
+    }
+    catch(const std::exception& e) {
+        return ::djinni::ExceptionHandlingTraits<::djinni::Optional<std::optional, ::djinni::F32>>::handleNativeException(e);
+    }
+}
+void NativeMapCamera3dInterface::setPitchLimits(const CppType& self, const em::val& w_minPitchDegrees,const em::val& w_maxPitchDegrees) {
+    try {
+        self->setPitchLimits(::djinni::Optional<std::optional, ::djinni::F32>::toCpp(w_minPitchDegrees),
+                       ::djinni::Optional<std::optional, ::djinni::F32>::toCpp(w_maxPitchDegrees));
+    }
+    catch(const std::exception& e) {
+        return ::djinni::ExceptionHandlingTraits<void>::handleNativeException(e);
+    }
+}
+em::val NativeMapCamera3dInterface::getMinPitch(const CppType& self) {
+    try {
+        auto r = self->getMinPitch();
+        return ::djinni::Optional<std::optional, ::djinni::F32>::fromCpp(r);
+    }
+    catch(const std::exception& e) {
+        return ::djinni::ExceptionHandlingTraits<::djinni::Optional<std::optional, ::djinni::F32>>::handleNativeException(e);
+    }
+}
+em::val NativeMapCamera3dInterface::getMaxPitch(const CppType& self) {
+    try {
+        auto r = self->getMaxPitch();
+        return ::djinni::Optional<std::optional, ::djinni::F32>::fromCpp(r);
+    }
+    catch(const std::exception& e) {
+        return ::djinni::ExceptionHandlingTraits<::djinni::Optional<std::optional, ::djinni::F32>>::handleNativeException(e);
+    }
+}
+float NativeMapCamera3dInterface::getPitch(const CppType& self) {
+    try {
+        auto r = self->getPitch();
+        return ::djinni::F32::fromCpp(r);
+    }
+    catch(const std::exception& e) {
+        return ::djinni::ExceptionHandlingTraits<::djinni::F32>::handleNativeException(e);
+    }
+}
+void NativeMapCamera3dInterface::setPitch(const CppType& self, float w_pitchDegrees) {
+    try {
+        self->setPitch(::djinni::F32::toCpp(w_pitchDegrees));
+    }
+    catch(const std::exception& e) {
+        return ::djinni::ExceptionHandlingTraits<void>::handleNativeException(e);
+    }
+}
+bool NativeMapCamera3dInterface::isTiltGestureEnabled(const CppType& self) {
+    try {
+        auto r = self->isTiltGestureEnabled();
+        return ::djinni::Bool::fromCpp(r);
+    }
+    catch(const std::exception& e) {
+        return ::djinni::ExceptionHandlingTraits<::djinni::Bool>::handleNativeException(e);
+    }
+}
+void NativeMapCamera3dInterface::applyTiltGesture(const CppType& self, float w_deltaPoints) {
+    try {
+        self->applyTiltGesture(::djinni::F32::toCpp(w_deltaPoints));
     }
     catch(const std::exception& e) {
         return ::djinni::ExceptionHandlingTraits<void>::handleNativeException(e);
@@ -71,15 +162,26 @@ bool NativeMapCamera3dInterface::isPoseCameraActive(const CppType& self) {
         return ::djinni::ExceptionHandlingTraits<::djinni::Bool>::handleNativeException(e);
     }
 }
-void NativeMapCamera3dInterface::setPoseCamera(const CppType& self, const em::val& w_position,float w_yawDegrees,float w_pitchDegrees,float w_rollDegrees,float w_verticalFovDegrees,float w_nearPlaneMeters,float w_farPlaneMeters) {
+void NativeMapCamera3dInterface::setPoseCamera(const CppType& self, const em::val& w_position,float w_yawDegrees,float w_pitchDegrees,float w_rollDegrees,float w_verticalFovDegrees) {
     try {
         self->setPoseCamera(::djinni_generated::NativeCoord::toCpp(w_position),
                       ::djinni::F32::toCpp(w_yawDegrees),
                       ::djinni::F32::toCpp(w_pitchDegrees),
                       ::djinni::F32::toCpp(w_rollDegrees),
-                      ::djinni::F32::toCpp(w_verticalFovDegrees),
-                      ::djinni::F32::toCpp(w_nearPlaneMeters),
-                      ::djinni::F32::toCpp(w_farPlaneMeters));
+                      ::djinni::F32::toCpp(w_verticalFovDegrees));
+    }
+    catch(const std::exception& e) {
+        return ::djinni::ExceptionHandlingTraits<void>::handleNativeException(e);
+    }
+}
+void NativeMapCamera3dInterface::setPoseCameraWithProjection(const CppType& self, const em::val& w_position,float w_yawDegrees,float w_pitchDegrees,float w_rollDegrees,float w_verticalFovDegrees,const em::val& w_projectionMatrix) {
+    try {
+        self->setPoseCameraWithProjection(::djinni_generated::NativeCoord::toCpp(w_position),
+                                    ::djinni::F32::toCpp(w_yawDegrees),
+                                    ::djinni::F32::toCpp(w_pitchDegrees),
+                                    ::djinni::F32::toCpp(w_rollDegrees),
+                                    ::djinni::F32::toCpp(w_verticalFovDegrees),
+                                    ::djinni::List<::djinni::F32>::toCpp(w_projectionMatrix));
     }
     catch(const std::exception& e) {
         return ::djinni::ExceptionHandlingTraits<void>::handleNativeException(e);
@@ -91,6 +193,15 @@ void NativeMapCamera3dInterface::clearPoseCamera(const CppType& self) {
     }
     catch(const std::exception& e) {
         return ::djinni::ExceptionHandlingTraits<void>::handleNativeException(e);
+    }
+}
+em::val NativeMapCamera3dInterface::getPoseCameraPosition(const CppType& self) {
+    try {
+        auto r = self->getPoseCameraPosition();
+        return ::djinni::Optional<std::optional, ::djinni_generated::NativeCoord>::fromCpp(r);
+    }
+    catch(const std::exception& e) {
+        return ::djinni::ExceptionHandlingTraits<::djinni::Optional<std::optional, ::djinni_generated::NativeCoord>>::handleNativeException(e);
     }
 }
 void NativeMapCamera3dInterface::setCustomViewMatrix(const CppType& self, const em::val& w_viewMatrix) {
@@ -125,6 +236,15 @@ void NativeMapCamera3dInterface::clearCustomProjectionMatrix(const CppType& self
         return ::djinni::ExceptionHandlingTraits<void>::handleNativeException(e);
     }
 }
+em::val NativeMapCamera3dInterface::asMapCameraInterface(const CppType& self) {
+    try {
+        auto r = self->asMapCameraInterface();
+        return ::djinni_generated::NativeMapCameraInterface::fromCpp(r);
+    }
+    catch(const std::exception& e) {
+        return ::djinni::ExceptionHandlingTraits<::djinni_generated::NativeMapCameraInterface>::handleNativeException(e);
+    }
+}
 
 EMSCRIPTEN_BINDINGS(_map_camera_3d_interface) {
     em::class_<::MapCamera3dInterface>("MapCamera3dInterface")
@@ -132,15 +252,27 @@ EMSCRIPTEN_BINDINGS(_map_camera_3d_interface) {
         .function("nativeDestroy", &NativeMapCamera3dInterface::nativeDestroy)
         .function("getCameraConfig", NativeMapCamera3dInterface::getCameraConfig)
         .function("setCameraConfig", NativeMapCamera3dInterface::setCameraConfig)
+        .function("setVerticalFieldOfView", NativeMapCamera3dInterface::setVerticalFieldOfView)
+        .function("getVerticalFieldOfView", NativeMapCamera3dInterface::getVerticalFieldOfView)
+        .function("setPitchLimits", NativeMapCamera3dInterface::setPitchLimits)
+        .function("getMinPitch", NativeMapCamera3dInterface::getMinPitch)
+        .function("getMaxPitch", NativeMapCamera3dInterface::getMaxPitch)
+        .function("getPitch", NativeMapCamera3dInterface::getPitch)
+        .function("setPitch", NativeMapCamera3dInterface::setPitch)
+        .function("isTiltGestureEnabled", NativeMapCamera3dInterface::isTiltGestureEnabled)
+        .function("applyTiltGesture", NativeMapCamera3dInterface::applyTiltGesture)
         .function("getCameraMode", NativeMapCamera3dInterface::getCameraMode)
         .function("setCameraMode", NativeMapCamera3dInterface::setCameraMode)
         .function("isPoseCameraActive", NativeMapCamera3dInterface::isPoseCameraActive)
         .function("setPoseCamera", NativeMapCamera3dInterface::setPoseCamera)
+        .function("setPoseCameraWithProjection", NativeMapCamera3dInterface::setPoseCameraWithProjection)
         .function("clearPoseCamera", NativeMapCamera3dInterface::clearPoseCamera)
+        .function("getPoseCameraPosition", NativeMapCamera3dInterface::getPoseCameraPosition)
         .function("setCustomViewMatrix", NativeMapCamera3dInterface::setCustomViewMatrix)
         .function("clearCustomViewMatrix", NativeMapCamera3dInterface::clearCustomViewMatrix)
         .function("setCustomProjectionMatrix", NativeMapCamera3dInterface::setCustomProjectionMatrix)
         .function("clearCustomProjectionMatrix", NativeMapCamera3dInterface::clearCustomProjectionMatrix)
+        .function("asMapCameraInterface", NativeMapCamera3dInterface::asMapCameraInterface)
         ;
 }
 

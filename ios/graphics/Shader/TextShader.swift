@@ -14,8 +14,9 @@ import MapCoreSharedModule
 
 class TextShader: BaseShader, @unchecked Sendable {
     private var opacity: Float = 1.0
-    private var color = SIMD4<Float>([0.0, 0.0, 0.0, 0.0])
-    private var haloColor = SIMD4<Float>([0.0, 0.0, 0.0, 0.0])
+    // Packed Metal half4 components, using Half for Intel compatibility.
+    private var color = SIMD4<UInt16>(repeating: 0)
+    private var haloColor = SIMD4<UInt16>(repeating: 0)
     private var haloWidth: Float = 0.0
 
     init() {
@@ -33,9 +34,9 @@ class TextShader: BaseShader, @unchecked Sendable {
 
         context.setRenderPipelineStateIfNeeded(pipeline)
 
-        encoder.setFragmentBytes(&color, length: MemoryLayout<SIMD4<Float>>.stride, index: 1)
+        encoder.setFragmentBytes(&color, length: MemoryLayout<SIMD4<UInt16>>.stride, index: 1)
 
-        encoder.setFragmentBytes(&haloColor, length: MemoryLayout<SIMD4<Float>>.stride, index: 2)
+        encoder.setFragmentBytes(&haloColor, length: MemoryLayout<SIMD4<UInt16>>.stride, index: 2)
 
         encoder.setFragmentBytes(&opacity, length: MemoryLayout<Float>.stride, index: 3)
         encoder.setFragmentBytes(&haloWidth, length: MemoryLayout<Float>.stride, index: 4)
@@ -44,7 +45,7 @@ class TextShader: BaseShader, @unchecked Sendable {
 
 extension TextShader: MCTextShaderInterface {
     func setHaloColor(_ color: MCColor, width: Float, blur: Float) {
-        self.haloColor = color.simdValues
+        self.haloColor = SIMD4(Half(color.r).bits, Half(color.g).bits, Half(color.b).bits, Half(color.a).bits)
         self.haloWidth = Float(width)
     }
 
@@ -53,7 +54,7 @@ extension TextShader: MCTextShaderInterface {
     }
 
     func setColor(_ color: MCColor) {
-        self.color = color.simdValues
+        self.color = SIMD4(Half(color.r).bits, Half(color.g).bits, Half(color.b).bits, Half(color.a).bits)
     }
 
     func asShaderProgram() -> MCShaderProgramInterface? {

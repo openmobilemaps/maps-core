@@ -42,6 +42,9 @@ Tiled2dMapVectorSourceDataManager::Tiled2dMapVectorSourceDataManager(const WeakA
         }
     }
 
+    // Symbol managers track their readiness separately from vector geometry.
+    if (!readyManager.unsafe()) return;
+
      try {
          readyManager.syncAccess([&](auto actor) {
              readyManagerIndex = actor->registerManager();

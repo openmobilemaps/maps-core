@@ -1,0 +1,23 @@
+{
+  "expression": ["coalesce", ["get-first", ["concat", "name_", ["global-state", "languages"]]], ["get", "name"]],
+  "inputs": [
+    [{"globalState": {"languages": ["de", "fr"]}}, {"properties": {"name_de": "Genf", "name_fr": "Genève", "name": "Geneva"}}],
+    [{"globalState": {"languages": ["fr", "de"]}}, {"properties": {"name_de": "Genf", "name_fr": "Genève", "name": "Geneva"}}],
+    [{"globalState": {"languages": ["it"]}}, {"properties": {"name_de": "Genf", "name_fr": "Genève", "name": "Geneva"}}],
+    [{"globalState": {"languages": ["de", "fr"]}}, {"properties": {"name_de": null, "name_fr": 42, "name": "Chur"}}],
+    [{"globalState": {"languages": []}}, {"properties": {"name_de": "Genf", "name_fr": "Genève", "name": "Geneva"}}],
+    [{}, {"properties": {"name_de": "Genf", "name_fr": "Genève", "name": "Geneva"}}],
+    [{"globalState": {"languages": ["de", "fr"]}}, {"properties": {}}],
+    [{"globalState": {"languages": "de"}}, {"properties": {"name_de": "Genf", "name_fr": "Genève", "name": "Geneva"}}]
+  ],
+  "expected": {
+    "compiled": {
+      "result": "success",
+      "isFeatureConstant": false,
+      "isZoomConstant": true,
+      "type": "value"
+    },
+    "outputs": ["Genf", "Genève", "Geneva", "Chur", "Geneva", "Geneva", null, "Geneva"],
+    "serialized": ["coalesce", ["get-first", ["concat", "name_", ["global-state", "languages"]]], ["get", "name"]]
+  }
+}

@@ -18,8 +18,7 @@ GeoJsonFeatureParser::GeoJsonFeatureParser() {}
 std::optional<std::vector<::VectorLayerFeatureInfo>> GeoJsonFeatureParser::parse(const std::string & geoJson) {
     StringInterner stringTable{};
     try {
-        const auto json = nlohmann::json::parse(geoJson, nullptr, true, true);
-        auto geoJsonObject = GeoJsonParser::getGeoJson(json, stringTable);
+        auto geoJsonObject = GeoJsonParser::getGeoJsonFromString(geoJson, stringTable);
         std::vector<::VectorLayerFeatureInfo> features = {};
         for (auto &geometry: geoJsonObject->geometries) {
             features.push_back(geometry->featureContext->getFeatureInfo(stringTable));

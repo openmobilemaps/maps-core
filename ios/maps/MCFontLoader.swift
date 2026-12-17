@@ -21,28 +21,21 @@ open class MCFontLoader: NSObject, MCFontLoaderInterface, @unchecked Sendable {
 
     // MARK: - Init
     private let bundle: Bundle
+    private let resourcePath: String?
 
-    // the bundle to use for searching for fonts
-    //
-    // `resourcePath` is accepted for backwards-compat with the pre-feature/kmp-2 init
-    // signature (e.g. fluid-meteogram's `OpenMobileMapsKmpBridge.createFontLoader`). The
-    // parameter is ignored on this branch — fonts are resolved directly inside the provided
-    // bundle.
-    public convenience init(bundle: Bundle, resourcePath: String?, preload: [String] = []) {
-        self.init(bundle: bundle, preload: preload)
+    /// Creates a font loader that searches the root of `bundle`.
+    public convenience init(bundle: Bundle, preload: [String] = []) {
+        self.init(bundle: bundle, resourcePath: nil, preload: preload)
     }
 
-    // Single-argument Obj-C-exposed init so Kotlin/Native's swiftPMImport can call
-    // `MCFontLoader(bundle: bundle)` without going through an Obj-C bridge class. The Swift
-    // `init(bundle:preload:)` below takes a default-valued `preload: [String] = []` which isn't
-    // visible to Obj-C, so we need an explicit selector here.
-    @objc(initWithBundle:)
-    public convenience init(bundle: Bundle) {
-        self.init(bundle: bundle, preload: [])
-    }
-
-    public init(bundle: Bundle, preload: [String] = []) {
+    /// Creates a font loader that searches `resourcePath` for font atlas files.
+    ///
+    /// A relative path names a directory inside `bundle`. An absolute path names a directory
+    /// on disk. Each requested font must provide matching `<name>.json` and `<name>.png` files.
+    @objc(initWithBundle:resourcePath:preload:)
+    public init(bundle: Bundle, resourcePath: String?, preload: [String] = []) {
         self.bundle = bundle
+        self.resourcePath = resourcePath
         pixelsPerInch =
             if Thread.isMainThread {
                 MainActor.assumeIsolated {
@@ -63,6 +56,15 @@ open class MCFontLoader: NSObject, MCFontLoaderInterface, @unchecked Sendable {
                 let _ = self.getFontData(font: font)
             }
         }
+    }
+
+    // Single-argument Obj-C-exposed init so Kotlin/Native's swiftPMImport can call
+    // `MCFontLoader(bundle: bundle)` without going through an Obj-C bridge class. The Swift
+    // `init(bundle:preload:)` below takes a default-valued `preload: [String] = []` which isn't
+    // visible to Obj-C, so we need an explicit selector here.
+    @objc(initWithBundle:)
+    public convenience init(bundle: Bundle) {
+        self.init(bundle: bundle, resourcePath: nil, preload: [])
     }
 
     // MARK: - Loader
@@ -87,7 +89,7 @@ open class MCFontLoader: NSObject, MCFontLoaderInterface, @unchecked Sendable {
         if let fontData = fontDataDictionary[font.name] {
             return fontData
         }
-        if let path = bundle.path(forResource: font.name, ofType: "json") {
+        if let path = fontResourcePath(name: font.name, ext: "json") {
             do {
                 let data = try Data(contentsOf: URL(fileURLWithPath: path), options: .mappedIfSafe)
                 if let fontData = Self.parseFontData(data, fontName: font.name) {
@@ -115,8 +117,9 @@ open class MCFontLoader: NSObject, MCFontLoaderInterface, @unchecked Sendable {
         }
 
         let size = double(dict: fontInfoJson, value: "size")
-        let imageSize = double(dict: commonJson, value: "scaleW")
-        guard size != 0.0, imageSize != 0.0 else {
+        let imageWidth = double(dict: commonJson, value: "scaleW")
+        let imageHeight = double(dict: commonJson, value: "scaleH")
+        guard size != 0.0, imageWidth != 0.0, imageHeight != 0.0 else {
             return nil
         }
 
@@ -124,7 +127,7 @@ open class MCFontLoader: NSObject, MCFontLoaderInterface, @unchecked Sendable {
             name: fontName,
             lineHeight: double(dict: commonJson, value: "lineHeight") / size,
             base: double(dict: commonJson, value: "base") / size,
-            bitmapSize: MCVec2D(x: imageSize, y: imageSize),
+            bitmapSize: MCVec2D(x: imageWidth, y: imageHeight),
             size: size,
             distanceRange: double(dict: distanceFieldJson, value: "distanceRange"))
 
@@ -145,10 +148,10 @@ open class MCFontLoader: NSObject, MCFontLoaderInterface, @unchecked Sendable {
             var t0 = double(dict: glyph, value: "y")
             var t1 = t0 + double(dict: glyph, value: "height")
 
-            s0 = s0 / imageSize
-            s1 = s1 / imageSize
-            t0 = t0 / imageSize
-            t1 = t1 / imageSize
+            s0 = s0 / imageWidth
+            s1 = s1 / imageWidth
+            t0 = t0 / imageHeight
+            t1 = t1 / imageHeight
 
             let bearing = MCVec2D(
                 x: double(dict: glyph, value: "xoffset") / size,
@@ -193,10 +196,10 @@ open class MCFontLoader: NSObject, MCFontLoaderInterface, @unchecked Sendable {
         }
 
         let textureHolder: TextureHolder?
-        if let path = bundle.path(forResource: font.name, ofType: "png"),
+        if let path = fontResourcePath(name: font.name, ext: "png"),
             let data = try? Data(contentsOf: URL(fileURLWithPath: path), options: .mappedIfSafe)
         {
-            textureHolder = try? TextureHolder(data)
+            textureHolder = try? TextureHolder(rawData: data)
         } else {
             textureHolder = nil
         }
@@ -205,5 +208,20 @@ open class MCFontLoader: NSObject, MCFontLoaderInterface, @unchecked Sendable {
         fontAtlasDictionary[font.name] = textureHolder
 
         return textureHolder
+    }
+
+    private func fontResourcePath(name: String, ext: String) -> String? {
+        guard let resourcePath, !resourcePath.isEmpty else {
+            return bundle.path(forResource: name, ofType: ext)
+        }
+
+        if NSString(string: resourcePath).isAbsolutePath {
+            let url = URL(fileURLWithPath: resourcePath, isDirectory: true)
+                .appendingPathComponent(name)
+                .appendingPathExtension(ext)
+            return FileManager.default.fileExists(atPath: url.path) ? url.path : nil
+        }
+
+        return bundle.path(forResource: name, ofType: ext, inDirectory: resourcePath)
     }
 }

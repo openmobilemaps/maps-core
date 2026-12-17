@@ -43,9 +43,14 @@ class Polygon2dOpenGl : public BaseGraphicsObjectOpenGl,
                               int64_t vpMatrix, int64_t mMatrix, const ::Vec3D & origin,
                               double screenPixelAsRealMeterFactor, bool isScreenSpaceCoords) override;
 
+    void setScreenSpaceDepthTestEnabled(bool enabled) override;
+
     void setSubdivisionFactor(int32_t factor) override;
 
     virtual void setVertices(const ::SharedBytes & vertices, const ::SharedBytes & indices, const ::Vec3D & origin, bool is3d) override;
+
+    // terrain displacement is only supported by the tessellated variant (Polygon2dTessellatedOpenGl)
+    virtual void setTerrainDisplacement(bool enabled, float heightOffset) override {}
 
     virtual std::shared_ptr<GraphicsObjectInterface> asGraphicsObject() override;
 
@@ -60,8 +65,8 @@ protected:
 
     void removeGlBuffers();
 
-    inline void drawPolygon(const std::shared_ptr<::RenderingContextInterface> &context, int program, int64_t vpMatrix,
-                            int64_t mMatrix, const Vec3D &origin, bool isScreenSpaceCoords);
+    inline void drawPolygon(const std::shared_ptr<::RenderingContextInterface> &context, int64_t mMatrix,
+                            const Vec3D &origin, bool isScreenSpaceCoords, GLuint externalDepthTexture = 0);
 
     std::shared_ptr<BaseShaderProgramOpenGl> shaderProgram;
     std::string programName;
@@ -73,12 +78,14 @@ protected:
     GLuint vao;
     GLuint vertexBuffer;
     std::vector<GLfloat> vertices;
+    GLsizei vertexStride = 0;
     GLuint indexBuffer;
     std::vector<GLushort> indices;
     bool glDataBuffersGenerated = false;
     Vec3D polygonOrigin = Vec3D(0.0, 0.0, 0.0);
 
     bool dataReady = false;
+    bool screenSpaceDepthTestEnabled = false;
     bool ready = false;
     std::recursive_mutex dataMutex;
 

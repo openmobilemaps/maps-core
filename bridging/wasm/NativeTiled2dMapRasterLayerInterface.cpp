@@ -6,8 +6,10 @@
 #include "NativeLayerInterface.h"
 #include "NativeLoaderInterface.h"
 #include "NativeMaskingObjectInterface.h"
+#include "NativeRasterRenderingInterface.h"
 #include "NativeRasterShaderStyle.h"
 #include "NativeShaderProgramInterface.h"
+#include "NativeTavIndexInterface.h"
 #include "NativeTextureFilterType.h"
 #include "NativeTiled2dMapLayerConfig.h"
 #include "NativeTiled2dMapRasterLayerCallbackInterface.h"
@@ -23,12 +25,15 @@ em::val NativeTiled2dMapRasterLayerInterface::cppProxyMethods() {
         "removeCallbackHandler",
         "setAlpha",
         "getAlpha",
+        "setRendering",
         "setStyle",
         "getStyle",
         "setMinMagFilter",
         "setUseMaskTileGeometry",
         "setTileLoadingPaused",
         "setZoomLevelScaleFactor",
+        "setTileAvailability",
+        "setTileAvailabilityUrl",
         "setMinZoomLevelIdentifier",
         "getMinZoomLevelIdentifier",
         "setMaxZoomLevelIdentifier",
@@ -74,11 +79,10 @@ em::val NativeTiled2dMapRasterLayerInterface::create(const em::val& w_layerConfi
         return ::djinni::ExceptionHandlingTraits<::djinni_generated::NativeTiled2dMapRasterLayerInterface>::handleNativeException(e);
     }
 }
-em::val NativeTiled2dMapRasterLayerInterface::createDisplaced(const em::val& w_layerConfig,const em::val& w_elevationConfig,const em::val& w_loaders) {
+em::val NativeTiled2dMapRasterLayerInterface::createWithSamplingVisualization(const em::val& w_layerConfig,const em::val& w_loaders) {
     try {
-        auto r = ::Tiled2dMapRasterLayerInterface::createDisplaced(::djinni_generated::NativeTiled2dMapLayerConfig::toCpp(w_layerConfig),
-                        ::djinni_generated::NativeTiled2dMapLayerConfig::toCpp(w_elevationConfig),
-                        ::djinni::List<::djinni_generated::NativeLoaderInterface>::toCpp(w_loaders));
+        auto r = ::Tiled2dMapRasterLayerInterface::createWithSamplingVisualization(::djinni_generated::NativeTiled2dMapLayerConfig::toCpp(w_layerConfig),
+                                        ::djinni::List<::djinni_generated::NativeLoaderInterface>::toCpp(w_loaders));
         return ::djinni_generated::NativeTiled2dMapRasterLayerInterface::fromCpp(r);
     }
     catch(const std::exception& e) {
@@ -136,6 +140,14 @@ float NativeTiled2dMapRasterLayerInterface::getAlpha(const CppType& self) {
         return ::djinni::ExceptionHandlingTraits<::djinni::F32>::handleNativeException(e);
     }
 }
+void NativeTiled2dMapRasterLayerInterface::setRendering(const CppType& self, const em::val& w_rendering) {
+    try {
+        self->setRendering(::djinni::Optional<std::optional, ::djinni_generated::NativeRasterRenderingInterface>::toCpp(w_rendering));
+    }
+    catch(const std::exception& e) {
+        return ::djinni::ExceptionHandlingTraits<void>::handleNativeException(e);
+    }
+}
 void NativeTiled2dMapRasterLayerInterface::setStyle(const CppType& self, const em::val& w_style) {
     try {
         self->setStyle(::djinni_generated::NativeRasterShaderStyle::toCpp(w_style));
@@ -180,6 +192,22 @@ void NativeTiled2dMapRasterLayerInterface::setTileLoadingPaused(const CppType& s
 void NativeTiled2dMapRasterLayerInterface::setZoomLevelScaleFactor(const CppType& self, float w_value) {
     try {
         self->setZoomLevelScaleFactor(::djinni::F32::toCpp(w_value));
+    }
+    catch(const std::exception& e) {
+        return ::djinni::ExceptionHandlingTraits<void>::handleNativeException(e);
+    }
+}
+void NativeTiled2dMapRasterLayerInterface::setTileAvailability(const CppType& self, const em::val& w_availability) {
+    try {
+        self->setTileAvailability(::djinni::Optional<std::optional, ::djinni_generated::NativeTavIndexInterface>::toCpp(w_availability));
+    }
+    catch(const std::exception& e) {
+        return ::djinni::ExceptionHandlingTraits<void>::handleNativeException(e);
+    }
+}
+void NativeTiled2dMapRasterLayerInterface::setTileAvailabilityUrl(const CppType& self, const em::val& w_url) {
+    try {
+        self->setTileAvailabilityUrl(::djinni::Optional<std::optional, ::djinni::String>::toCpp(w_url));
     }
     catch(const std::exception& e) {
         return ::djinni::ExceptionHandlingTraits<void>::handleNativeException(e);
@@ -268,19 +296,22 @@ EMSCRIPTEN_BINDINGS(_tiled_2d_map_raster_layer_interface) {
         .class_function("createWithMask", NativeTiled2dMapRasterLayerInterface::createWithMask)
         .class_function("createWithShader", NativeTiled2dMapRasterLayerInterface::createWithShader)
         .class_function("create", NativeTiled2dMapRasterLayerInterface::create)
-        .class_function("createDisplaced", NativeTiled2dMapRasterLayerInterface::createDisplaced)
+        .class_function("createWithSamplingVisualization", NativeTiled2dMapRasterLayerInterface::createWithSamplingVisualization)
         .function("asLayerInterface", NativeTiled2dMapRasterLayerInterface::asLayerInterface)
         .function("setCallbackHandler", NativeTiled2dMapRasterLayerInterface::setCallbackHandler)
         .function("getCallbackHandler", NativeTiled2dMapRasterLayerInterface::getCallbackHandler)
         .function("removeCallbackHandler", NativeTiled2dMapRasterLayerInterface::removeCallbackHandler)
         .function("setAlpha", NativeTiled2dMapRasterLayerInterface::setAlpha)
         .function("getAlpha", NativeTiled2dMapRasterLayerInterface::getAlpha)
+        .function("setRendering", NativeTiled2dMapRasterLayerInterface::setRendering)
         .function("setStyle", NativeTiled2dMapRasterLayerInterface::setStyle)
         .function("getStyle", NativeTiled2dMapRasterLayerInterface::getStyle)
         .function("setMinMagFilter", NativeTiled2dMapRasterLayerInterface::setMinMagFilter)
         .function("setUseMaskTileGeometry", NativeTiled2dMapRasterLayerInterface::setUseMaskTileGeometry)
         .function("setTileLoadingPaused", NativeTiled2dMapRasterLayerInterface::setTileLoadingPaused)
         .function("setZoomLevelScaleFactor", NativeTiled2dMapRasterLayerInterface::setZoomLevelScaleFactor)
+        .function("setTileAvailability", NativeTiled2dMapRasterLayerInterface::setTileAvailability)
+        .function("setTileAvailabilityUrl", NativeTiled2dMapRasterLayerInterface::setTileAvailabilityUrl)
         .function("setMinZoomLevelIdentifier", NativeTiled2dMapRasterLayerInterface::setMinZoomLevelIdentifier)
         .function("getMinZoomLevelIdentifier", NativeTiled2dMapRasterLayerInterface::getMinZoomLevelIdentifier)
         .function("setMaxZoomLevelIdentifier", NativeTiled2dMapRasterLayerInterface::setMaxZoomLevelIdentifier)

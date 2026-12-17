@@ -18,6 +18,7 @@
 #include "Matrix.h"
 #include "MapCamera3d.h"
 #include "CoordinateSystemIdentifiers.h"
+#include "MapPitchedLabelProjection.h"
 
 #include "TrigonometryLUT.h"
 
@@ -28,6 +29,7 @@ Tiled2dMapVectorSymbolLabelObject::Tiled2dMapVectorSymbolLabelObject(const std::
                                                                      const std::string &fullText,
                                                                      const ::Vec2D &coordinate,
                                                                      const std::shared_ptr<SymbolLineGeometryCache> &lineGeometryCache,
+                                                                     const std::unordered_map<std::string, int> &glyphIndex,
                                                                      const Anchor &textAnchor,
                                                                      const TextJustify &textJustify,
                                                                      const std::shared_ptr<FontLoaderResult> fontResult,
@@ -67,13 +69,11 @@ Tiled2dMapVectorSymbolLabelObject::Tiled2dMapVectorSymbolLabelObject(const std::
           positionSize(is3d ? 3 : 2),
           styleIndex(styleIndex) {
 
-    for(auto i=0; i<fontResult->fontData->glyphs.size(); ++i) {
-        auto& letter = fontResult->fontData->glyphs[i];
-        if(letter.charCode == " ") {
-            spaceAdvance = letter.advance.x;
-            spaceIndex = i;
-            break;
-        }
+    assert((styleIndex & MapPitchedLabelProjection::styleIndexFlag) == 0);
+
+    if (const auto space = glyphIndex.find(" "); space != glyphIndex.end()) {
+        spaceIndex = space->second;
+        spaceAdvance = fontResult->fontData->glyphs[spaceIndex].advance.x;
     }
 
     std::vector<BreakResult> breaks = {};
@@ -93,21 +93,10 @@ Tiled2dMapVectorSymbolLabelObject::Tiled2dMapVectorSymbolLabelObject(const std::
     int currentLetterIndex = 0;
     for (const auto &entry: text) {
         for (const auto &c : TextHelper::splitWstring(entry.text)) {
-            int index = -1;
-            bool found = false;
-            bool isSpace = false;
-
-            int i = 0;
-            for (const auto &d : fontResult->fontData->glyphs) {
-                if(c == d.charCode) {
-                    index = i;
-                    found = true;
-                    isSpace = d.charCode == " ";
-                    break;
-                }
-
-                ++i;
-            }
+            const auto glyph = glyphIndex.find(c);
+            const bool found = glyph != glyphIndex.end();
+            const int index = found ? glyph->second : -1;
+            const bool isSpace = found && index == spaceIndex;
 
             if(textSymbolPlacement == TextSymbolPlacement::POINT) {
                 // check for line breaks in point texts
@@ -149,6 +138,15 @@ Tiled2dMapVectorSymbolLabelObject::Tiled2dMapVectorSymbolLabelObject(const std::
     numSymbols = (int)splittedTextInfo.size();
 
     if (lineGeometryCache) {
+        for (const auto &i : splittedTextInfo) {
+            if (i.glyphIndex < 0 || i.glyphIndex == spaceIndex) {
+                unscaledLineAdvance += spaceAdvance * i.scale;
+            } else {
+                const auto &glyph = fontResult->fontData->glyphs[i.glyphIndex];
+                unscaledLineAdvance += glyph.advance.x * i.scale * (1.0 + letterSpacing);
+            }
+        }
+
         if (is3d) {
             const auto &c = referencePoint;
             double sinX, cosX, sinY, cosY;
@@ -264,6 +262,7 @@ void Tiled2dMapVectorSymbolLabelObject::updateLayerDescription(const std::shared
     textRotate.invalidate();
     textPadding.invalidate();
     textAlignment.invalidate();
+    textPitchAlignment.invalidate();
 
     textOpacity.invalidate();
     textColor.invalidate();
@@ -276,6 +275,7 @@ void Tiled2dMapVectorSymbolLabelObject::updateLayerDescription(const std::shared
 
 void Tiled2dMapVectorSymbolLabelObject::invalidateLayoutCaches() {
     pointLabelLayoutCache.invalidate();
+    pointMapProjection.reset();
     lineLabelLayoutCache.invalidate();
 }
 
@@ -289,7 +289,7 @@ void Tiled2dMapVectorSymbolLabelObject::setupProperties(VectorModificationWrappe
     for(auto &i : splittedTextInfo) {
         if (i.glyphIndex < 0) continue;
         auto& d = fontResult->fontData->glyphs[i.glyphIndex];
-        if(d.charCode != " ") {
+        if(i.glyphIndex != spaceIndex) {
             textureCoordinates[(4 * countOffset) + 0] = d.uv.topLeft.x;
             textureCoordinates[(4 * countOffset) + 1] = d.uv.bottomRight.y;
             textureCoordinates[(4 * countOffset) + 2] = d.uv.bottomRight.x - d.uv.topLeft.x;
@@ -331,6 +331,10 @@ void Tiled2dMapVectorSymbolLabelObject::evaluateStyleProperties(const double zoo
         textAlignment = description->style.getTextRotationAlignment(evalContext);
     }
 
+    if(textPitchAlignment.isReevaluationNeeded(evalContext)) {
+        textPitchAlignment = description->style.getTextPitchAlignment(evalContext);
+    }
+
     if(textRotate.isReevaluationNeeded(evalContext)) {
         textRotate = description->style.getTextRotate(evalContext);
     }
@@ -360,8 +364,26 @@ void Tiled2dMapVectorSymbolLabelObject::evaluateStyleProperties(const double zoo
 }
 
 
-void Tiled2dMapVectorSymbolLabelObject::updateProperties(VectorModificationWrapper<float> &positions, VectorModificationWrapper<float> &referencePositions, VectorModificationWrapper<float> &scales, VectorModificationWrapper<float> &rotations, VectorModificationWrapper<float> &alphas, VectorModificationWrapper<float> &styles, int &countOffset, const double zoomIdentifier, const double scaleFactor, const bool collides, const double rotation, const float alpha, const bool isCoordinateOwner, int64_t now, const Vec2I &viewportSize, const std::vector<float>& vpMatrix, const Vec3D& origin) {
+bool Tiled2dMapVectorSymbolLabelObject::usesMapPitchPointLabel(double zoomIdentifier) {
+    if (!is3d || textSymbolPlacement != TextSymbolPlacement::POINT) return false;
     evaluateStyleProperties(zoomIdentifier);
+    if (textPitchAlignment.value == SymbolAlignment::MAP) return true;
+    if (textPitchAlignment.value == SymbolAlignment::VIEWPORT) return false;
+    return textAlignment.value == SymbolAlignment::MAP;
+}
+
+void Tiled2dMapVectorSymbolLabelObject::updateProperties(VectorModificationWrapper<float> &positions, VectorModificationWrapper<float> &referencePositions, VectorModificationWrapper<float> &scales, VectorModificationWrapper<float> &rotations, VectorModificationWrapper<uint16_t> &styleIndices, VectorModificationWrapper<float> &alphas, VectorModificationWrapper<float> &styles, int &countOffset, const double zoomIdentifier, const double scaleFactor, const bool collides, const double rotation, const float alpha, const bool isCoordinateOwner, int64_t now, const Vec2I &viewportSize, const std::vector<float>& vpMatrix, const Vec3D& origin) {
+    evaluateStyleProperties(zoomIdentifier);
+
+    if (is3d && !std::isfinite(terrainElevation)) {
+        for (int i = 0; i < characterCount; ++i) alphas[countOffset++] = 0.0f;
+        isPlaced = false;
+        isOpaque = false;
+        boundingBoxViewportAligned.reset();
+        boundingBoxCircles.reset();
+        invalidateLayoutCaches();
+        return;
+    }
 
     float alphaFactor;
     if (!isCoordinateOwner) {
@@ -370,9 +392,11 @@ void Tiled2dMapVectorSymbolLabelObject::updateProperties(VectorModificationWrapp
         alphaFactor = animationCoordinator->getTextAlpha(0.0, now);
     } else {
         float targetAlpha = textOpacity.value * alpha;
-        alphaFactor = animationCoordinator->getTextAlpha(targetAlpha, now);
+        alphaFactor = hasStatePresentation ? animationCoordinator->getTextAlpha(alpha, now) * textOpacity.value
+                                           : animationCoordinator->getTextAlpha(targetAlpha, now);
     }
 
+    alphaFactor *= stateAlpha;
     float colorAlpha = textColor.value.a * alphaFactor;
 
     union { uint32_t i; float f; } packedColorConverter{};
@@ -393,13 +417,13 @@ void Tiled2dMapVectorSymbolLabelObject::updateProperties(VectorModificationWrapp
 
     switch(textSymbolPlacement) {
         case TextSymbolPlacement::POINT: {
-            updatePropertiesPoint(positions, referencePositions, scales, rotations, alphas, countOffset, alphaFactor, zoomIdentifier, scaleFactor, rotation, viewportSize);
+            updatePropertiesPoint(positions, referencePositions, scales, rotations, styleIndices, alphas, countOffset, alphaFactor, zoomIdentifier, scaleFactor, rotation, viewportSize, vpMatrix, origin);
             break;
         }
         case TextSymbolPlacement::LINE_CENTER:
         case TextSymbolPlacement::LINE: {
             if (rotationAlignment == SymbolAlignment::VIEWPORT) {
-                updatePropertiesPoint(positions, referencePositions, scales, rotations, alphas, countOffset, alphaFactor, zoomIdentifier, scaleFactor, rotation, viewportSize);
+                updatePropertiesPoint(positions, referencePositions, scales, rotations, styleIndices, alphas, countOffset, alphaFactor, zoomIdentifier, scaleFactor, rotation, viewportSize, vpMatrix, origin);
             } else {
                 setupCameraFor3D(vpMatrix, origin, viewportSize);
                 auto rotatedFactor = updatePropertiesLine(positions, referencePositions, scales, rotations, alphas, countOffset, alphaFactor, zoomIdentifier, scaleFactor, rotation, viewportSize);
@@ -424,10 +448,42 @@ void Tiled2dMapVectorSymbolLabelObject::updateProperties(VectorModificationWrapp
     }
 }
 
-void Tiled2dMapVectorSymbolLabelObject::updatePropertiesPoint(VectorModificationWrapper<float> &positions, VectorModificationWrapper<float> &referencePositions, VectorModificationWrapper<float> &scales, VectorModificationWrapper<float> &rotations, VectorModificationWrapper<float> &alphas, int &countOffset, float alphaFactor, const double zoomIdentifier, const double scaleFactor, const double rotation, const Vec2I &viewportSize) {
+void Tiled2dMapVectorSymbolLabelObject::updatePropertiesPoint(VectorModificationWrapper<float> &positions, VectorModificationWrapper<float> &referencePositions, VectorModificationWrapper<float> &scales, VectorModificationWrapper<float> &rotations, VectorModificationWrapper<uint16_t> &styleIndices, VectorModificationWrapper<float> &alphas, int &countOffset, float alphaFactor, const double zoomIdentifier, const double scaleFactor, const double rotation, const Vec2I &viewportSize, const std::vector<float>& vpMatrix, const Vec3D& origin) {
 
     const float fontSize = is3d ? textSize.value : (scaleFactor * textSize.value);
-    const float angle = (textAlignment.value == SymbolAlignment::MAP) ? textRotate.value : textRotate.value - rotation;
+    // in 3d, viewport-aligned glyphs are laid out in screen space after the projection, which
+    // does not rotate with the camera; the 2d camera-rotation compensation would tilt them
+    const double referenceElevation = is3d ? sampleElevation(referencePoint.x, referencePoint.y) : 0.0;
+    std::optional<MapPitchedLabelProjection::Projection> mapProjection;
+    const bool requestedMapPitch = usesMapPitchPointLabel(zoomIdentifier);
+    if (requestedMapPitch) {
+        double sinX, cosX, sinY, cosY;
+        lut::sincos(referencePoint.x, sinX, cosX);
+        lut::sincos(referencePoint.y, sinY, cosY);
+        const double r = 1.0 + referenceElevation;
+        const Vec3D anchor(r * sinY * cosX, r * cosY, -r * sinY * sinX);
+        mapProjection = MapPitchedLabelProjection::Projection::create(
+            anchor, origin, vpMatrix, viewportSize, textAlignment.value != SymbolAlignment::MAP, textRotate.value);
+    }
+    if (requestedMapPitch && !mapProjection) {
+        // A point behind the camera or at a degenerate horizon cannot form a
+        // ground plane. Keep it hidden until a later camera projection succeeds.
+        for (int i = 0; i < characterCount; ++i) {
+            alphas[countOffset + i] = 0.0f;
+        }
+        countOffset += characterCount;
+        isPlaced = false;
+        boundingBoxViewportAligned = std::nullopt;
+        boundingBoxCircles = std::nullopt;
+        pointLabelLayoutCache.invalidate();
+        pointMapProjection.reset();
+        return;
+    }
+    pointMapProjection = mapProjection;
+    const bool mapPitch = mapProjection.has_value();
+    const float angle = mapPitch ? static_cast<float>(mapProjection->angleRadians() * 180.0 / M_PI)
+                        : (textAlignment.value == SymbolAlignment::MAP) ? textRotate.value
+                        : is3d ? textRotate.value : textRotate.value - rotation;
 
     Vec2D appliedTextOffset(0.0, 0.0);
     if (radialOffset != 0) {
@@ -438,9 +494,10 @@ void Tiled2dMapVectorSymbolLabelObject::updatePropertiesPoint(VectorModification
         appliedTextOffset.y = textOffset.value.y;
     }
 
-    if (pointLabelLayoutCache.matches(angle, fontSize, appliedTextOffset, textPadding.value, viewportSize, is3d)) {
+    if (pointLabelLayoutCache.matches(angle, fontSize, appliedTextOffset, textPadding.value, viewportSize,
+                                      is3d, mapPitch, vpMatrix, origin)) {
         for (int i = 0; i < characterCount; ++i) {
-            alphas[countOffset + i] = alphaFactor;
+            alphas[countOffset + i] = isPlaced ? alphaFactor : 0.0f;
         }
         countOffset += characterCount;
         return;
@@ -489,24 +546,14 @@ void Tiled2dMapVectorSymbolLabelObject::updatePropertiesPoint(VectorModification
                 boxMin.y = boxMin.y < y ? boxMin.y : y;
                 boxMax.y = boxMax.y > yh ? boxMax.y : yh;
 
-                if (pen.x == 0.0 && pen.y == 0.0) {
-                    // only look at first character for offset
-                    // this way the left top edge of the first character is exactly in the origin.
-                    if (radialOffset == 0.0) {
-                        anchorOffset.x = -boxMin.x;
-                        yOffset = boxMin.y;
-                    }
-                }
+                const Vec2D glyphSize = mapPitch ? size * mapProjection->worldUnitsPerPixel()
+                                       : is3d ? (size / static_cast<double>(viewportSize.x)) * 2.0 : size;
+                scales[2 * (countOffset + numberOfCharacters) + 0] = glyphSize.x;
+                scales[2 * (countOffset + numberOfCharacters) + 1] = glyphSize.y;
 
-                if (is3d) {
-                    scales[2 * (countOffset + numberOfCharacters) + 0] = size.x / viewportSize.x * 2.0;
-                    scales[2 * (countOffset + numberOfCharacters) + 1] = size.y / viewportSize.x * 2.0;
-                } else {
-                    scales[2 * (countOffset + numberOfCharacters) + 0] = size.x;
-                    scales[2 * (countOffset + numberOfCharacters) + 1] = size.y;
-                }
-
-                rotations[countOffset + numberOfCharacters] = -angle;
+                rotations[countOffset + numberOfCharacters] = mapPitch ? angle : -angle;
+                styleIndices.setIfChanged(countOffset + numberOfCharacters,
+                    styleIndex | (mapPitch ? MapPitchedLabelProjection::styleIndexFlag : 0));
                 centerPositions[numberOfCharacters].x = (x + xw) * 0.5;
                 centerPositions[numberOfCharacters].y = (y + yh) * 0.5;
 
@@ -539,6 +586,12 @@ void Tiled2dMapVectorSymbolLabelObject::updatePropertiesPoint(VectorModification
 
     const Vec2D size((boxMax.x - boxMin.x), (median - boxMin.y));
 
+    if (numberOfCharacters > 0 && radialOffset == 0.0) {
+        // Place the left edge of the text box (left bearing of the leftmost glyph) in the origin,
+        // so the anchor handling below can align the box of width size.x.
+        anchorOffset.x = -boxMin.x;
+    }
+
     switch (textJustify) {
         case TextJustify::AUTO:
             // Should have been finalized to one of the below. Otherwise use default LEFT.
@@ -559,10 +612,21 @@ void Tiled2dMapVectorSymbolLabelObject::updatePropertiesPoint(VectorModification
                 assert(idx >= 0 && idx < scales.size());
                 assert(lineStart < centerPositions.size());
                 assert(lineEndIndex < centerPositions.size());
-                double startFirst = centerPositions[lineStart].x - scales[idx] * 0.5;
-                double endLast = centerPositions[lineEndIndex].x + scales[idx] * 0.5;
+                // Point layout and justification are in pixels. Map-pitched glyph scales are stored
+                // in tangent-plane units and 3D viewport-aligned ones in normalized units.
+                const auto toPixels = [&](double scale) {
+                    if (mapPitch) {
+                        return scale / mapProjection->worldUnitsPerPixel();
+                    }
+                    return is3d ? scale * static_cast<double>(viewportSize.x) / 2.0 : scale;
+                };
+                const double firstGlyphWidth = toPixels(scales[2 * (countOffset + lineStart)]);
+                const double lastGlyphWidth = toPixels(scales[idx]);
+                double startFirst = centerPositions[lineStart].x - firstGlyphWidth * 0.5;
+                double endLast = centerPositions[lineEndIndex].x + lastGlyphWidth * 0.5;
                 double lineWidth = endLast - startFirst;
-                double delta = (size.x - lineWidth) / factor;
+                // Move the line from its current start to its justified start inside [boxMin.x, boxMax.x].
+                double delta = boxMin.x + (size.x - lineWidth) / factor - startFirst;
 
                 for(size_t i = lineStart; i <= lineEndIndex; i++) {
                     centerPositions[i].x += delta;
@@ -636,6 +700,8 @@ void Tiled2dMapVectorSymbolLabelObject::updatePropertiesPoint(VectorModification
 
     assert(numberOfCharacters == characterCount);
 
+    const int firstCharacterOffset = countOffset;
+    bool projectedGlyphBehindCamera = false;
     float maxSymbolRadius = 0.0;
     for(int i=0; i<numberOfCharacters; ++i) {
         auto& cp = centerPositions[i];
@@ -643,41 +709,56 @@ void Tiled2dMapVectorSymbolLabelObject::updatePropertiesPoint(VectorModification
         const double rX = cp.x * cosAngle - cp.y * sinAngle;
         const double rY = cp.x * sinAngle + cp.y * cosAngle;
 
-        const float scaleXH = (scales[2 * countOffset + 0] / 2.0) * (is3d ? 0.5 * viewportSize.x : 1.0);
-        const float scaleYH = (scales[2 * countOffset + 1] / 2.0) * (is3d ? 0.5 * viewportSize.y : 1.0);
-
-        if (is3d) {
-            positions[2 * countOffset + 0] = (rX + anchorOffsetRot.x) / viewportSize.x * 2;
-            positions[2 * countOffset + 1] = -(rY + anchorOffsetRot.y) / viewportSize.y * 2;
-
-            writePosition(referencePoint.x, referencePoint.y, countOffset, referencePositions);
+        if (mapPitch) {
+            const double worldUnitsPerPixel = mapProjection->worldUnitsPerPixel();
+            const Vec2D center{
+                (cp.x + anchorOffset.x) * worldUnitsPerPixel,
+                (cp.y + anchorOffset.y) * worldUnitsPerPixel};
+            const Vec2D glyphSize{
+                scales[2 * countOffset + 0], scales[2 * countOffset + 1]};
+            positions[2 * countOffset + 0] = center.x;
+            positions[2 * countOffset + 1] = center.y;
+            writePosition(referencePoint.x, referencePoint.y, countOffset, referencePositions, referenceElevation);
+            const auto glyphBounds = mapProjection->glyphBounds(center, glyphSize);
+            if (!glyphBounds) {
+                projectedGlyphBehindCamera = true;
+            } else {
+                boundingBoxMin.x = std::min(boundingBoxMin.x, glyphBounds->minX);
+                boundingBoxMax.x = std::max(boundingBoxMax.x, glyphBounds->maxX);
+                boundingBoxMin.y = std::min(boundingBoxMin.y, glyphBounds->minY);
+                boundingBoxMax.y = std::max(boundingBoxMax.y, glyphBounds->maxY);
+            }
         } else {
-            writePosition(rX + dxRot, rY + dyRot, countOffset, positions);
-        }
+            // The 3D billboard shader normalizes both glyph dimensions by viewport
+            // width and applies the aspect ratio to Y. Convert each back to pixels.
+            const float pixelScale = is3d ? 0.5 * viewportSize.x : 1.0;
+            const float scaleXH = (scales[2 * countOffset + 0] / 2.0) * pixelScale;
+            const float scaleYH = (scales[2 * countOffset + 1] / 2.0) * pixelScale;
+            if (is3d) {
+                positions[2 * countOffset + 0] = (rX + anchorOffsetRot.x) / viewportSize.x * 2;
+                positions[2 * countOffset + 1] = -(rY + anchorOffsetRot.y) / viewportSize.y * 2;
 
-        auto maxScale = ((scales[2 * countOffset + 0] / 2.0) > (scales[2 * countOffset + 1] / 2.0)) ? (scales[2 * countOffset + 0] / 2.0) : (scales[2 * countOffset + 1] / 2.0);
-        maxSymbolRadius = (maxSymbolRadius > maxScale) ? maxSymbolRadius : maxScale;
+                writePosition(referencePoint.x, referencePoint.y, countOffset, referencePositions, referenceElevation);
+            } else {
+                writePosition(rX + dxRot, rY + dyRot, countOffset, positions);
+            }
 
-        const double x1 = (is3d ? anchorOffsetRot.x : dxRot) + rX - scaleXH;
-        const double x2 = (is3d ? anchorOffsetRot.x : dxRot) + rX + scaleXH;
+            const float maxScale = std::max(scales[2 * countOffset + 0], scales[2 * countOffset + 1]) / 2.0f;
+            maxSymbolRadius = (maxSymbolRadius > maxScale) ? maxSymbolRadius : maxScale;
 
-        const double y1 = (is3d ? anchorOffsetRot.y : dyRot) + rY - scaleYH;
-        const double y2 = (is3d ? anchorOffsetRot.y : dyRot) + rY + scaleYH;
-
-        if(scaleXH > 0) {
-            boundingBoxMin.x = boundingBoxMin.x < x1 ? boundingBoxMin.x : x1;
-            boundingBoxMax.x = boundingBoxMax.x > x2 ? boundingBoxMax.x : x2;
-        } else {
-            boundingBoxMin.x = boundingBoxMin.x < x2 ? boundingBoxMin.x : x2;
-            boundingBoxMax.x = boundingBoxMax.x > x1 ? boundingBoxMax.x : x1;
-        }
-
-        if(scaleYH > 0) {
-            boundingBoxMin.y = boundingBoxMin.y < y1 ? boundingBoxMin.y : y1;
-            boundingBoxMax.y = boundingBoxMax.y > y2 ? boundingBoxMax.y : y2;
-        } else {
-            boundingBoxMin.y = boundingBoxMin.y < y2 ? boundingBoxMin.y : y2;
-            boundingBoxMax.y = boundingBoxMax.y > y1 ? boundingBoxMax.y : y1;
+            // Rotation applies to the quad as well as its centre. Use its rotated
+            // corner extents in 3D so collision covers the pixels actually drawn.
+            // 2D projection already counter-rotates the rectangle into screen space.
+            const double halfWidth = is3d ? std::abs(cosAngle) * std::abs(scaleXH) + std::abs(sinAngle) * std::abs(scaleYH)
+                                          : std::abs(scaleXH);
+            const double halfHeight = is3d ? std::abs(sinAngle) * std::abs(scaleXH) + std::abs(cosAngle) * std::abs(scaleYH)
+                                           : std::abs(scaleYH);
+            const double glyphCenterX = (is3d ? anchorOffsetRot.x : dxRot) + rX;
+            const double glyphCenterY = (is3d ? anchorOffsetRot.y : dyRot) + rY;
+            boundingBoxMin.x = std::min(boundingBoxMin.x, glyphCenterX - halfWidth);
+            boundingBoxMax.x = std::max(boundingBoxMax.x, glyphCenterX + halfWidth);
+            boundingBoxMin.y = std::min(boundingBoxMin.y, glyphCenterY - halfHeight);
+            boundingBoxMax.y = std::max(boundingBoxMax.y, glyphCenterY + halfHeight);
         }
 
         alphas[countOffset] = alphaFactor;
@@ -691,32 +772,48 @@ void Tiled2dMapVectorSymbolLabelObject::updatePropertiesPoint(VectorModification
     dimensions.x = size.x + 2 * scaledTextPadding;
     dimensions.y = size.y + 2 * scaledTextPadding;
 
-    if (rotationAlignment != SymbolAlignment::MAP) {
-        if (is3d) {
-            boundingBoxViewportAligned = CollisionRectD(referencePoint.x, referencePoint.y, boundingBoxMin.x - scaledTextPadding, boundingBoxMin.y - scaledTextPadding, dimensions.x, dimensions.y);
+    if (!mapPitch) isPlaced = true;
+    if (mapPitch) {
+        const auto anchorScreen = mapProjection->screenPoint({0.0, 0.0});
+        isPlaced = anchorScreen.has_value() && !projectedGlyphBehindCamera && numberOfCharacters > 0;
+        if (isPlaced) {
+            boundingBoxViewportAligned = CollisionRectD(
+                referencePoint.x, referencePoint.y,
+                boundingBoxMin.x - anchorScreen->x - scaledTextPadding,
+                boundingBoxMin.y - anchorScreen->y - scaledTextPadding,
+                boundingBoxMax.x - boundingBoxMin.x + 2 * scaledTextPadding,
+                boundingBoxMax.y - boundingBoxMin.y + 2 * scaledTextPadding);
         } else {
-            boundingBoxViewportAligned = CollisionRectD(referencePoint.x, referencePoint.y, boundingBoxMin.x - scaledTextPadding, boundingBoxMin.y - scaledTextPadding, dimensions.x, dimensions.y);
+            boundingBoxViewportAligned = std::nullopt;
+            for (int i = firstCharacterOffset; i < countOffset; ++i) alphas[i] = 0.0f;
         }
         boundingBoxCircles = std::nullopt;
+    } else if (rotationAlignment != SymbolAlignment::MAP) {
+        boundingBoxViewportAligned = CollisionRectD(referencePoint.x, referencePoint.y, boundingBoxMin.x - scaledTextPadding,
+                                                    boundingBoxMin.y - scaledTextPadding,
+                                                    is3d ? boundingBoxMax.x - boundingBoxMin.x + 2 * scaledTextPadding : dimensions.x,
+                                                    is3d ? boundingBoxMax.y - boundingBoxMin.y + 2 * scaledTextPadding : dimensions.y);
+        boundingBoxCircles = std::nullopt;
     } else {
-        std::vector<CircleD> circles;
-        // Vec2D origin = Vec2D(dx, dy);
-        Vec2D lastCirclePosition = Vec2D(0, 0);
+        if (!boundingBoxCircles.has_value()) {
+            boundingBoxCircles.emplace();
+        }
+        auto &circles = *boundingBoxCircles;
+        circles.clear();
+        circles.reserve(centerPositions.size());
+
         const double distanceThreshold = (2.0 * maxSymbolRadius) * collisionDistanceBias;
         const double distanceThresholdSq = distanceThreshold * distanceThreshold;
-        size_t count = numberOfCharacters;
-        for (int i = 0; i < count; i++) {
-            Vec2D newPos = centerPositions[i];
-            newPos = Vec2DHelper::rotate(newPos, Vec2D(0, 0), sinAngle, cosAngle);
-            newPos.x += dxRot;
-            newPos.y += dyRot;
-            if (i != count - 1 && Vec2DHelper::distanceSquared(newPos, lastCirclePosition) <= distanceThresholdSq) {
+        for (size_t i = 0; i < centerPositions.size(); i++) {
+            const bool isFirstOrLast = i == 0 || i + 1 == centerPositions.size();
+            if (!isFirstOrLast && Vec2DHelper::distanceSquared(centerPositions[i], centerPositions[i - 1]) <= distanceThresholdSq) {
                 continue;
             }
+            Vec2D newPos = Vec2DHelper::rotate(centerPositions[i], Vec2D(0, 0), sinAngle, cosAngle);
+            newPos.x += dxRot;
+            newPos.y += dyRot;
             circles.emplace_back(newPos.x, newPos.y, maxSymbolRadius + scaledTextPadding);
-            lastCirclePosition = newPos;
         }
-        boundingBoxCircles = circles;
         boundingBoxViewportAligned = std::nullopt;
     }
 
@@ -725,6 +822,9 @@ void Tiled2dMapVectorSymbolLabelObject::updatePropertiesPoint(VectorModification
     pointLabelLayoutCache.textOffset = appliedTextOffset;
     pointLabelLayoutCache.textPadding = textPadding.value;
     pointLabelLayoutCache.viewportSize = viewportSize;
+    pointLabelLayoutCache.mapPitch = mapPitch;
+    pointLabelLayoutCache.vpMatrix = mapPitch ? vpMatrix : std::vector<float>{};
+    pointLabelLayoutCache.origin = origin;
     pointLabelLayoutCache.valid = true;
 }
 
@@ -762,29 +862,15 @@ double Tiled2dMapVectorSymbolLabelObject::updatePropertiesLine(VectorModificatio
         countOffset += characterCount;
         return 0;
     }
-
     const double scaleCorrection = is3d ? (1.0 / scaleFactor) : 1.0;
-
-    Vec2D boxMin(std::numeric_limits<float>::max(), std::numeric_limits<float>::max());
-    Vec2D boxMax(std::numeric_limits<float>::lowest(), std::numeric_limits<float>::lowest());
 
     centerPositions.clear();
     centerPositions.reserve(characterCount);
 
     auto currentIndex = currentReferencePointIndex;
 
-    double size = 0;
+    const double size = unscaledLineAdvance * fontSize;
     const auto &glyphs = fontResult->fontData->glyphs;
-
-    for(const auto &i : splittedTextInfo) {
-        if(i.glyphIndex < 0) {
-            size += spaceAdvance * fontSize * i.scale;
-        } else {
-            const auto &d = glyphs[i.glyphIndex];
-            auto advance = Vec2D(d.advance.x * fontSize * i.scale, d.advance.y * fontSize * i.scale);
-            size += advance.x * (1.0 + letterSpacing);
-        }
-    }
 
     // updates currentIndex
     auto currentIndexPoint = pointForIndex(currentIndex, std::nullopt);
@@ -825,15 +911,34 @@ double Tiled2dMapVectorSymbolLabelObject::updatePropertiesLine(VectorModificatio
 
     double maxSymbolRadius = 0.0;
 
-    auto indexBefore = LineSegmentIndex();
-    auto indexAfter = LineSegmentIndex();
+    // Angle is taken from previous → next glyph positions.
+    // Seed previous behind the start by ~half a glyph.
+    auto previousIndex = currentIndex;
+    auto startIndexPoint = pointForIndex(currentIndex, std::nullopt);
+    indexAtDistance(currentIndex, startIndexPoint, -0.5 * fontSize * scaleCorrection, previousIndex);
+    Vec2D previousAnglePoint = is3d ? screenPointAtIndex(previousIndex)
+                                    : pointAtIndex(previousIndex, false);
+
+    // If previous→next both lie on one segment, that segment's angle can be reused
+    // for later glyphs whose samples stay on the same segment.
+    int cachedSegmentIndex = -1;
+    double cachedSinAngle = 0.0;
+    double cachedCosAngle = 1.0;
+    double cachedAngleDeg = 0.0;
 
     for(auto &i : splittedTextInfo) {
-
-        if(i.glyphIndex < 0) {
-            // updates current index
+        if(i.glyphIndex < 0 || i.glyphIndex == spaceIndex) {
+            // Space / line break: advance along the line and restart angle continuity.
             auto currentIndexPoint = pointForIndex(currentIndex, std::nullopt);
+            const auto beforeSpace = currentIndex;
             indexAtDistance(currentIndex, currentIndexPoint, spaceAdvance * fontSize * i.scale * scaleCorrection, currentIndex);
+            if (is3d && !lineGeometryCache->hasTerrainElevation(beforeSpace.index, currentIndex.index, wasReversed)) {
+                centerPositions.clear();
+                break;
+            }
+            previousIndex = currentIndex;
+            previousAnglePoint = is3d ? pointForIndex(currentIndex, std::nullopt)
+                                      : pointAtIndex(currentIndex, false);
             index = 0;
         } else {
             auto& d = glyphs[i.glyphIndex];
@@ -841,28 +946,60 @@ double Tiled2dMapVectorSymbolLabelObject::updatePropertiesLine(VectorModificatio
             auto bearing = Vec2D(d.bearing.x * fontSize * i.scale, d.bearing.y * fontSize * i.scale);
             auto advance = Vec2D(d.advance.x * fontSize * i.scale, d.advance.y * fontSize * i.scale);
 
-            auto halfSpace = std::max(charSize.x, advance.x) * 0.5;
-
             // Punkt auf Linie
+            const auto glyphIndex = currentIndex;
             const auto &p = pointAtIndex(currentIndex, true);
             auto currentIndexPoint = pointForIndex(currentIndex, p);
+            const auto currentAnglePoint = is3d ? currentIndexPoint : pointAtIndex(currentIndex, false);
 
-            // get before and after to calculate angle
-            indexAtDistance(currentIndex, currentIndexPoint, -halfSpace * scaleCorrection, indexBefore);
-            indexAtDistance(currentIndex, currentIndexPoint, halfSpace * scaleCorrection, indexAfter);
+            auto lastIndex = currentIndex;
+            // Always advance to the next point; that gives the second angle sample.
+            indexAtDistance(currentIndex, currentIndexPoint, advance.x * (1.0 + letterSpacing) * scaleCorrection, currentIndex);
 
-            const auto &before = is3d ? screenPointAtIndex(indexBefore) : pointAtIndex(indexBefore, false);
-            const auto &after = is3d ? screenPointAtIndex(indexAfter) : pointAtIndex(indexAfter, false);
+            // if we are at the end, and we were at the end (lastIndex), then clear and skip
+            if(currentIndex.index == (int)lineGeometryCache->vertexCount() - 1 && lastIndex.index == currentIndex.index && (lastIndex.percentage == currentIndex.percentage)) {
+                centerPositions.clear();
+                break;
+            }
 
-            double yAngle = (before.y - after.y);
-            double xAngle = -(before.x - after.x);
-            double sAngle = std::sqrt(xAngle*xAngle + yAngle*yAngle);
+            if (is3d && !lineGeometryCache->hasTerrainElevation(previousIndex.index, currentIndex.index, wasReversed)) {
+                centerPositions.clear();
+                break;
+            }
 
-            double angleRad = atan2_approximation(yAngle, xAngle);
-            double angleDeg = angleRad * (180.0 / M_PI);
+            double sinAngle;
+            double cosAngle;
+            double angleDeg;
 
-            double sinAngle = yAngle / sAngle;
-            double cosAngle = xAngle / sAngle;
+            const bool sameSegment = previousIndex.index == currentIndex.index;
+            if (sameSegment && cachedSegmentIndex == previousIndex.index) {
+                sinAngle = cachedSinAngle;
+                cosAngle = cachedCosAngle;
+                angleDeg = cachedAngleDeg;
+            } else {
+                const auto nextAnglePoint = is3d ? pointForIndex(currentIndex, std::nullopt)
+                                                 : pointAtIndex(currentIndex, false);
+
+                double yAngle = (previousAnglePoint.y - nextAnglePoint.y);
+                double xAngle = -(previousAnglePoint.x - nextAnglePoint.x);
+                double sAngle = std::sqrt(xAngle*xAngle + yAngle*yAngle);
+
+                double angleRad = atan2_approximation(yAngle, xAngle);
+                angleDeg = angleRad * (180.0 / M_PI);
+
+                sinAngle = yAngle / sAngle;
+                cosAngle = xAngle / sAngle;
+
+                if (sameSegment) {
+                    cachedSegmentIndex = previousIndex.index;
+                    cachedSinAngle = sinAngle;
+                    cachedCosAngle = cosAngle;
+                    cachedAngleDeg = angleDeg;
+                }
+            }
+
+            previousIndex = glyphIndex;
+            previousAnglePoint = currentAnglePoint;
 
             if(index > 0) {
                 auto diff = fabs(lastAngle - angleDeg);
@@ -886,77 +1023,64 @@ double Tiled2dMapVectorSymbolLabelObject::updatePropertiesLine(VectorModificatio
             preLastAngle = lastAngle;
             lastAngle = angleDeg;
 
-            auto x = p.x + bearing.x;
-            auto y = (is3d ? p.y + bearing.y : p.y - bearing.y) + yOffset;
-            auto xw = x + charSize.x;
-            auto yh = is3d ? y - charSize.y : y + charSize.y;
-
             averageAngleS += sinAngle / numSymbols;
             averageAngleC += cosAngle / numSymbols;
 
-            auto lastIndex = currentIndex;
-            // update currentIndex
+            auto x = p.x + bearing.x;
+            auto y = (is3d ? p.y + bearing.y : p.y - bearing.y) + yOffset;
 
-            indexAtDistance(currentIndex, currentIndexPoint, advance.x * (1.0 + letterSpacing) * scaleCorrection, currentIndex);
+            const double verticalDirection = is3d ? -1.0 : 1.0;
+            const double normalizedVerticalDirection =
+                charSize.y > 0.0 ? verticalDirection :
+                charSize.y < 0.0 ? -verticalDirection : 0.0;
+            const double lineCenteringOffset = lineCenteringParameter * fontSize;
+            const auto dy = Vec2D(normalizedVerticalDirection * sinAngle * lineCenteringOffset,
+                                  -normalizedVerticalDirection * cosAngle * lineCenteringOffset);
 
-            // if we are at the end, and we were at the end (lastIndex), then clear and skip
-            if(currentIndex.index == (int)lineGeometryCache->vertexCount() - 1 && lastIndex.index == currentIndex.index && (lastIndex.percentage == currentIndex.percentage)) {
-                centerPositions.clear();
-                break;
+            const auto localCenter = Vec2D(x + charSize.x * 0.5,
+                                           y + verticalDirection * charSize.y * 0.5);
+            const auto centerPosition =
+                Vec2DHelper::rotate(localCenter, p, sinAngle, cosAngle) - dy;
+
+            const size_t centerPositionSize = centerPositions.size();
+
+            if (is3d) {
+                auto charScaled = Vec2D(d.boundingBoxSize.x * textSize.value * i.scale, d.boundingBoxSize.y * textSize.value * i.scale);
+                scales[2 * (countOffset + centerPositionSize) + 0] = (charScaled.x / viewportSize.x) * 2.0;
+                scales[2 * (countOffset + centerPositionSize) + 1] = (charScaled.y / viewportSize.x) * 2.0;
+
+                maxSymbolRadius = std::max(maxSymbolRadius, std::max(charScaled.x * 0.5, charScaled.y * 0.5));
+
+                rotations[countOffset + centerPositionSize] = angleDeg;
+
+                alphas[countOffset + centerPositionSize] = alphaFactor;
+            } else {
+                scales[2 * (countOffset + centerPositionSize) + 0] = charSize.x;
+                scales[2 * (countOffset + centerPositionSize) + 1] = charSize.y;
+
+                maxSymbolRadius = std::max(maxSymbolRadius, std::max(charSize.x * 0.5, charSize.y * 0.5));
+
+                rotations[countOffset + centerPositionSize] = -angleDeg;
+
+                alphas[countOffset + centerPositionSize] = alphaFactor;
             }
 
-            auto tl = Vec2D(x, yh);
-            auto tr = Vec2D(xw, yh);
-            auto bl = Vec2D(x, y);
-            auto br = Vec2D(xw, y);
-
-            Quad2dD quad = Quad2dD(tl, tr, br, bl);
-            quad = TextHelper::rotateQuad2d(quad, p, sinAngle, cosAngle);
-
-            auto dy = Vec2DHelper::normalize(Vec2D(quad.bottomLeft.x - quad.topLeft.x, quad.bottomLeft.y - quad.topLeft.y));
-            dy.x *= lineCenteringParameter * fontSize;
-            dy.y *= lineCenteringParameter * fontSize;
-
-            quad.topLeft = quad.topLeft - dy;
-            quad.bottomLeft = quad.bottomLeft - dy;
-            quad.topRight = quad.topRight - dy;
-            quad.bottomRight = quad.bottomRight - dy;
-
-            if (d.charCode != " ") {
-                const size_t centerPositionSize = centerPositions.size();
-
-                if (is3d) {
-                    auto charScaled = Vec2D(d.boundingBoxSize.x * textSize.value * i.scale, d.boundingBoxSize.y * textSize.value * i.scale);
-                    scales[2 * (countOffset + centerPositionSize) + 0] = (charScaled.x / viewportSize.x) * 2.0;
-                    scales[2 * (countOffset + centerPositionSize) + 1] = (charScaled.y / viewportSize.x) * 2.0;
-
-                    maxSymbolRadius = std::max(maxSymbolRadius, std::max(charScaled.x * 0.5, charScaled.y * 0.5));
-
-                    rotations[countOffset + centerPositionSize] = angleDeg;
-
-                    alphas[countOffset + centerPositionSize] = alphaFactor;
-                } else {
-                    scales[2 * (countOffset + centerPositionSize) + 0] = charSize.x;
-                    scales[2 * (countOffset + centerPositionSize) + 1] = charSize.y;
-
-                    maxSymbolRadius = std::max(maxSymbolRadius, std::max(charSize.x * 0.5, charSize.y * 0.5));
-
-                    rotations[countOffset + centerPositionSize] = -angleDeg;
-
-                    alphas[countOffset + centerPositionSize] = alphaFactor;
-                }
-
-                centerPositions.push_back(Vec2DHelper::midpoint(Vec2DHelper::midpoint(quad.bottomLeft, quad.bottomRight), Vec2DHelper::midpoint(quad.topLeft, quad.topRight)));
-            }
-
-
-            boxMin.x = std::min(boxMin.x, std::min(quad.topLeft.x, std::min(quad.topRight.x, std::min(quad.bottomLeft.x, quad.bottomRight.x))));
-            boxMin.y = std::min(boxMin.y, std::min(quad.topLeft.y, std::min(quad.topRight.y, std::min(quad.bottomLeft.y, quad.bottomRight.y))));
-
-            boxMax.x = std::max(boxMax.x, std::max(quad.topLeft.x, std::max(quad.topRight.x, std::max(quad.bottomLeft.x, quad.bottomRight.x))));
-            boxMax.y = std::max(boxMax.y, std::max(quad.topLeft.y, std::max(quad.topRight.y, std::max(quad.bottomLeft.y, quad.bottomRight.y))));
+            centerPositions.push_back(centerPosition);
 
             index += 1;
+        }
+    }
+
+    std::vector<double> glyphElevations(centerPositions.size(), 0.0);
+    if (is3d && terrainElevationReader && !centerPositions.empty()) {
+        std::vector<Coord> coordinates;
+        coordinates.reserve(centerPositions.size());
+        for (const auto &point : centerPositions) {
+            coordinates.emplace_back(CoordinateSystemIdentifiers::UnitSphere(), point.x, point.y, 1.0);
+        }
+        glyphElevations = terrainElevationReader->sample(coordinates);
+        if (std::any_of(glyphElevations.begin(), glyphElevations.end(), [](double h) { return !std::isfinite(h); })) {
+            centerPositions.clear();
         }
     }
 
@@ -968,7 +1092,8 @@ double Tiled2dMapVectorSymbolLabelObject::updatePropertiesLine(VectorModificatio
             if (is3d) {
                 positions[(2 * countOffset) + 0] = 0;
                 positions[(2 * countOffset) + 1] = 0;
-                writePosition(centerPosition.x, centerPosition.y, countOffset, referencePositions);
+                writePosition(centerPosition.x, centerPosition.y, countOffset, referencePositions,
+                              glyphElevations[countOffset - countBefore] / 6378137.0);
             } else {
                 writePosition(centerPosition.x, centerPosition.y, countOffset, positions);
             }
@@ -988,10 +1113,9 @@ double Tiled2dMapVectorSymbolLabelObject::updatePropertiesLine(VectorModificatio
             }
             scales[2 * (countOffset) + 0] = 0;
             scales[2 * (countOffset) + 1] = 0;
-            alphas[countOffset] = alphaFactor;
+            alphas[countOffset] = 0.0f;
             countOffset += 1;
         }
-        boxMin.x = std::numeric_limits<float>::max();
 
         isPlaced = false;
         boundingBoxCircles = std::nullopt;
@@ -999,24 +1123,24 @@ double Tiled2dMapVectorSymbolLabelObject::updatePropertiesLine(VectorModificatio
 
     assert(countOffset == countBefore + characterCount);
 
-    if (boxMin.x != std::numeric_limits<float>::max()) {
-        std::vector<CircleD> circles;
-        Vec2D lastCirclePosition = Vec2D(0, 0);
-        size_t count = centerPositions.size();
-        for (int i = 0; i < count; i++) {
+    if (!centerPositions.empty()) {
+        if (!boundingBoxCircles.has_value()) {
+            boundingBoxCircles.emplace();
+        }
+        auto &circles = *boundingBoxCircles;
+        circles.clear();
+        circles.reserve(centerPositions.size());
+
+        const double distanceThreshold = (maxSymbolRadius * 2.0) * collisionDistanceBias;
+        const double distanceThresholdSq = distanceThreshold * distanceThreshold;
+        for (size_t i = 0; i < centerPositions.size(); i++) {
             const auto &cp = centerPositions[i];
-            double newX = cp.x;
-            double newY = cp.y;
-            if (i != count - 1 && !is3d && (std::sqrt((newX - lastCirclePosition.x) * (newX - lastCirclePosition.x) +
-                                            (newY - lastCirclePosition.y) * (newY - lastCirclePosition.y))
-                                  <= (maxSymbolRadius * 2.0) * collisionDistanceBias)) {
+            const bool isFirstOrLast = i == 0 || i + 1 == centerPositions.size();
+            if (!isFirstOrLast && !is3d && Vec2DHelper::distanceSquared(cp, centerPositions[i-1]) <= distanceThresholdSq) {
                 continue;
             }
-            circles.emplace_back(newX, newY, maxSymbolRadius + scaledTextPadding);
-            lastCirclePosition.x = newX;
-            lastCirclePosition.y = newY;
+            circles.emplace_back(cp.x, cp.y, maxSymbolRadius + scaledTextPadding);
         }
-        boundingBoxCircles = circles;
     } else {
         boundingBoxCircles = std::nullopt;
     }
@@ -1048,18 +1172,55 @@ double Tiled2dMapVectorSymbolLabelObject::updatePropertiesLine(VectorModificatio
     return needsFlip ? 1.0 : 0.0; // flip with margin to prevent rapid flips
 }
 
-void Tiled2dMapVectorSymbolLabelObject::writePosition(const double x_, const double y_, const size_t offset, VectorModificationWrapper<float> &buffer) {
+double Tiled2dMapVectorSymbolLabelObject::sampleElevation(double x, double y) const {
+    if (!is3d || !terrainElevationReader) return 0.0;
+    if (x == referencePoint.x && y == referencePoint.y) return terrainElevation;
+    return terrainElevationReader->sample({Coord(CoordinateSystemIdentifiers::UnitSphere(), x, y, 1.0)})[0] / 6378137.0;
+}
+
+void Tiled2dMapVectorSymbolLabelObject::writePosition(const double x_, const double y_, const size_t offset, VectorModificationWrapper<float> &buffer, const double elevation) {
     const size_t baseIndex = positionSize * offset;
     if (is3d) {
         double sinX, cosX, sinY, cosY;
         lut::sincos(y_, sinY, cosY);
         lut::sincos(x_, sinX, cosX);
 
-        buffer[baseIndex]     = sinY * cosX - tileOrigin.x;
-        buffer[baseIndex + 1] = cosY - tileOrigin.y;
-        buffer[baseIndex + 2] = -sinY * sinX - tileOrigin.z;
+        // terrain height is baked in as a radial offset along the normal, mirroring the icon
+        // anchor (Tiled2dMapVectorSymbolObject::writePosition) — collision already samples the
+        // same CPU elevation grid, so the rendered anchor and the collision box stay in sync
+        // without needing a per-frame GPU elevation lookup
+        const double r = 1.0 + elevation;
+        buffer[baseIndex]     = sinY * cosX * r - tileOrigin.x;
+        buffer[baseIndex + 1] = cosY * r - tileOrigin.y;
+        buffer[baseIndex + 2] = -sinY * sinX * r - tileOrigin.z;
     } else {
         buffer[baseIndex]     = x_ - tileOrigin.x;
         buffer[baseIndex + 1] = y_ - tileOrigin.y;
     }
+}
+
+void Tiled2dMapVectorSymbolLabelObject::setTerrainElevation(
+    const std::shared_ptr<TerrainElevationReader> &reader, double elevation) {
+    terrainElevationReader = is3d ? reader : nullptr;
+    terrainElevation = terrainElevationReader ? elevation : 0.0;
+    if (lineGeometryCache) {
+        lineGeometryCache->setTerrainElevationReader(terrainElevationReader);
+        if (is3d) {
+            const auto &c = referencePoint;
+            double sinX, cosX, sinY, cosY;
+            lut::sincos(c.y, sinY, cosY);
+            lut::sincos(c.x, sinX, cosX);
+            const double r = c.z + (std::isfinite(terrainElevation) ? terrainElevation : 0.0);
+            cartesianReferencePoint = Vec3D(r * sinY * cosX, r * cosY, -r * sinY * sinX);
+        }
+    }
+    // Let newly known point anchors restore their icon on the same frame.
+    if (textSymbolPlacement == TextSymbolPlacement::POINT) isPlaced = std::isfinite(terrainElevation);
+    if (!std::isfinite(terrainElevation)) {
+        isPlaced = false;
+        isOpaque = false;
+        boundingBoxViewportAligned.reset();
+        boundingBoxCircles.reset();
+    }
+    invalidateLayoutCaches();
 }

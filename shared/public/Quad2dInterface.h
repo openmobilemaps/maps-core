@@ -15,6 +15,7 @@ class GraphicsObjectInterface;
 class MaskingObjectInterface;
 class TextureHolderInterface;
 enum class TextureFilterType;
+enum class TextureProjection;
 
 class Quad2dInterface {
 public:
@@ -22,22 +23,24 @@ public:
 
     virtual void setFrame(const ::Quad3dD & frame, const ::RectD & textureCoordinates, const ::Vec3D & origin, bool is3d) = 0;
 
+    /** Set before set_frame; defaults to linear. */
+    virtual void setTextureProjection(TextureProjection projection) = 0;
+
     virtual void setSubdivisionFactor(int32_t factor) = 0;
 
     virtual void setMinMagFilter(TextureFilterType filterType) = 0;
 
     virtual void loadTexture(const /*not-null*/ std::shared_ptr<::RenderingContextInterface> & context, const /*not-null*/ std::shared_ptr<TextureHolderInterface> & textureHolder) = 0;
 
-    virtual void loadDualTexture(const /*not-null*/ std::shared_ptr<::RenderingContextInterface> & context, const /*not-null*/ std::shared_ptr<TextureHolderInterface> & textureHolder, const /*nullable*/ std::shared_ptr<TextureHolderInterface> & elevationHolder) = 0;
+    /** Explicit binding for the color texture plus an optional lookup sprite (sampled in the fragment stage). */
+    virtual void loadTextures(const /*not-null*/ std::shared_ptr<::RenderingContextInterface> & context, const /*not-null*/ std::shared_ptr<TextureHolderInterface> & textureHolder, const /*nullable*/ std::shared_ptr<TextureHolderInterface> & lookupHolder) = 0;
 
     /**
-     * Explicit binding for the color texture plus an optional lookup sprite (sampled in the fragment stage)
-     * and an optional elevation heightmap (sampled in the vertex/tessellation stage). This lets displaced
-     * raster tiles use the raster texture lookup, which load_dual_texture cannot express because it only
-     * carries a single secondary texture (interpreted as elevation by displaced quads). Non-displaced quads
-     * keep the default behaviour and treat lookupHolder like the load_dual_texture secondary texture.
+     * Drapes the object onto the terrain height field bound by the rendering context (3d only): its
+     * vertices are lifted by the field height minus heightOffset (render system units). Disabled
+     * objects stay on the sphere.
      */
-    virtual void loadTextures(const /*not-null*/ std::shared_ptr<::RenderingContextInterface> & context, const /*not-null*/ std::shared_ptr<TextureHolderInterface> & textureHolder, const /*nullable*/ std::shared_ptr<TextureHolderInterface> & lookupHolder, const /*nullable*/ std::shared_ptr<TextureHolderInterface> & elevationHolder) = 0;
+    virtual void setTerrainDisplacement(bool enabled, float heightOffset) = 0;
 
     virtual void removeTexture() = 0;
 

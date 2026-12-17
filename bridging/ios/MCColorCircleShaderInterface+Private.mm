@@ -8,6 +8,7 @@
 #import "DJIMarshal+Private.h"
 #import "DJIObjcWrapperCache+Private.h"
 #import "MCShaderProgramInterface+Private.h"
+#import "MCSizeType+Private.h"
 #include <exception>
 #include <stdexcept>
 #include <utility>
@@ -66,6 +67,12 @@ static_assert(__has_feature(objc_arc), "Djinni requires ARC to be enabled for th
     } DJINNI_TRANSLATE_EXCEPTIONS()
 }
 
+- (void)setSizeType:(MCSizeType)sizeType {
+    try {
+        _cppRefHandle.get()->setSizeType(::djinni::Enum<::SizeType, MCSizeType>::toCpp(sizeType));
+    } DJINNI_TRANSLATE_EXCEPTIONS()
+}
+
 - (nullable id<MCShaderProgramInterface>)asShaderProgramInterface {
     try {
         auto objcpp_result_ = _cppRefHandle.get()->asShaderProgramInterface();
@@ -103,6 +110,12 @@ public:
                                                           strokeBlue:(::djinni::F32::fromCpp(c_strokeBlue))
                                                          strokeAlpha:(::djinni::F32::fromCpp(c_strokeAlpha))
                                                          innerRadius:(::djinni::F32::fromCpp(c_innerRadius))];
+        }
+    }
+    void setSizeType(::SizeType c_sizeType) override
+    {
+        @autoreleasepool {
+            [djinni_private_get_proxied_objc_object() setSizeType:(::djinni::Enum<::SizeType, MCSizeType>::fromCpp(c_sizeType))];
         }
     }
     /*not-null*/ std::shared_ptr<::ShaderProgramInterface> asShaderProgramInterface() override

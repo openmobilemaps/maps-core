@@ -91,7 +91,8 @@ std::string SkySphereShaderOpenGl::getFragmentShader() {
                                       const float PI = 3.141592653589793;
 
                                       void main() {
-                                          vec4 posCart = uInverseVPMatrix * vec4(v_screenPos.x, v_screenPos.y, 1.0, 1.0);
+                                          // Use a finite depth: automatic camera depth can use an infinite far plane.
+                                          vec4 posCart = uInverseVPMatrix * vec4(v_screenPos.x, v_screenPos.y, 0.0, 1.0);
                                           posCart /= posCart.w;
 
                                           vec3 dirCamera = normalize(posCart.xyz - uCameraPosition.xyz);
@@ -133,7 +134,8 @@ std::string SkySphereShaderOpenGl::getFragmentShader() {
                                       const float PI = 3.141592653589793;
 
                                       void main() {
-                                          vec4 posCart = uInverseVPMatrix * vec4(v_screenPos.x, v_screenPos.y, 1.0, 1.0);
+                                          // Use a finite depth: automatic camera depth can use an infinite far plane.
+                                          vec4 posCart = uInverseVPMatrix * vec4(v_screenPos.x, v_screenPos.y, 0.0, 1.0);
                                           posCart /= posCart.w;
 
                                           // Assume the sky on a sphere around the camera (and not the earth's center)

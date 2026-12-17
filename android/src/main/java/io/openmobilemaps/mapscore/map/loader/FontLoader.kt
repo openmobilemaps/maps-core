@@ -25,8 +25,10 @@ open class FontLoader(context: Context, private val dpFactor: Float = context.re
 		assetFiles.forEach { fontPath ->
 			val jsonString =
 				context.resources.assets.open("$fontFolder/$fontPath.json").bufferedReader().use { it.readText() }
-			val fontAtlas = BitmapFactory.decodeStream(context.resources.assets.open("$fontFolder/$fontPath.png"))
-			addFont(jsonString, fontAtlas)
+			val fontAtlas = context.resources.assets.open("$fontFolder/$fontPath.png").use {
+				BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inPremultiplied = false })
+			}
+			addFont(jsonString, requireNotNull(fontAtlas) { "Could not decode $fontPath.png" })
 		}
 	}
 
@@ -44,14 +46,15 @@ open class FontLoader(context: Context, private val dpFactor: Float = context.re
 		val fontJson =
 			moshiFontAdapter.fromJson(fontDataJson) ?: throw IllegalArgumentException("Invalid json format for font data!")
 
-		val imageSize = fontJson.common.scaleW.toDouble()
+		val imageWidth = fontJson.common.scaleW.toDouble()
+		val imageHeight = fontJson.common.scaleH.toDouble()
 		val size = fontJson.info.size.toDouble()
 
 		val fontWrapper = FontWrapper(
 			fontJson.info.face,
 			fontJson.common.lineHeight.toDouble() / size,
 			fontJson.common.base.toDouble() / size,
-			Vec2D(imageSize, imageSize),
+			Vec2D(imageWidth, imageHeight),
 			size,
       fontJson.distanceField.distanceRange.toDouble(),
 		)
@@ -62,10 +65,10 @@ open class FontLoader(context: Context, private val dpFactor: Float = context.re
 			var t0 = glyphEntry.y.toDouble()
 			var t1 = t0 + glyphEntry.height.toDouble()
 
-			s0 = s0 / imageSize
-			s1 = s1 / imageSize
-			t0 = t0 / imageSize
-			t1 = t1 / imageSize
+			s0 = s0 / imageWidth
+			s1 = s1 / imageWidth
+			t0 = t0 / imageHeight
+			t1 = t1 / imageHeight
 
 			val bearing = Vec2D(glyphEntry.xoffset.toDouble() / size, -glyphEntry.yoffset.toDouble() / size)
 			val advance = Vec2D(glyphEntry.xadvance.toDouble() / size, 0.0)

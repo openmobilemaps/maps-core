@@ -54,6 +54,9 @@ namespace mapbox {
 
 class VectorTileGeometryHandler {
 public:
+    bool isGeoJson() const { return geoJson; }
+
+    std::vector<std::vector<double>> lineProgress;
     VectorTileGeometryHandler(::RectCoord tileCoords, int extent, const std::optional<Tiled2dMapVectorSettings> &vectorSettings, const std::shared_ptr<CoordinateConversionHelperInterface> &conversionHelper)
     : tileCoords(tileCoords),
       // use standard TOP_LEFT origin, when no vector settings given.
@@ -62,7 +65,8 @@ public:
       conversionHelper(conversionHelper)
     {};
 
-    VectorTileGeometryHandler(const std::shared_ptr<GeoJsonGeometry> &geometry, ::RectCoord tileCoords, const std::shared_ptr<CoordinateConversionHelperInterface> &conversionHelper): tileCoords(tileCoords), conversionHelper(conversionHelper) {
+    VectorTileGeometryHandler(const std::shared_ptr<GeoJsonGeometry> &geometry, ::RectCoord tileCoords, const std::shared_ptr<CoordinateConversionHelperInterface> &conversionHelper): tileCoords(tileCoords), conversionHelper(conversionHelper), geoJson(true) {
+        lineProgress = geometry->lineProgress;
         switch (geometry->featureContext->geomType) {
             case vtzero::GeomType::POINT:
             case vtzero::GeomType::LINESTRING: {
@@ -113,7 +117,9 @@ public:
 
     void ring_begin(uint32_t count) {
         polygonRings.emplace_back();
-        polygonRings.back().points.reserve(count);
+        // count points arrive via ring_point, then ring_end appends the closing point; reserving only
+        // count reallocated and copied every ring in every tile
+        polygonRings.back().points.reserve(count + 1);
     }
 
     void ring_point(vtzero::point point) noexcept {
@@ -167,6 +173,7 @@ public:
             for (auto const &point: polygonRings[i].points){
                 coordinates.back().push_back(coordinateFromPoint(point, false));
             }
+            orientPolygonOutline(coordinates.back(), polygonRings[i].isHole);
         }
 
         auto polygonView = EarcutPolygonVectorView(polygonRings, polygonRanges[i], 500);
@@ -195,6 +202,7 @@ public:
             for (auto const &point: geometry->coordinates[i]){
                 coordinates.back().push_back(Vec2D(point.x, point.y));
             }
+            orientPolygonOutline(coordinates.back(), false);
 
             for(auto const &hole: geometry->holes[i]) {
                 coordinates.emplace_back();
@@ -202,6 +210,7 @@ public:
                 for (auto const &point: hole){
                     coordinates.back().push_back(Vec2D(point.x, point.y));
                 }
+                orientPolygonOutline(coordinates.back(), true);
             }
 
             auto polygonView = EarcutCoordVectorView(geometry->coordinates[i], geometry->holes[i], 500);
@@ -229,8 +238,11 @@ public:
 
     struct TriangulatedPolygon {
         TriangulatedPolygon(std::vector<Vec2D> &&coordinates_, std::vector<uint16_t> &&indices_)
-            : coordinates(coordinates_)
-            , indices(indices_) {}
+            // coordinates_ and indices_ are named rvalue references, so they are lvalues here: without
+            // the moves both members were copy constructed, deep copying every polygon's vertex and
+            // index list even though the caller passed them with std::move
+            : coordinates(std::move(coordinates_))
+            , indices(std::move(indices_)) {}
 
         std::vector<Vec2D> coordinates;
         std::vector<uint16_t> indices;
@@ -243,6 +255,8 @@ public:
     const std::vector<std::vector<::Vec2D>> &getPointCoordinates() const {
         return coordinates;
     }
+
+    bool hasTileCoordinateGrid() const { return extent > 0; }
 
     static inline double signedTriangleArea(const Vec2D& a, const Vec2D& b, const Vec2D& c) {
         return (b.x - a.x) * (c.y - a.y) - (c.x - a.x) * (b.y - a.y);
@@ -279,6 +293,18 @@ public:
     }
 
 private:
+    void orientPolygonOutline(std::vector<Vec2D> &ring, bool isHole) {
+        if (ring.size() < 3) return;
+        double area = 0;
+        for (size_t i = 1; i + 1 < ring.size(); ++i)
+            area += signedTriangleArea(ring.front(), ring[i], ring[i + 1]);
+        // Match vector-tile winding: outer rings clockwise in tile space, holes counterclockwise.
+        // GeoJSON permits either input winding. This makes positive line-offset consistently inset.
+        const double axes = (tileCoords.bottomRight.x - tileCoords.topLeft.x) *
+                            (tileCoords.bottomRight.y - tileCoords.topLeft.y);
+        if ((area * axes > 0) == isHole) std::reverse(ring.begin(), ring.end());
+    }
+
     inline Vec2D coordinateFromPoint(const vtzero::point &point, bool renderSystem) {
         auto tx = point.x / extent;
         auto ty = point.y / extent;
@@ -347,7 +373,8 @@ private:
 
     Tiled2dMapVectorTileOrigin origin;
     RectCoord tileCoords;
-    double extent;
+    double extent = 0;
 
     const std::shared_ptr<CoordinateConversionHelperInterface> conversionHelper;
+    bool geoJson = false;
 };

@@ -32,6 +32,9 @@ public:
     std::vector<std::vector<::Coord>> coordinates;
     std::vector<std::vector<std::vector<::Coord>>> holes;
 
+    // Normalized distance along each original LineString, parallel to coordinates.
+    std::vector<std::vector<double>> lineProgress;
+
     Vec2D bboxMin = Vec2D(std::numeric_limits<float>::max(), std::numeric_limits<float>::max());
     Vec2D bboxMax = Vec2D(std::numeric_limits<float>::lowest(), std::numeric_limits<float>::lowest());
 
@@ -78,8 +81,15 @@ public:
 
 class GeoJSONVTInterface {
 public:
+    virtual ~GeoJSONVTInterface() = default;
     virtual const GeoJSONTileInterface& getTile(const uint8_t z, const uint32_t x_, const uint32_t y) = 0;
+    // Owning access lets sources avoid retaining render geometry after the caller has consumed it.
+    // The default preserves existing implementations and the reference-returning API.
+    virtual std::vector<std::shared_ptr<GeoJsonGeometry>> getTileFeatures(uint8_t z, uint32_t x, uint32_t y) {
+        return getTile(z, x, y).getFeatures();
+    }
     virtual bool isLoaded() = 0;
+    virtual bool hasLineMetrics() const { return false; }
     virtual void waitIfNotLoaded(std::shared_ptr<::djinni::Promise<std::shared_ptr<DataLoaderResult>>> promise) = 0;
     virtual uint8_t getMinZoom() = 0;
     virtual uint8_t getMaxZoom() = 0;

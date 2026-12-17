@@ -17,6 +17,7 @@ struct LineStyle final {
     float blur;
     ::SizeType widthType;
     float width;
+    float gapWidth;
     std::vector<float> dashArray;
     float dashFade;
     float dashAnimationSpeed;
@@ -32,6 +33,7 @@ struct LineStyle final {
               float blur_,
               ::SizeType widthType_,
               float width_,
+              float gapWidth_,
               std::vector<float> dashArray_,
               float dashFade_,
               float dashAnimationSpeed_,
@@ -46,6 +48,7 @@ struct LineStyle final {
     , blur(std::move(blur_))
     , widthType(std::move(widthType_))
     , width(std::move(width_))
+    , gapWidth(std::move(gapWidth_))
     , dashArray(std::move(dashArray_))
     , dashFade(std::move(dashFade_))
     , dashAnimationSpeed(std::move(dashAnimationSpeed_))

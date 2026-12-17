@@ -20,6 +20,12 @@ export interface /*record*/ TextureLoaderResult {
     etag?: string;
     status: LoaderStatus;
     errorCode?: string;
+    refresh?: TextureLoaderResultFutureInterface;
+}
+
+/** Future wrapped in an interface to keep result copyable */
+export interface TextureLoaderResultFutureInterface {
+    get(): Promise<TextureLoaderResult>;
 }
 
 export interface /*record*/ DataLoaderResult {
@@ -27,13 +33,19 @@ export interface /*record*/ DataLoaderResult {
     etag?: string;
     status: LoaderStatus;
     errorCode?: string;
+    refresh?: DataLoaderResultFutureInterface;
+}
+
+export interface DataLoaderResultFutureInterface {
+    get(): Promise<DataLoaderResult>;
 }
 
 export interface LoaderInterface {
-    loadTexture(url: string, etag: string | undefined): TextureLoaderResult;
+    loadTexture(url: string, etag: string | undefined, generateMipmaps: boolean, premultiplyAlpha: boolean): TextureLoaderResult;
     loadData(url: string, etag: string | undefined): DataLoaderResult;
-    loadTextureAsync(url: string, etag: string | undefined): Promise<TextureLoaderResult>;
+    loadTextureAsync(url: string, etag: string | undefined, generateMipmaps: boolean, premultiplyAlpha: boolean): Promise<TextureLoaderResult>;
     loadDataAsync(url: string, etag: string | undefined): Promise<DataLoaderResult>;
+    hasCached(url: string): boolean | undefined;
     cancel(url: string): void;
 }
 

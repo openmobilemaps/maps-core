@@ -1,3 +1,6 @@
+@extern "../../../../yaml/rect_coord.yaml"
+@extern "../../../../yaml/map_interface.yaml"
+@extern "../../../../yaml/raster_shader_interface.yaml"
 @extern "../../../../yaml/tiled_2d_map_layer_config.yaml"
 @extern "../../../../yaml/loader_interface.yaml"
 @extern "../../../../yaml/layer_interface.yaml"
@@ -8,6 +11,7 @@
 @extern "../../../../yaml/blend_mode.yaml"
 @extern "../../../../yaml/tiled_2d_map_ready_state_listener.yaml"
 @extern "../../../../yaml/texture_filter_type.yaml"
+@extern "../../../../yaml/tav_index_interface.yaml"
 
 tiled_2d_map_raster_layer_interface = interface +c {
     # the loaders are tried in their respective order, if the first loader returns the error code NOOP the second will be tried and so on
@@ -15,11 +19,14 @@ tiled_2d_map_raster_layer_interface = interface +c {
     # the loaders are tried in their respective order, if the first loader returns the error code NOOP the second will be tried and so on
     static create_with_shader(layer_config: tiled_2d_map_layer_config, loaders: list<loader_interface>, shader:shader_program_interface) : tiled_2d_map_raster_layer_interface;
     # the loaders are tried in their respective order, if the first loader returns the error code NOOP the second will be tried and so on
+    # Automatically follows the map-wide height field on supported 3D backends.
+    # Without terrain, uses the ordinary raster pipeline. Terrain may be added or removed after attachment.
     static create(layer_config: tiled_2d_map_layer_config, loaders: list<loader_interface>) : tiled_2d_map_raster_layer_interface;
+    # Creates a raster layer that visualizes source texels per screen pixel.
+    # Like create, automatically follows the map-wide height field on supported 3D backends.
+    # Green is 1:1, blue is magnified source imagery, and red is minified source imagery.
+    static create_with_sampling_visualization(layer_config: tiled_2d_map_layer_config, loaders: list<loader_interface>) : tiled_2d_map_raster_layer_interface;
         
-    # the loaders are tried in their respective order, if the first loader returns the error code NOOP the second will be tried and so on
-    static create_displaced(layer_config: tiled_2d_map_layer_config, elevation_config: tiled_2d_map_layer_config, loaders: list<loader_interface>) : tiled_2d_map_raster_layer_interface;
-    
     asLayerInterface(): layer_interface;
     
     set_callback_handler(handler: tiled_2d_map_raster_layer_callback_interface);
@@ -29,6 +36,9 @@ tiled_2d_map_raster_layer_interface = interface +c {
     set_alpha(alpha: f32);
     get_alpha(): f32;
     
+    # Set before attachment; null uses ordinary imagery.
+    set_rendering(rendering: optional<raster_rendering_interface>);
+
     set_style(style: raster_shader_style);
     get_style(): raster_shader_style;
 
@@ -37,6 +47,8 @@ tiled_2d_map_raster_layer_interface = interface +c {
     # When enabled and the layer config's zoom info has mask_tile set, tiles are built from
     # the tile mask polygons themselves (earcut-tessellated geometry) instead of a rectangular
     # quad clipped via the stencil buffer. Has no effect when zoom_info.mask_tile is false.
+    # Defaults to mask geometry with active supported terrain, and stencil masking otherwise.
+    # An explicit setting is preserved when terrain is added or removed.
     set_use_mask_tile_geometry(enabled: bool);
 
     # Debug helper: pauses tile-source selection/loading/removal without pausing rendered tile graphics.
@@ -44,6 +56,19 @@ tiled_2d_map_raster_layer_interface = interface +c {
 
     # Runtime LOD control. Higher values request more detailed tiles earlier; lower values request coarser tiles.
     set_zoom_level_scale_factor(value: f32);
+
+    # Attaches a TAV availability index to this layer's tile source, so tiles the source does not
+    # have are never requested. Safe to call before the layer is added to a map; it is applied to
+    # the source once that exists. For a displaced layer the index has to describe the tiles the
+    # layer can actually load. DEM availability is configured on the map terrain source.
+    set_tile_availability(availability: optional<tav_index_interface>);
+
+    # Loads and parses a TAV index asynchronously through this layer's loaders (including NOOP fallback).
+    # Available on regular, displaced and outline raster layers, before or after attachment.
+    # A new URL, null or set_tile_availability supersedes any pending request. Null clears the index.
+    # On failure, tiles remain available for discovery by request; call again to retry.
+    # DEM availability is configured independently on the map terrain source.
+    set_tile_availability_url(url: optional<string>);
 
     set_min_zoom_level_identifier(value: optional<i32>);
     get_min_zoom_level_identifier(): optional<i32>;
@@ -57,6 +82,10 @@ tiled_2d_map_raster_layer_interface = interface +c {
 
     get_config() : tiled_2d_map_layer_config;
 
+    # Base subdivision exponent, adjusted by each tile's detail offset.
+    # Raster and displaced raster layers clamp the resulting exponent to 0...5 (1...32 subdivisions).
+    # Specialized layers may use a higher limit. Out-of-range values saturate after tile adjustment;
+    # they never select a different subdivision mode. This does not affect shading.
     set_3d_subdivision_factor(factor: i32);
 
     set_blend_mode(blend_mode: blend_mode);
@@ -65,4 +94,13 @@ tiled_2d_map_raster_layer_interface = interface +c {
 tiled_2d_map_raster_layer_callback_interface = interface +c +j +o {
     on_click_confirmed(coord: coord) : bool;
     on_long_press(coord: coord) : bool;
+}
+
+# A raster rendering mode shared by standalone raster layers and raster style sublayers.
+# Configure before adding the layer to a map. Textures, tile bounds, masks and loading remain owned by the layer.
+raster_rendering_interface = interface +c {
+    create_shader(bounds: rect_coord, is_3d: bool, displaced: bool, hardware_tessellation: bool, geometry_mask: bool, tile_overlap: f32): raster_shader_interface;
+    get_blend_mode(): blend_mode;
+    # Called once per layer update. Implementations must not retain the map strongly.
+    update(map: map_interface);
 }

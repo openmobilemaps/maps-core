@@ -4,6 +4,7 @@
 @extern "../../../yaml/error_manager.yaml"
 @extern "../../../yaml/vec_3_d.yaml"
 @extern "../../../yaml/map_camera_3d_mode.yaml"
+@extern "../../../yaml/tav_index_interface.yaml"
 
 tiled_2d_map_layer_config = interface +c +j +o {
     get_coordinate_system_identifier(): i32;
@@ -33,7 +34,7 @@ tiled_2d_map_zoom_level_info = record {
     bounds: rect_coord;
 }
 
-tiled_2d_map_ready_state_listener = interface +c +j +o {
+tiled_2d_map_ready_state_listener = interface +c +j +o +w {
     state_update(state: layer_ready_state);
 }
 
@@ -62,7 +63,22 @@ tiled_2d_map_zoom_info = record {
     overzoom: bool;
 }
 
+# overrides for tiled_2d_map_zoom_info
+tiled_2d_map_zoom_info_overrides = record {
+	  zoom_level_scale_factor: optional<f32>;
+	  num_draw_previous_layers: optional<i32>;
+    num_draw_previous_or_later_t_layers: optional<i32>;
+
+    adapt_scale_to_screen: optional<bool>;
+    mask_tile: optional<bool>;
+    underzoom: optional<bool>;
+    overzoom: optional<bool>;
+}
+
 tiled_2d_map_source_interface = interface +c {
+    # Detaching cancels pending tile loads; attaching allows fresh tile selection.
+    set_layer_attached(attached: bool);
+
     on_visible_bounds_changed(visible_bounds: rect_coord, cur_t:i32, zoom: f64);
     on_camera_change(view_matrix: list<f32>, projection_matrix: list<f32>, origin: vec_3_d, vertical_fov: f32, horizontal_fov: f32, width: f32, height: f32, focus_point_altitude: f32, focus_point_position: coord, zoom: f32, camera_position: optional<vec_3_d>, camera_mode: map_camera_3d_mode);
 
@@ -80,10 +96,25 @@ tiled_2d_map_source_interface = interface +c {
     # Debug helper: pauses tile selection/loading independently of the pause()/resume() lifecycle state.
     set_tile_loading_paused(paused: bool);
 
+    # Answers "does this tile exist" up front, so tiles the source does not have are never
+    # requested and the deepest level that does cover an area is loaded in their place.
+    # Pass nothing to go back to discovering absent tiles by request.
+    set_tile_availability(availability: optional<tav_index_interface>);
+
     is_ready_to_render_offscreen() : layer_ready_state;
 
     set_error_manager(error_manager: error_manager);
     force_reload();
 
     notify_tiles_updates();
+}
+
+# Process-wide limits for decoded tiles that tile sources keep outside their current selection.
+tile_cache_memory = interface +c {
+    # Bytes all tile sources together may keep for tiles that left a terrain pose selection, so turning
+    # back shows them again without new requests. Default 192 MB; 0 disables the cache. A smaller value
+    # applies to the cached tiles on each source's next update.
+    static set_pose_tile_cache_budget(bytes: i64);
+    # Drops those cached tiles in every source, for example on a system memory warning.
+    static trim();
 }

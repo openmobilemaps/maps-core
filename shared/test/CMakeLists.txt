@@ -18,14 +18,55 @@ target_compile_definitions(mapscore PRIVATE CATCH_TESTING=1)
 ###
 add_library(mapscore_testobjs OBJECT
   "TestActor.cpp"
+  "TestVectorReadyManager.cpp"
+  "TestScopedMapLifecycle.cpp"
+  "TestLayerGroup.cpp"
+  "TestBackgroundGridRange.cpp"
+  "TestBackgroundGridCost.cpp"
+  "TestCoordinateConversionCache.cpp"
+  "TestCamera3dConfigFactory.cpp"
+  "TestCameraDepthRange.cpp"
+  "TestCollisionUtil.cpp"
+  "TestCirclePointOwnership.cpp"
+  "TestSymbolTileHandoff.cpp"
+  "TestSymbolDepthSnapshot.cpp"
+  "TestSymbolIconPlacement.cpp"
+  "TestDefaultAnimator.cpp"
+  "TestExpressionSuite.cpp"
   "TestGeoJsonParser.cpp"
+  "TestGeobufParser.cpp"
   "TestGeometryHandler.cpp"
+  "TestFillExtrusion.cpp"
+  "TestFillExtrusionBenchmark.cpp"
   "TestInternedString.cpp"
+  "TestLineTerrain.cpp"
+  "TestLineWidthTerrain.cpp"
+  "TestLineWidthBenchmark.cpp"
+  "TestLineOffset.cpp"
+  "TestMapPitchedLabelProjection.cpp"
+  "TestSymbolTerrainElevation.cpp"
+  "TestVerticalLine.cpp"
+  "TestLineGradient.cpp"
+  "TestVectorLineTerrain.cpp"
+  "TestGlyphPbf.cpp"
+  "TestMapScene.cpp"
+  "TestMapCameraOrbit.cpp"
+  "TestMapTerrain.cpp"
+  "TestMeshShading.cpp"
+  "TestTerrainMesh.cpp"
   "TestOwnedBytes.cpp"
   "TestReleasableAllocator.cpp"
+  "TestRenderObject.cpp"
   "TestStyleParser.cpp"
+  "TestVectorLayerLoading.cpp"
   "TestSymbolAnimationCoordinatorMap.cpp"
+  "TestSymbolLinePlacement.cpp"
+  "TestTavIndex.cpp"
   "TestTileSource.cpp"
+  "TestTileGeometryCache.cpp"
+  "TestTriangleMeshProjection.cpp"
+  "TestTriangleMeshVisibility.cpp"
+  "TestTwoFingerTiltGesture.cpp"
   "TestValueEvaluate.cpp"
   "TestVectorSet.cpp"
   "helper/TestData.cpp"
@@ -48,6 +89,12 @@ openmobilemaps__target_default_compile_options(mapscore_testobjs)
 target_compile_options(mapscore_testobjs BEFORE PRIVATE -Wall)
 target_compile_options(mapscore_testobjs PRIVATE -Wno-deprecated-declarations)
 target_link_libraries(mapscore_testobjs PUBLIC mapscore Catch2::Catch2)
+
+# Check the satellite-module include boundary without MapCore's private paths.
+add_library(mapscore_line_header_check OBJECT "TestLineTerrainHeaders.cpp")
+target_link_libraries(mapscore_line_header_check PRIVATE mapscore)
+openmobilemaps__target_default_compile_options(mapscore_line_header_check)
+add_dependencies(mapscore_testobjs mapscore_line_header_check)
 
 ###
 # mapscore Catch2 executable

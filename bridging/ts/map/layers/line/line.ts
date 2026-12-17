@@ -30,6 +30,7 @@ export interface /*record*/ LineStyle {
     blur: number;
     widthType: SizeType;
     width: number;
+    gapWidth: number;
     dashArray: Array<number>;
     dashFade: number;
     dashAnimationSpeed: number;

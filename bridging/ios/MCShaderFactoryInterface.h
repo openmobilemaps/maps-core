@@ -8,6 +8,7 @@
 @protocol MCColorShaderInterface;
 @protocol MCElevationInterpolationShaderInterface;
 @protocol MCLineGroupShaderInterface;
+@protocol MCMeshLitShaderInterface;
 @protocol MCPolygonGroupShaderInterface;
 @protocol MCPolygonPatternGroupShaderInterface;
 @protocol MCRasterShaderInterface;
@@ -15,6 +16,7 @@
 @protocol MCSphereEffectShaderInterface;
 @protocol MCStretchInstancedShaderInterface;
 @protocol MCStretchShaderInterface;
+@protocol MCTerrainHeightFieldBlitShaderInterface;
 @protocol MCTextInstancedShaderInterface;
 @protocol MCTextShaderInterface;
 
@@ -50,6 +52,11 @@
 - (nullable id<MCPolygonGroupShaderInterface>)createPolygonGroupShader:(BOOL)isStriped
                                                             unitSphere:(BOOL)unitSphere;
 
+/** Extruded polygons use height/base style slots and write depth. Mode is fixed at creation. */
+- (nullable id<MCPolygonGroupShaderInterface>)createPolygonExtrusionGroupShader:(BOOL)unitSphere;
+
+- (nullable id<MCPolygonGroupShaderInterface>)createPolygonExtrusionPatternGroupShader:(BOOL)unitSphere;
+
 - (nullable id<MCPolygonPatternGroupShaderInterface>)createPolygonPatternGroupShader:(BOOL)fadeInPattern
                                                                           unitSphere:(BOOL)unitSphere;
 
@@ -65,11 +72,31 @@
 
 - (nullable id<MCRasterShaderInterface>)createQuadTessellatedShader;
 
+- (nullable id<MCRasterShaderInterface>)createQuadTessellatedDisplacedShader;
+
+/**
+ * Solid colour on displaced tessellated quads (the vertex stage of
+ * create_quad_tessellated_displaced_shader). Fragments are pushed away from the camera by the
+ * draped depth tolerance so that layers draped on the same surface win the depth test; used for
+ * the terrain-following background of a vector style.
+ */
+- (nullable id<MCColorShaderInterface>)createQuadTessellatedDisplacedColorShader;
+
+- (nullable id<MCRasterShaderInterface>)createRasterSamplingVisualizationShader;
+
+- (nullable id<MCRasterShaderInterface>)createUnitSphereRasterSamplingVisualizationShader;
+
+- (nullable id<MCRasterShaderInterface>)createQuadTessellatedSamplingVisualizationShader;
+
+- (nullable id<MCRasterShaderInterface>)createQuadTessellatedDisplacedSamplingVisualizationShader;
+
 - (nullable id<MCStretchShaderInterface>)createStretchShader;
 
 - (nullable id<MCStretchInstancedShaderInterface>)createStretchInstancedShader:(BOOL)unitSphere;
 
 - (nullable id<MCColorShaderInterface>)createIcosahedronColorShader;
+
+- (nullable id<MCMeshLitShaderInterface>)createMeshLitShader;
 
 - (nullable id<MCSphereEffectShaderInterface>)createSphereEffectShader;
 
@@ -78,5 +105,11 @@
 - (nullable id<MCSkySphereShaderInterface>)createSkySphereLocalShader;
 
 - (nullable id<MCElevationInterpolationShaderInterface>)createElevationInterpolationShader;
+
+/**
+ * Blits raster-dem tiles into the shared float height field (see TerrainHeightField). Null when
+ * the backend has no float render targets; draped objects then stay on the sphere.
+ */
+- (nullable id<MCTerrainHeightFieldBlitShaderInterface>)createTerrainHeightFieldBlitShader;
 
 @end

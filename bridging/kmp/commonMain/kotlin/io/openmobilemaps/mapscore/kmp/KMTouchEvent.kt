@@ -7,8 +7,10 @@ expect class KMTouchEvent(
     pointers: List<io.openmobilemaps.mapscore.kmp.KMVec2F>,
     scrollDelta: Float,
     touchAction: KMTouchAction,
+    directTouchScale: Float?,
 ) {
     val pointers: List<io.openmobilemaps.mapscore.kmp.KMVec2F>
     val scrollDelta: Float
     val touchAction: KMTouchAction
+    val directTouchScale: Float?
 }

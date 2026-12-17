@@ -28,6 +28,8 @@ struct NativeTextureHolderInterface : ::djinni::JsInterface<::TextureHolderInter
     static int32_t getTextureWidth(const CppType& self);
     static int32_t getTextureHeight(const CppType& self);
     static int32_t attachToGraphics(const CppType& self);
+    static em::val getTextureRgbaBytes(const CppType& self);
+    static em::val getRetainedTextureRgbaBytes(const CppType& self);
     static void clearFromGraphics(const CppType& self);
 
 };

@@ -4,6 +4,8 @@
 #include "NativeRenderTargetInterface.h"  // my header
 #include "Marshal.hpp"
 #include "NativeOpenGlRenderTargetInterface.h"
+#include "NativeTextureHolderInterface.h"
+#include "NativeVec2I.h"
 
 namespace djinni_generated {
 
@@ -23,6 +25,45 @@ NativeRenderTargetInterface::JavaProxy::~JavaProxy() = default;
     ::djinni::jniExceptionCheck(jniEnv);
     return ::djinni::Optional<std::optional, ::djinni_generated::NativeOpenGlRenderTargetInterface>::toCpp(jniEnv, jret);
 }
+void NativeRenderTargetInterface::JavaProxy::setCached(bool c_cached) {
+    auto jniEnv = ::djinni::jniGetThreadEnv();
+    ::djinni::JniLocalScope jscope(jniEnv, 10);
+    const auto& data = ::djinni::JniClass<::djinni_generated::NativeRenderTargetInterface>::get();
+    jniEnv->CallVoidMethod(Handle::get().get(), data.method_setCached,
+                           ::djinni::get(::djinni::Bool::fromCpp(jniEnv, c_cached)));
+    ::djinni::jniExceptionCheck(jniEnv);
+}
+void NativeRenderTargetInterface::JavaProxy::invalidate() {
+    auto jniEnv = ::djinni::jniGetThreadEnv();
+    ::djinni::JniLocalScope jscope(jniEnv, 10);
+    const auto& data = ::djinni::JniClass<::djinni_generated::NativeRenderTargetInterface>::get();
+    jniEnv->CallVoidMethod(Handle::get().get(), data.method_invalidate);
+    ::djinni::jniExceptionCheck(jniEnv);
+}
+bool NativeRenderTargetInterface::JavaProxy::needsRender() {
+    auto jniEnv = ::djinni::jniGetThreadEnv();
+    ::djinni::JniLocalScope jscope(jniEnv, 10);
+    const auto& data = ::djinni::JniClass<::djinni_generated::NativeRenderTargetInterface>::get();
+    auto jret = jniEnv->CallBooleanMethod(Handle::get().get(), data.method_needsRender);
+    ::djinni::jniExceptionCheck(jniEnv);
+    return ::djinni::Bool::toCpp(jniEnv, jret);
+}
+void NativeRenderTargetInterface::JavaProxy::didRender() {
+    auto jniEnv = ::djinni::jniGetThreadEnv();
+    ::djinni::JniLocalScope jscope(jniEnv, 10);
+    const auto& data = ::djinni::JniClass<::djinni_generated::NativeRenderTargetInterface>::get();
+    jniEnv->CallVoidMethod(Handle::get().get(), data.method_didRender);
+    ::djinni::jniExceptionCheck(jniEnv);
+}
+/*nullable*/ std::shared_ptr<::TextureHolderInterface> NativeRenderTargetInterface::JavaProxy::getTexture(const ::Vec2I & c_size) {
+    auto jniEnv = ::djinni::jniGetThreadEnv();
+    ::djinni::JniLocalScope jscope(jniEnv, 10);
+    const auto& data = ::djinni::JniClass<::djinni_generated::NativeRenderTargetInterface>::get();
+    auto jret = jniEnv->CallObjectMethod(Handle::get().get(), data.method_getTexture,
+                                         ::djinni::get(::djinni_generated::NativeVec2I::fromCpp(jniEnv, c_size)));
+    ::djinni::jniExceptionCheck(jniEnv);
+    return ::djinni::Optional<std::optional, ::djinni_generated::NativeTextureHolderInterface>::toCpp(jniEnv, jret);
+}
 
 CJNIEXPORT void JNICALL Java_io_openmobilemaps_mapscore_shared_graphics_RenderTargetInterface_00024CppProxy_nativeDestroy(JNIEnv* jniEnv, jobject /*this*/, jlong nativeRef)
 {
@@ -37,6 +78,48 @@ CJNIEXPORT jobject JNICALL Java_io_openmobilemaps_mapscore_shared_graphics_Rende
         const auto& ref = ::djinni::objectFromHandleAddress<::RenderTargetInterface>(nativeRef);
         auto r = ref->asGlRenderTargetInterface();
         return ::djinni::release(::djinni::Optional<std::optional, ::djinni_generated::NativeOpenGlRenderTargetInterface>::fromCpp(jniEnv, r));
+    } JNI_TRANSLATE_EXCEPTIONS_RETURN(jniEnv, 0 /* value doesn't matter */)
+}
+
+CJNIEXPORT void JNICALL Java_io_openmobilemaps_mapscore_shared_graphics_RenderTargetInterface_00024CppProxy_native_1setCached(JNIEnv* jniEnv, jobject /*this*/, jlong nativeRef, jboolean j_cached)
+{
+    try {
+        const auto& ref = ::djinni::objectFromHandleAddress<::RenderTargetInterface>(nativeRef);
+        ref->setCached(::djinni::Bool::toCpp(jniEnv, j_cached));
+    } JNI_TRANSLATE_EXCEPTIONS_RETURN(jniEnv, )
+}
+
+CJNIEXPORT void JNICALL Java_io_openmobilemaps_mapscore_shared_graphics_RenderTargetInterface_00024CppProxy_native_1invalidate(JNIEnv* jniEnv, jobject /*this*/, jlong nativeRef)
+{
+    try {
+        const auto& ref = ::djinni::objectFromHandleAddress<::RenderTargetInterface>(nativeRef);
+        ref->invalidate();
+    } JNI_TRANSLATE_EXCEPTIONS_RETURN(jniEnv, )
+}
+
+CJNIEXPORT jboolean JNICALL Java_io_openmobilemaps_mapscore_shared_graphics_RenderTargetInterface_00024CppProxy_native_1needsRender(JNIEnv* jniEnv, jobject /*this*/, jlong nativeRef)
+{
+    try {
+        const auto& ref = ::djinni::objectFromHandleAddress<::RenderTargetInterface>(nativeRef);
+        auto r = ref->needsRender();
+        return ::djinni::release(::djinni::Bool::fromCpp(jniEnv, r));
+    } JNI_TRANSLATE_EXCEPTIONS_RETURN(jniEnv, 0 /* value doesn't matter */)
+}
+
+CJNIEXPORT void JNICALL Java_io_openmobilemaps_mapscore_shared_graphics_RenderTargetInterface_00024CppProxy_native_1didRender(JNIEnv* jniEnv, jobject /*this*/, jlong nativeRef)
+{
+    try {
+        const auto& ref = ::djinni::objectFromHandleAddress<::RenderTargetInterface>(nativeRef);
+        ref->didRender();
+    } JNI_TRANSLATE_EXCEPTIONS_RETURN(jniEnv, )
+}
+
+CJNIEXPORT ::djinni_generated::NativeTextureHolderInterface::Boxed::JniType JNICALL Java_io_openmobilemaps_mapscore_shared_graphics_RenderTargetInterface_00024CppProxy_native_1getTexture(JNIEnv* jniEnv, jobject /*this*/, jlong nativeRef, ::djinni_generated::NativeVec2I::JniType j_size)
+{
+    try {
+        const auto& ref = ::djinni::objectFromHandleAddress<::RenderTargetInterface>(nativeRef);
+        auto r = ref->getTexture(::djinni_generated::NativeVec2I::toCpp(jniEnv, j_size));
+        return ::djinni::release(::djinni::Optional<std::optional, ::djinni_generated::NativeTextureHolderInterface>::fromCpp(jniEnv, r));
     } JNI_TRANSLATE_EXCEPTIONS_RETURN(jniEnv, 0 /* value doesn't matter */)
 }
 

@@ -8,7 +8,13 @@ import io.openmobilemaps.mapscore.shared.graphics.objects.PolygonGroup2dInterfac
 actual interface KMPolygonGroup2dInterface
 {
 
+    actual fun getGeometry(): KMIndexedGeometryInterface?
+
+    actual fun setGeometry(geometry: KMIndexedGeometryInterface)
+
     actual fun setVertices(vertices: io.openmobilemaps.mapscore.kmp.KMSharedBytes, indices: io.openmobilemaps.mapscore.kmp.KMSharedBytes, origin: io.openmobilemaps.mapscore.kmp.KMVec3D)
+
+    actual fun setTerrainDisplacement(enabled: Boolean, heightOffset: Float)
 
     actual fun asGraphicsObject(): KMGraphicsObjectInterface
 
@@ -18,8 +24,21 @@ actual interface KMPolygonGroup2dInterface
 private class KMPolygonGroup2dInterfacePlatformWrapper(internal val nativeHandle: PolygonGroup2dInterface) : KMPolygonGroup2dInterface
 {
 
+    override fun getGeometry(): KMIndexedGeometryInterface? {
+        val result = nativeHandle.getGeometry()
+        return result?.let { (it as io.openmobilemaps.mapscore.shared.graphics.objects.IndexedGeometryInterface).asKmp() }
+    }
+
+    override fun setGeometry(geometry: KMIndexedGeometryInterface) {
+        nativeHandle.setGeometry(geometry.asPlatform())
+    }
+
     override fun setVertices(vertices: io.openmobilemaps.mapscore.kmp.KMSharedBytes, indices: io.openmobilemaps.mapscore.kmp.KMSharedBytes, origin: io.openmobilemaps.mapscore.kmp.KMVec3D) {
         nativeHandle.setVertices(vertices.asPlatform(), indices.asPlatform(), origin.asPlatform())
+    }
+
+    override fun setTerrainDisplacement(enabled: Boolean, heightOffset: Float) {
+        nativeHandle.setTerrainDisplacement(enabled, heightOffset)
     }
 
     override fun asGraphicsObject(): KMGraphicsObjectInterface {
@@ -36,8 +55,21 @@ private class KMPolygonGroup2dInterfacePlatformWrapper(internal val nativeHandle
 private class KMPolygonGroup2dInterfacePlatformProxy(private val delegate: KMPolygonGroup2dInterface) : PolygonGroup2dInterface()
 {
 
+    override fun getGeometry(): io.openmobilemaps.mapscore.shared.graphics.objects.IndexedGeometryInterface? {
+        val result = delegate.getGeometry()
+        return result?.let { it.asPlatform() }
+    }
+
+    override fun setGeometry(geometry: io.openmobilemaps.mapscore.shared.graphics.objects.IndexedGeometryInterface) {
+        delegate.setGeometry((geometry as io.openmobilemaps.mapscore.shared.graphics.objects.IndexedGeometryInterface).asKmp())
+    }
+
     override fun setVertices(vertices: io.openmobilemaps.mapscore.shared.graphics.common.SharedBytes, indices: io.openmobilemaps.mapscore.shared.graphics.common.SharedBytes, origin: io.openmobilemaps.mapscore.shared.graphics.common.Vec3D) {
         delegate.setVertices((vertices as io.openmobilemaps.mapscore.shared.graphics.common.SharedBytes).asKmp(), (indices as io.openmobilemaps.mapscore.shared.graphics.common.SharedBytes).asKmp(), (origin as io.openmobilemaps.mapscore.shared.graphics.common.Vec3D).asKmp())
+    }
+
+    override fun setTerrainDisplacement(enabled: Boolean, heightOffset: Float) {
+        delegate.setTerrainDisplacement(enabled, heightOffset)
     }
 
     override fun asGraphicsObject(): io.openmobilemaps.mapscore.shared.graphics.objects.GraphicsObjectInterface {

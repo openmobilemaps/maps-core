@@ -12,12 +12,14 @@
 #include "NativeMapCameraInterface.h"
 #include "NativeMapConfig.h"
 #include "NativeMapReadyCallbackInterface.h"
+#include "NativeNetworkMonitorInterface.h"
 #include "NativePerformanceLoggerInterface.h"
 #include "NativeRectCoord.h"
 #include "NativeRenderTargetInterface.h"
 #include "NativeRenderingContextInterface.h"
 #include "NativeSchedulerInterface.h"
 #include "NativeShaderFactoryInterface.h"
+#include "NativeTerrainSourceInterface.h"
 #include "NativeTouchHandlerInterface.h"
 #include "NativeVec2I.h"
 
@@ -95,6 +97,23 @@ CJNIEXPORT ::djinni_generated::NativeSchedulerInterface::JniType JNICALL Java_io
     } JNI_TRANSLATE_EXCEPTIONS_RETURN(jniEnv, 0 /* value doesn't matter */)
 }
 
+CJNIEXPORT void JNICALL Java_io_openmobilemaps_mapscore_shared_map_MapInterface_00024CppProxy_native_1setNetworkMonitor(JNIEnv* jniEnv, jobject /*this*/, jlong nativeRef, ::djinni_generated::NativeNetworkMonitorInterface::Boxed::JniType j_monitor)
+{
+    try {
+        const auto& ref = ::djinni::objectFromHandleAddress<::MapInterface>(nativeRef);
+        ref->setNetworkMonitor(::djinni::Optional<std::optional, ::djinni_generated::NativeNetworkMonitorInterface>::toCpp(jniEnv, j_monitor));
+    } JNI_TRANSLATE_EXCEPTIONS_RETURN(jniEnv, )
+}
+
+CJNIEXPORT ::djinni_generated::NativeNetworkMonitorInterface::Boxed::JniType JNICALL Java_io_openmobilemaps_mapscore_shared_map_MapInterface_00024CppProxy_native_1getNetworkMonitor(JNIEnv* jniEnv, jobject /*this*/, jlong nativeRef)
+{
+    try {
+        const auto& ref = ::djinni::objectFromHandleAddress<::MapInterface>(nativeRef);
+        auto r = ref->getNetworkMonitor();
+        return ::djinni::release(::djinni::Optional<std::optional, ::djinni_generated::NativeNetworkMonitorInterface>::fromCpp(jniEnv, r));
+    } JNI_TRANSLATE_EXCEPTIONS_RETURN(jniEnv, 0 /* value doesn't matter */)
+}
+
 CJNIEXPORT ::djinni_generated::NativeRenderingContextInterface::JniType JNICALL Java_io_openmobilemaps_mapscore_shared_map_MapInterface_00024CppProxy_native_1getRenderingContext(JNIEnv* jniEnv, jobject /*this*/, jlong nativeRef)
 {
     try {
@@ -120,6 +139,14 @@ CJNIEXPORT ::djinni_generated::NativeCoordinateConversionHelperInterface::JniTyp
         auto r = ref->getCoordinateConverterHelper();
         return ::djinni::release(::djinni_generated::NativeCoordinateConversionHelperInterface::fromCpp(jniEnv, r));
     } JNI_TRANSLATE_EXCEPTIONS_RETURN(jniEnv, 0 /* value doesn't matter */)
+}
+
+CJNIEXPORT void JNICALL Java_io_openmobilemaps_mapscore_shared_map_MapInterface_00024CppProxy_native_1setTerrainSource(JNIEnv* jniEnv, jobject /*this*/, jlong nativeRef, ::djinni_generated::NativeTerrainSourceInterface::Boxed::JniType j_source)
+{
+    try {
+        const auto& ref = ::djinni::objectFromHandleAddress<::MapInterface>(nativeRef);
+        ref->setTerrainSource(::djinni::Optional<std::optional, ::djinni_generated::NativeTerrainSourceInterface>::toCpp(jniEnv, j_source));
+    } JNI_TRANSLATE_EXCEPTIONS_RETURN(jniEnv, )
 }
 
 CJNIEXPORT void JNICALL Java_io_openmobilemaps_mapscore_shared_map_MapInterface_00024CppProxy_native_1setCamera(JNIEnv* jniEnv, jobject /*this*/, jlong nativeRef, jobject j_camera)
@@ -189,6 +216,14 @@ CJNIEXPORT jobject JNICALL Java_io_openmobilemaps_mapscore_shared_map_MapInterfa
         auto r = ref->getLayersIndexed();
         return ::djinni::release(::djinni::List<::djinni_generated::NativeIndexedLayerInterface>::fromCpp(jniEnv, r));
     } JNI_TRANSLATE_EXCEPTIONS_RETURN(jniEnv, 0 /* value doesn't matter */)
+}
+
+CJNIEXPORT void JNICALL Java_io_openmobilemaps_mapscore_shared_map_MapInterface_00024CppProxy_native_1setReadyStateListener(JNIEnv* jniEnv, jobject /*this*/, jlong nativeRef, jobject j_listener)
+{
+    try {
+        const auto& ref = ::djinni::objectFromHandleAddress<::MapInterface>(nativeRef);
+        ref->setReadyStateListener(::djinni::Optional<std::optional, ::djinni_generated::NativeMapReadyCallbackInterface>::toCpp(jniEnv, j_listener));
+    } JNI_TRANSLATE_EXCEPTIONS_RETURN(jniEnv, )
 }
 
 CJNIEXPORT void JNICALL Java_io_openmobilemaps_mapscore_shared_map_MapInterface_00024CppProxy_native_1addLayer(JNIEnv* jniEnv, jobject /*this*/, jlong nativeRef, jobject j_layer)

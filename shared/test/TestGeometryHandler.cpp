@@ -2,12 +2,24 @@
 #include "VectorTileGeometryHandler.h"
 #include "CoordinateConversionHelper.h"
 #include "helper/TestData.h"
+#include "WebMercatorTessellation.h"
 
 #include <catch2/benchmark/catch_benchmark.hpp>
 #include <catch2/catch_get_random_seed.hpp>
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/catch_approx.hpp>
 
 #include <vector>
+
+TEST_CASE("Web Mercator tessellation follows source-space UV") {
+    const double top = -20.0 * M_PI / 180.0;
+    const double bottom = -50.0 * M_PI / 180.0;
+    const double midpoint = WebMercatorTessellation::interpolateTheta(top, bottom, 0.5);
+
+    CHECK(WebMercatorTessellation::y(midpoint) == Catch::Approx(
+        0.5 * (WebMercatorTessellation::y(top) + WebMercatorTessellation::y(bottom))));
+    CHECK(midpoint != Catch::Approx(0.5 * (top + bottom)));
+}
 
 struct ParsingResult {
     size_t polygonCount;

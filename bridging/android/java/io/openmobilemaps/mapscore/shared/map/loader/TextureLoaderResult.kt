@@ -8,4 +8,5 @@ data class TextureLoaderResult(
     val etag: String?,
     val status: LoaderStatus,
     val errorCode: String?,
+    val refresh: TextureLoaderResultFutureInterface?,
 )

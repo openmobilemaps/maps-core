@@ -9,14 +9,17 @@
 #include "MaskingObjectInterface.h"
 #include "RasterShaderStyle.h"
 #include "ShaderProgramInterface.h"
+#include "TavIndexInterface.h"
 #include "TextureFilterType.h"
 #include "Tiled2dMapLayerConfig.h"
 #include "Tiled2dMapReadyStateListener.h"
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <string>
 #include <vector>
 
+class RasterRenderingInterface;
 class Tiled2dMapRasterLayerCallbackInterface;
 
 class Tiled2dMapRasterLayerInterface {
@@ -29,11 +32,19 @@ public:
     /** the loaders are tried in their respective order, if the first loader returns the error code NOOP the second will be tried and so on */
     static /*not-null*/ std::shared_ptr<Tiled2dMapRasterLayerInterface> createWithShader(const /*not-null*/ std::shared_ptr<::Tiled2dMapLayerConfig> & layerConfig, const std::vector</*not-null*/ std::shared_ptr<::LoaderInterface>> & loaders, const /*not-null*/ std::shared_ptr<::ShaderProgramInterface> & shader);
 
-    /** the loaders are tried in their respective order, if the first loader returns the error code NOOP the second will be tried and so on */
+    /**
+     * the loaders are tried in their respective order, if the first loader returns the error code NOOP the second will be tried and so on
+     * Automatically follows the map-wide height field on supported 3D backends.
+     * Without terrain, uses the ordinary raster pipeline. Terrain may be added or removed after attachment.
+     */
     static /*not-null*/ std::shared_ptr<Tiled2dMapRasterLayerInterface> create(const /*not-null*/ std::shared_ptr<::Tiled2dMapLayerConfig> & layerConfig, const std::vector</*not-null*/ std::shared_ptr<::LoaderInterface>> & loaders);
 
-    /** the loaders are tried in their respective order, if the first loader returns the error code NOOP the second will be tried and so on */
-    static /*not-null*/ std::shared_ptr<Tiled2dMapRasterLayerInterface> createDisplaced(const /*not-null*/ std::shared_ptr<::Tiled2dMapLayerConfig> & layerConfig, const /*not-null*/ std::shared_ptr<::Tiled2dMapLayerConfig> & elevationConfig, const std::vector</*not-null*/ std::shared_ptr<::LoaderInterface>> & loaders);
+    /**
+     * Creates a raster layer that visualizes source texels per screen pixel.
+     * Like create, automatically follows the map-wide height field on supported 3D backends.
+     * Green is 1:1, blue is magnified source imagery, and red is minified source imagery.
+     */
+    static /*not-null*/ std::shared_ptr<Tiled2dMapRasterLayerInterface> createWithSamplingVisualization(const /*not-null*/ std::shared_ptr<::Tiled2dMapLayerConfig> & layerConfig, const std::vector</*not-null*/ std::shared_ptr<::LoaderInterface>> & loaders);
 
     virtual /*not-null*/ std::shared_ptr<::LayerInterface> asLayerInterface() = 0;
 
@@ -47,6 +58,9 @@ public:
 
     virtual float getAlpha() = 0;
 
+    /** Set before attachment; null uses ordinary imagery. */
+    virtual void setRendering(const /*nullable*/ std::shared_ptr<RasterRenderingInterface> & rendering) = 0;
+
     virtual void setStyle(const ::RasterShaderStyle & style) = 0;
 
     virtual ::RasterShaderStyle getStyle() = 0;
@@ -57,6 +71,8 @@ public:
      * When enabled and the layer config's zoom info has mask_tile set, tiles are built from
      * the tile mask polygons themselves (earcut-tessellated geometry) instead of a rectangular
      * quad clipped via the stencil buffer. Has no effect when zoom_info.mask_tile is false.
+     * Defaults to mask geometry with active supported terrain, and stencil masking otherwise.
+     * An explicit setting is preserved when terrain is added or removed.
      */
     virtual void setUseMaskTileGeometry(bool enabled) = 0;
 
@@ -65,6 +81,23 @@ public:
 
     /** Runtime LOD control. Higher values request more detailed tiles earlier; lower values request coarser tiles. */
     virtual void setZoomLevelScaleFactor(float value) = 0;
+
+    /**
+     * Attaches a TAV availability index to this layer's tile source, so tiles the source does not
+     * have are never requested. Safe to call before the layer is added to a map; it is applied to
+     * the source once that exists. For a displaced layer the index has to describe the tiles the
+     * layer can actually load. DEM availability is configured on the map terrain source.
+     */
+    virtual void setTileAvailability(const /*nullable*/ std::shared_ptr<::TavIndexInterface> & availability) = 0;
+
+    /**
+     * Loads and parses a TAV index asynchronously through this layer's loaders (including NOOP fallback).
+     * Available on regular, displaced and outline raster layers, before or after attachment.
+     * A new URL, null or set_tile_availability supersedes any pending request. Null clears the index.
+     * On failure, tiles remain available for discovery by request; call again to retry.
+     * DEM availability is configured independently on the map terrain source.
+     */
+    virtual void setTileAvailabilityUrl(const std::optional<std::string> & url) = 0;
 
     virtual void setMinZoomLevelIdentifier(std::optional<int32_t> value) = 0;
 
@@ -80,6 +113,12 @@ public:
 
     virtual /*not-null*/ std::shared_ptr<::Tiled2dMapLayerConfig> getConfig() = 0;
 
+    /**
+     * Base subdivision exponent, adjusted by each tile's detail offset.
+     * Raster and displaced raster layers clamp the resulting exponent to 0...5 (1...32 subdivisions).
+     * Specialized layers may use a higher limit. Out-of-range values saturate after tile adjustment;
+     * they never select a different subdivision mode. This does not affect shading.
+     */
     virtual void set3dSubdivisionFactor(int32_t factor) = 0;
 
     virtual void setBlendMode(::BlendMode blendMode) = 0;

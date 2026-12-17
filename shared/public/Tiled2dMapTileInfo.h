@@ -12,6 +12,7 @@
 
 #include "RectCoord.h"
 #include <string>
+#include <tuple>
 
 struct Tiled2dMapTileInfo {
     RectCoord bounds;
@@ -21,6 +22,7 @@ struct Tiled2dMapTileInfo {
     int zoomIdentifier;
     int zoomLevel;
     int tessellationFactor = 0;
+    double precisionMetric = 1.0;
 
     Tiled2dMapTileInfo(RectCoord bounds, int x, int y, int z, int zoomIdentifier, int zoomLevel)
         : bounds(bounds)
@@ -30,22 +32,16 @@ struct Tiled2dMapTileInfo {
         , zoomIdentifier(zoomIdentifier)
         , zoomLevel(zoomLevel) {}
 
-    bool operator==(const Tiled2dMapTileInfo &o) const {
-        return x == o.x && y == o.y  && t == o.t && zoomIdentifier == o.zoomIdentifier;
-    }
-
     auto keyTupleWithoutT() const {
         return std::tuple { x, y, zoomIdentifier };
     }
 
-    bool operator!=(const Tiled2dMapTileInfo &o) const {
-        return !(x == o.x && y == o.y  && t == o.t && zoomIdentifier == o.zoomIdentifier);
+    constexpr auto operator<=>(const Tiled2dMapTileInfo &o) const noexcept {
+        return std::tie(zoomIdentifier, x, y, t) <=> std::tie(o.zoomIdentifier, o.x, o.y, o.t);
     }
-
-    bool operator<(const Tiled2dMapTileInfo &o) const {
-        return zoomIdentifier < o.zoomIdentifier || (zoomIdentifier == o.zoomIdentifier && x < o.x) ||
-               (zoomIdentifier == o.zoomIdentifier && x == o.x && y < o.y) ||
-                (zoomIdentifier == o.zoomIdentifier && x == o.x && y == o.y && t < o.t);
+    
+    constexpr bool operator==(const Tiled2dMapTileInfo &o) const noexcept {
+        return (*this <=> o) == 0;
     }
 
     std::string to_string() const {

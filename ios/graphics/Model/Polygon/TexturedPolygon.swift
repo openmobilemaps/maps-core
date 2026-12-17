@@ -14,6 +14,7 @@ import MapCoreSharedModule
 import simd
 
 final class TexturedPolygon: BaseGraphicsObject, @unchecked Sendable {
+    private let terrain = TerrainMeshBuffers()
     private var verticesBuffer: MTLBuffer?
     private var indicesBuffer: MTLBuffer?
     private var indicesCount = 0
@@ -21,24 +22,31 @@ final class TexturedPolygon: BaseGraphicsObject, @unchecked Sendable {
 
     private var tessellationFactorsBuffer: MTLBuffer?
     private var is3d = false
+    private var webMercator = false
     private var subdivisionFactor: Int32 = 0
 
     private var texture: MTLTexture?
-    private var elevationTexture: MTLTexture?
+    private var lookupTexture: MTLTexture?
+    // terrain height field displacement (see set_terrain_displacement)
+    private var terrainDisplacementParams = SIMD4<Float>(repeating: 0)
     private let shader: MCShaderProgramInterface
 
-    private var stencilState: MTLDepthStencilState?
     private var renderPassStencilState: MTLDepthStencilState?
-    private var depthStencilState: MTLDepthStencilState?
     private var renderPassDepthStencilState: MTLDepthStencilState?
+    private var renderPassDepthNoWriteStencilState: MTLDepthStencilState?
     private var renderAsMask = false
 
+    private let elevationSampler: MTLSamplerState
     private let nearestSampler: MTLSamplerState
+    // Mipmapped textures (raster tiles) are filtered trilinearly and anisotropically.
+    private let mipmappedSampler: MTLSamplerState
     private var samplerToUse = Sampler.magLinear
 
     init(shader: MCShaderProgramInterface, metalContext: MetalContext, label: String = "TexturedPolygon") {
         self.shader = shader
+        elevationSampler = metalContext.samplerLibrary.value(Sampler.linear.rawValue)!
         nearestSampler = metalContext.samplerLibrary.value(Sampler.magNearest.rawValue)!
+        mipmappedSampler = metalContext.samplerLibrary.value(Sampler.mipAnisotropic.rawValue)!
         super
             .init(
                 device: metalContext.device,
@@ -48,13 +56,29 @@ final class TexturedPolygon: BaseGraphicsObject, @unchecked Sendable {
         updateTessellationFactors()
     }
 
+    /// The shader supports terrain displacement even when displacement is disabled.
+    private var usesTerrainCapableShader: Bool {
+        guard let baseShader = shader as? BaseShader else {
+            return false
+        }
+        return baseShader.shader == .quadTessellatedDisplaced
+            || baseShader.shader == .quadTessellatedDisplacedSamplingVisualization
+            || baseShader.shader == .texturedPolygonTessellatedDisplacedShader
+            || baseShader.shader == .texturedPolygonTessellatedDisplacedSamplingVisualization
+    }
+
     private var usesTessellation: Bool {
         guard let baseShader = shader as? BaseShader else {
             return false
         }
         return baseShader.shader == .quadTessellatedShader
+            || baseShader.shader == .quadTessellatedSamplingVisualization
+            || baseShader.shader == .quadTessellatedDisplaced
+            || baseShader.shader == .quadTessellatedDisplacedSamplingVisualization
             || baseShader.shader == .texturedPolygonTessellatedShader
+            || baseShader.shader == .texturedPolygonTessellatedSamplingVisualization
             || baseShader.shader == .texturedPolygonTessellatedDisplacedShader
+            || baseShader.shader == .texturedPolygonTessellatedDisplacedSamplingVisualization
     }
 
     private func updateTessellationFactors() {
@@ -68,40 +92,6 @@ final class TexturedPolygon: BaseGraphicsObject, @unchecked Sendable {
             bytes: &tessellationFactors,
             length: MemoryLayout<MTLTriangleTessellationFactorsHalf>.stride,
             device: device)
-    }
-
-    private func setupStencilStates() {
-        let stencil = MTLStencilDescriptor()
-        stencil.stencilCompareFunction = .equal
-        stencil.stencilFailureOperation = .zero
-        stencil.depthFailureOperation = .keep
-        stencil.depthStencilPassOperation = .keep
-        stencil.readMask = 0b1111_1111
-        stencil.writeMask = 0b0000_0000
-
-        let descriptor = MTLDepthStencilDescriptor()
-        descriptor.frontFaceStencil = stencil
-        descriptor.backFaceStencil = stencil
-
-        stencilState = device.makeDepthStencilState(descriptor: descriptor)
-    }
-
-    private func setupDepthStencilState() {
-        let stencil = MTLStencilDescriptor()
-        stencil.stencilCompareFunction = .equal
-        stencil.stencilFailureOperation = .zero
-        stencil.depthFailureOperation = .keep
-        stencil.depthStencilPassOperation = .keep
-        stencil.readMask = 0b1111_1111
-        stencil.writeMask = 0b0000_0000
-
-        let descriptor = MTLDepthStencilDescriptor()
-        descriptor.depthCompareFunction = .lessEqual
-        descriptor.isDepthWriteEnabled = true
-        descriptor.frontFaceStencil = stencil
-        descriptor.backFaceStencil = stencil
-
-        depthStencilState = device.makeDepthStencilState(descriptor: descriptor)
     }
 
     override func isReady() -> Bool {
@@ -148,48 +138,71 @@ final class TexturedPolygon: BaseGraphicsObject, @unchecked Sendable {
             }
         #endif
 
-        let usesDepth = elevationTexture != nil
+        // Without terrain, rasters bypass depth comparisons to composite in style order,
+        // but still record sphere depth for later 3D content.
+        let testsTerrainDepth = usesTerrainCapableShader && context.hasTerrainHeightField
+        let writesSphereDepth = usesTerrainCapableShader || is3d
+        // draped over a terrain depth written by another object: test only
+        let writesDepth = (shader as? RasterShader)?.drapedDepthWritesDepth ?? true
+
+        let usesTerrainMesh = is3d && terrain.prepare(device: device, hardware: usesTessellation)
+        (shader as? BaseShader)?.terrainTessellationEnabled = usesTerrainMesh && usesTessellation
 
         if isMasked {
-            if usesDepth {
-                if depthStencilState == nil {
-                    setupDepthStencilState()
-                }
-                encoder.setDepthStencilState(depthStencilState)
+            if testsTerrainDepth {
+                encoder.setDepthStencilState(maskDepthStencilState(for: renderPass, writesDepth: writesDepth))
             } else {
-                if stencilState == nil {
-                    setupStencilStates()
-                }
-                encoder.setDepthStencilState(stencilState)
+                encoder.setDepthStencilState(maskStencilState(for: renderPass, writesDepth: writesSphereDepth))
             }
-            encoder.setStencilReferenceValue(0b1100_0000)
+            encoder.setStencilReferenceValue(maskStencilReference(for: renderPass))
         } else if let mask = context.mask, renderAsMask {
             encoder.setDepthStencilState(mask)
             encoder.setStencilReferenceValue(0b1100_0000)
         } else if renderPass.isPassMasked {
-            if usesDepth {
+            if testsTerrainDepth, !writesDepth {
+                if renderPassDepthNoWriteStencilState == nil {
+                    renderPassDepthNoWriteStencilState = self.renderPassMaskDepthStencilState(writesDepth: false)
+                }
+                encoder.setDepthStencilState(renderPassDepthNoWriteStencilState)
+            } else if testsTerrainDepth {
                 if renderPassDepthStencilState == nil {
                     renderPassDepthStencilState = self.renderPassMaskDepthStencilState()
                 }
                 encoder.setDepthStencilState(renderPassDepthStencilState)
             } else {
                 if renderPassStencilState == nil {
-                    renderPassStencilState = self.renderPassMaskStencilState()
+                    renderPassStencilState = self.renderPassMaskStencilState(writesDepth: writesSphereDepth)
                 }
                 encoder.setDepthStencilState(renderPassStencilState)
             }
             encoder.setStencilReferenceValue(0b0000_0000)
         } else {
-            encoder.setDepthStencilState(usesDepth ? context.defaultMaskDepth : context.defaultMask)
+            encoder.setDepthStencilState(
+                testsTerrainDepth ? (writesDepth ? context.defaultMaskDepth : context.defaultMaskDepthNoWrite) : (writesSphereDepth ? context.defaultMaskDepthAlways : context.defaultMask))
         }
 
         if usesTessellation, let baseShader = shader as? BaseShader {
-            let pipelineType: PipelineType =
-                elevationTexture == nil
-                ? .texturedPolygonTessellatedShader
-                : .texturedPolygonTessellatedDisplacedShader
-            baseShader.pipeline = MetalContext.current.pipelineLibrary.value(
-                Pipeline(type: pipelineType, blendMode: baseShader.blendMode))
+            let visualizeSampling =
+                baseShader.shader == .quadTessellatedSamplingVisualization
+                || baseShader.shader == .quadTessellatedDisplacedSamplingVisualization
+                || baseShader.shader == .texturedPolygonTessellatedSamplingVisualization
+                || baseShader.shader == .texturedPolygonTessellatedDisplacedSamplingVisualization
+            // A flat tile of a displaced layer keeps the displaced pipeline (displacement off in
+            // its parameters) so its depth is encoded like that of the draped tiles it is tested
+            // against.
+            let pipelineType: PipelineType
+            if !usesTerrainCapableShader {
+                pipelineType =
+                    visualizeSampling
+                    ? .texturedPolygonTessellatedSamplingVisualization
+                    : .texturedPolygonTessellatedShader
+            } else {
+                pipelineType =
+                    visualizeSampling
+                    ? .texturedPolygonTessellatedDisplacedSamplingVisualization
+                    : .texturedPolygonTessellatedDisplacedShader
+            }
+            baseShader.preparePipeline(type: pipelineType)
         } else {
             shader.setupProgram(context)
         }
@@ -203,30 +216,24 @@ final class TexturedPolygon: BaseGraphicsObject, @unchecked Sendable {
             }
         }
 
-        let originOffsetBuffer = originOffsetBuffers.getNextBuffer(context)
-        if let bufferPointer = originOffsetBuffer?.contents().assumingMemoryBound(to: simd_float4.self) {
-            bufferPointer.pointee.x = Float(originOffset.x - origin.x)
-            bufferPointer.pointee.y = Float(originOffset.y - origin.y)
-            bufferPointer.pointee.z = Float(originOffset.z - origin.z)
-        } else {
-            fatalError()
-        }
-        encoder.setVertexBuffer(originOffsetBuffer, offset: 0, index: 3)
+        setOriginOffsetBytes(encoder: encoder, origin: origin, index: 3)
 
         if samplerToUse == .magNearest {
             encoder.setFragmentSamplerState(nearestSampler, index: 0)
-            encoder.setVertexSamplerState(nearestSampler, index: 0)
+        } else if (texture?.mipmapLevelCount ?? 1) > 1 {
+            encoder.setFragmentSamplerState(mipmappedSampler, index: 0)
         } else {
             encoder.setFragmentSamplerState(sampler, index: 0)
-            encoder.setVertexSamplerState(sampler, index: 0)
         }
+        encoder.setVertexSamplerState(elevationSampler, index: 0)
 
         if let texture {
             encoder.setFragmentTexture(texture, index: 0)
         }
-
-        if let elevationTexture {
-            encoder.setVertexTexture(elevationTexture, index: 0)
+        if let lookupTexture {
+            encoder.setFragmentTexture(lookupTexture, index: 1)
+        } else if let texture {
+            encoder.setFragmentTexture(texture, index: 1)
         }
 
         if usesTessellation {
@@ -234,12 +241,17 @@ final class TexturedPolygon: BaseGraphicsObject, @unchecked Sendable {
                 return
             }
             encoder.setVertexBytes(&self.is3d, length: MemoryLayout<Bool>.stride, index: 5)
-            var hasElevationTexture = elevationTexture != nil
-            encoder.setVertexBytes(&hasElevationTexture, length: MemoryLayout<Bool>.stride, index: 6)
+            encoder.setVertexBytes(&self.webMercator, length: MemoryLayout<Bool>.stride, index: 7)
+            // Metal copies these parameters so in-flight frames keep their own values.
+            encoder.setVertexBytes(&terrainDisplacementParams, length: MemoryLayout<SIMD4<Float>>.stride, index: 6)
             encoder.setTessellationFactorBuffer(tessellationFactorsBuffer, offset: 0, instanceStride: 0)
-            if hasElevationTexture {
-                encoder.setCullMode(.none)
+            if usesTerrainMesh {
+                terrain.draw(encoder: encoder, device: device, vp: vpMatrix, model: mMatrix, origin: origin, context: context)
+                return
             }
+
+            // Triangle tessellation already defines its winding in PipelineLibrary.
+            // Preserve the pass's cull mode so terrain undersides do not write depth.
             encoder.drawIndexedPatches(
                 numberOfPatchControlPoints: 3,
                 patchStart: 0,
@@ -250,34 +262,45 @@ final class TexturedPolygon: BaseGraphicsObject, @unchecked Sendable {
                 controlPointIndexBufferOffset: 0,
                 instanceCount: 1,
                 baseInstance: 0)
-            if hasElevationTexture {
-                restoreCullMode(context.cullMode, encoder: encoder)
-            }
+            #if HARDWARE_TESSELLATION_WIREFRAME_METAL
+                if !renderAsMask {
+                    let wireframePipelineType: PipelineType =
+                        testsTerrainDepth
+                        ? .texturedPolygonTessellatedDisplacedWireframeShader
+                        : .texturedPolygonTessellatedWireframeShader
+                    let wireframePipeline = MetalContext.current.pipelineLibrary.value(
+                        Pipeline(
+                            type: wireframePipelineType,
+                            blendMode: (shader as? BaseShader)?.blendMode ?? .NORMAL)
+                    )
+                    if let wireframePipeline {
+                        context.setRenderPipelineStateIfNeeded(wireframePipeline)
+                    }
+                    encoder.setTriangleFillMode(.lines)
+                    encoder.drawIndexedPatches(
+                        numberOfPatchControlPoints: 3,
+                        patchStart: 0,
+                        patchCount: tessellationPatchCount,
+                        patchIndexBuffer: nil,
+                        patchIndexBufferOffset: 0,
+                        controlPointIndexBuffer: indicesBuffer,
+                        controlPointIndexBufferOffset: 0,
+                        instanceCount: 1,
+                        baseInstance: 0)
+                    encoder.setTriangleFillMode(.fill)
+                }
+            #endif
         } else {
+            if usesTerrainMesh {
+                terrain.draw(encoder: encoder, device: device, vp: vpMatrix, model: mMatrix, origin: origin, context: context)
+                return
+            }
             encoder.drawIndexedPrimitives(
                 type: .triangle,
                 indexCount: indicesCount,
                 indexType: .uint16,
                 indexBuffer: indicesBuffer,
                 indexBufferOffset: 0)
-        }
-    }
-
-    private func restoreCullMode(_ cullMode: MCRenderingCullMode?, encoder: MTLRenderCommandEncoder) {
-        guard let cullMode else {
-            encoder.setCullMode(.none)
-            return
-        }
-
-        switch cullMode {
-            case .BACK:
-                encoder.setCullMode(.front)
-            case .FRONT:
-                encoder.setCullMode(.back)
-            case .NONE:
-                encoder.setCullMode(.none)
-            @unknown default:
-                encoder.setCullMode(.none)
         }
     }
 }
@@ -326,6 +349,8 @@ extension TexturedPolygon: MCTexturedPolygonInterface {
 
     func setSubdivisionFactor(_ factor: Int32) {
         lock.withCritical {
+            terrain.setSubdivisionFactor(factor)
+            let factor = max(0, min(factor, 5))
             if self.subdivisionFactor != factor {
                 self.subdivisionFactor = factor
                 self.updateTessellationFactors()
@@ -333,11 +358,33 @@ extension TexturedPolygon: MCTexturedPolygonInterface {
         }
     }
 
+    func setTextureProjection(_ projection: MCTextureProjection) {
+        lock.withCritical {
+            self.webMercator = projection == .WEB_MERCATOR
+            terrain.webMercator = self.webMercator
+        }
+    }
+
     func setVertices(_ vertices: MCSharedBytes, indices: MCSharedBytes, origin: MCVec3D, is3d: Bool) {
         lock.withCritical {
+            if self.is3d != is3d {
+                // Cached pass states depend on whether sphere depth is written.
+                renderPassStencilState = nil
+            }
             self.is3d = is3d
-            self.verticesBuffer.copyOrCreate(from: vertices, device: device)
-            self.indicesBuffer.copyOrCreate(from: indices, device: device)
+            terrain.origin = origin
+            if usesTessellation, let v = UnsafeRawPointer(bitPattern: Int(vertices.address)), let i = UnsafeRawPointer(bitPattern: Int(indices.address)) {
+                terrain.vertices = Data(bytes: v, count: Int(vertices.elementCount * vertices.bytesPerElement))
+                terrain.indices = Data(bytes: i, count: Int(indices.elementCount * indices.bytesPerElement))
+            }
+            if !usesTessellation, let v = UnsafeRawPointer(bitPattern: Int(vertices.address)), let i = UnsafeRawPointer(bitPattern: Int(indices.address)) {
+                terrain.setSoftwareGeometry(
+                    Data(bytes: v, count: Int(vertices.elementCount * vertices.bytesPerElement)),
+                    indices: Data(bytes: i, count: Int(indices.elementCount * indices.bytesPerElement)), origin: origin)
+            }
+            // Encoded frames retain these buffers until the GPU finishes reading them.
+            self.verticesBuffer = device.makeBuffer(from: vertices)
+            self.indicesBuffer = device.makeBuffer(from: indices)
             if self.verticesBuffer != nil, self.indicesBuffer != nil {
                 self.indicesCount = Int(indices.elementCount)
                 self.tessellationPatchCount = usesTessellation ? Int(indices.elementCount) / 3 : 0
@@ -355,33 +402,41 @@ extension TexturedPolygon: MCTexturedPolygonInterface {
         }
         lock.withCritical {
             texture = textureHolder.texture
+            lookupTexture = nil
         }
     }
 
-    func loadDualTexture(
+    func loadTextures(
         _ context: MCRenderingContextInterface?,
         textureHolder: MCTextureHolderInterface?,
-        elevationHolder: MCTextureHolderInterface?
+        lookupHolder: MCTextureHolderInterface?
     ) {
         guard let textureHolder = textureHolder as? TextureHolder else {
             fatalError("unexpected TextureHolder")
         }
-        let elevationHolder = elevationHolder as? TextureHolder
+        let lookupHolder = lookupHolder as? TextureHolder
         lock.withCritical {
             texture = textureHolder.texture
-            elevationTexture = elevationHolder?.texture
+            lookupTexture = lookupHolder?.texture
+        }
+    }
+
+    func setTerrainDisplacement(_ enabled: Bool, heightOffset: Float) {
+        lock.withCritical {
+            terrainDisplacementParams = SIMD4<Float>(enabled ? 1 : 0, heightOffset, 0, 0)
+            terrain.displacementEnabled = enabled
+            terrain.heightOffset = heightOffset
         }
     }
 
     func removeTexture() {
         lock.withCritical {
             texture = nil
-            elevationTexture = nil
+            lookupTexture = nil
         }
     }
 
     func asGraphicsObject() -> MCGraphicsObjectInterface? {
         self
     }
-
 }

@@ -9,6 +9,7 @@
  */
 
 #pragma once
+#include "TerrainMeshOpenGl.h"
 
 #include "BaseGraphicsObjectOpenGl.h"
 #include "GraphicsObjectInterface.h"
@@ -22,12 +23,14 @@
 #include <mutex>
 #include <vector>
 
+class RasterShaderOpenGl;
+
 class Quad2dTessellatedOpenGl : public BaseGraphicsObjectOpenGl,
                                 public MaskingObjectInterface,
                                 public Quad2dInterface,
                                 public std::enable_shared_from_this<Quad2dTessellatedOpenGl> {
   public:
-    Quad2dTessellatedOpenGl(const std::shared_ptr<::BaseShaderProgramOpenGl> &shader);
+    Quad2dTessellatedOpenGl(const std::shared_ptr<::BaseShaderProgramOpenGl> &shader, bool depthTestEnabled = false);
 
     ~Quad2dTessellatedOpenGl(){};
 
@@ -48,6 +51,7 @@ class Quad2dTessellatedOpenGl : public BaseGraphicsObjectOpenGl,
                         double screenPixelAsRealMeterFactor, bool isScreenSpaceCoords) override;
 
     virtual void setFrame(const ::Quad3dD &frame, const ::RectD &textureCoordinates, const Vec3D &origin, bool is3D) override;
+    void setTextureProjection(TextureProjection projection) override;
 
     void setSubdivisionFactor(int32_t factor) override;
 
@@ -56,14 +60,12 @@ class Quad2dTessellatedOpenGl : public BaseGraphicsObjectOpenGl,
     virtual void loadTexture(const std::shared_ptr<::RenderingContextInterface> &context,
                              const std::shared_ptr<TextureHolderInterface> &textureHolder) override;
 
-    virtual void loadDualTexture(const std::shared_ptr<::RenderingContextInterface> &context,
-                                 const std::shared_ptr<TextureHolderInterface> &textureHolder,
-                                 const std::shared_ptr<TextureHolderInterface> &elevationHolder) override;
-
     virtual void loadTextures(const std::shared_ptr<::RenderingContextInterface> &context,
                               const std::shared_ptr<TextureHolderInterface> &textureHolder,
-                              const std::shared_ptr<TextureHolderInterface> &lookupHolder,
-                              const std::shared_ptr<TextureHolderInterface> &elevationHolder) override;
+                              const std::shared_ptr<TextureHolderInterface> &lookupHolder) override;
+
+    // terrain displacement is only supported by Quad2dTessellatedDisplacedOpenGl
+    virtual void setTerrainDisplacement(bool enabled, float heightOffset) override {}
 
     virtual void removeTexture() override;
 
@@ -88,15 +90,15 @@ protected:
 
 	virtual void prepareTextureDraw(int mProgram);
 
-    // Texture unit the lookup sprite is bound to. Elevation-displaced quads use unit 1 for the elevation
-    // heightmap, so they override this to move the lookup sprite to a free unit.
+    // Called for both textured and color-only quads after the program is bound.
+    virtual void prepareDraw(const std::shared_ptr<::RenderingContextInterface> &, int) { terrain.setDisplacementBound(0.0f); }
+
+    // Texture unit for the lookup sprite; terrain field textures start at unit 4.
     virtual int getLookupTextureUnit() const { return 1; }
 
-    virtual bool disablesDepthTestBeforeRender() const;
-
 	std::shared_ptr<BaseShaderProgramOpenGl> shaderProgram;
-    std::string programName;
-    int program;
+    int program = 0;
+    std::shared_ptr<RasterShaderOpenGl> depthFreeRasterShader;
 
     bool glDataBuffersGenerated = false;
     bool texCoordBufferGenerated = false;
@@ -105,6 +107,7 @@ protected:
     int subdivisionFactorHandle;
     int originHandle;
     int is3dHandle;
+    int webMercatorHandle;
     int positionHandle;
     int frameCoordHandle;
     GLuint vao;
@@ -116,7 +119,9 @@ protected:
     std::vector<GLfloat> textureCoords;
     Vec3D quadOrigin = Vec3D(0.0, 0.0, 0.0);
 
+    TerrainMeshOpenGl terrain;
     bool is3d = false;
+    bool webMercator = false;
     int32_t subdivisionFactor = 0;
 
     TextureAttachment textureAttachment;
@@ -134,4 +139,7 @@ protected:
     std::recursive_mutex dataMutex;
 
     bool isMaskInversed = false;
+
+private:
+    const bool depthTestEnabled;
 };

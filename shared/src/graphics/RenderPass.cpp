@@ -34,6 +34,10 @@ RenderPassStencilOptions RenderPass::getStencilOptions() const { return stencilO
 
 void RenderPass::setStencilOptions(const RenderPassStencilOptions &options) { stencilOptions = options; }
 
+bool RenderPass::requiresDepthTexture() const { return depthTextureRequired; }
+
+void RenderPass::setRequiresDepthTexture(bool required) { depthTextureRequired = required; }
+
 void RenderPass::setScissoringRect(std::optional<::RectI> rect) { scissoringRect = rect; }
 
 std::optional<::RectI> RenderPass::getScissoringRect() { return scissoringRect; }

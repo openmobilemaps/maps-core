@@ -1,0 +1,15 @@
+@extern "../../yaml/tiled_2d_map_layer_config.yaml"
+@extern "../../yaml/loader_interface.yaml"
+
+# Standard RGB encodings for raster DEM tiles.
+raster_dem_encoding = enum {
+    mapbox;
+    terrarium;
+}
+
+# Immutable DEM configuration. Each map owns its own loading attachment.
+terrain_source_interface = interface +c {
+    # Exaggeration must be finite and nonnegative. The config and loaders are retained.
+    # An optional TAV index limits DEM requests; unavailable indexes fall back to request discovery.
+    static create(config: tiled_2d_map_layer_config, loaders: list<loader_interface>, encoding: raster_dem_encoding, exaggeration: f64, availability_url: optional<string>): terrain_source_interface;
+}

@@ -12,8 +12,10 @@
 #include "OpenGlContext.h"
 #include "TessellationSettings.h"
 
-TessellatedColorShaderOpenGl::TessellatedColorShaderOpenGl(bool projectOntoUnitSphere)
-        : ColorShaderOpenGl(projectOntoUnitSphere ? "UBMAP_TessellatedColorShaderUnitSphereOpenGl" : "UBMAP_TessellatedColorShaderOpenGl")
+TessellatedColorShaderOpenGl::TessellatedColorShaderOpenGl(bool projectOntoUnitSphere, bool quadMode, bool writeFragmentDepth)
+        : ColorShaderOpenGl((projectOntoUnitSphere ? "UBMAP_TessellatedColorShaderUnitSphereOpenGl" : "UBMAP_TessellatedColorShaderOpenGl") +
+                            std::string(quadMode ? "Quad" : ""), writeFragmentDepth)
+        , quadMode(quadMode)
 {}
 
 void TessellatedColorShaderOpenGl::setupProgram(const std::shared_ptr<::RenderingContextInterface> &context) {
@@ -27,7 +29,7 @@ void TessellatedColorShaderOpenGl::setupProgram(const std::shared_ptr<::Renderin
     int geometryShader = loadShader(GL_GEOMETRY_SHADER, getGeometryShader());
 #endif
 
-    int fragmentShader = loadShader(GL_FRAGMENT_SHADER, getFragmentShader());
+    int fragmentShader = loadShader(GL_FRAGMENT_SHADER, getFragmentShader(), 1.0f, writeFragmentDepth);
 
     GLuint program = glCreateProgram();
     glAttachShader(program, vertexShader);
@@ -65,6 +67,28 @@ std::string TessellatedColorShaderOpenGl::getVertexShader() {
 }
 
 std::string TessellatedColorShaderOpenGl::getControlShader() {
+    if (quadMode) {
+        return OMMVersionedGlesShaderCodeWithFrameUBO(320 es, 300 es,
+                                            layout (vertices = 4) out;
+                                            uniform int uSubdivisionFactor;
+                                            in vec2 c_framecoord[];
+                                            out vec2 e_framecoord[];
+
+                                            void main() {
+                                                gl_out[gl_InvocationID].gl_Position = gl_in[gl_InvocationID].gl_Position;
+                                                e_framecoord[gl_InvocationID] = c_framecoord[gl_InvocationID];
+                                                if (gl_InvocationID == 0) {
+                                                    float tessFactor = float(uSubdivisionFactor);
+                                                    gl_TessLevelOuter[0] = tessFactor;
+                                                    gl_TessLevelOuter[1] = tessFactor;
+                                                    gl_TessLevelOuter[2] = tessFactor;
+                                                    gl_TessLevelOuter[3] = tessFactor;
+                                                    gl_TessLevelInner[0] = tessFactor;
+                                                    gl_TessLevelInner[1] = tessFactor;
+                                                }
+                                            }
+               );
+    }
     return OMMVersionedGlesShaderCodeWithFrameUBO(320 es, 300 es,
                                         layout (vertices = 3) out;
 
@@ -93,6 +117,64 @@ std::string TessellatedColorShaderOpenGl::getControlShader() {
 }
 
 std::string TessellatedColorShaderOpenGl::getEvaluationShader() {
+    if (quadMode) {
+        return OMMVersionedGlesShaderCodeWithFrameUBO(320 es, 300 es,
+                                            layout(quads, equal_spacing, cw) in;
+                                            uniform mat4 umMatrix;
+                                            uniform vec4 uOriginOffset;
+                                            uniform vec4 uOrigin;
+                                            uniform bool uIs3d;
+                                            uniform bool uWebMercator;
+        ) + TERRAIN_FIELD_DEFINITION + MERCATOR_INTERPOLATION_DEFINITION + TERRAIN_PATCH_FIELD_COORDINATE_DEFINITION + OMMShaderCode(
+                                            in vec2 e_framecoord[];
+                                            const float BlendScale = 100.0;
+                                            const float BlendOffset = 0.01;
+
+                                            vec2 bilerp(vec2 c00, vec2 c01, vec2 c10, vec2 c11, vec2 uv) {
+                                                vec2 c0 = mix(c00, c01, uv.x);
+                                                vec2 c1 = mix(c10, c11, uv.x);
+                                                return mix(c0, c1, uv.y);
+                                            }
+
+                                            vec4 bilerp(vec4 c00, vec4 c01, vec4 c10, vec4 c11, vec2 uv) {
+                                                vec4 c0 = mix(c00, c01, uv.x);
+                                                vec4 c1 = mix(c10, c11, uv.x);
+                                                return mix(c0, c1, uv.y);
+                                            }
+
+                                            vec4 transform(vec2 coordinate, vec4 origin) {
+                                                float x = sin(coordinate.y) * cos(coordinate.x) - origin.x;
+                                                float y = cos(coordinate.y) - origin.y;
+                                                float z = -sin(coordinate.x) * sin(coordinate.y) - origin.z;
+                                                return vec4(x, y, z, 0.0);
+                                            }
+
+                                            void main() {
+                                                vec2 uv = gl_TessCoord.xy;
+                                                vec4 position = bilerp(gl_in[0].gl_Position, gl_in[1].gl_Position,
+                                                                        gl_in[2].gl_Position, gl_in[3].gl_Position, uv);
+                                                if (uIs3d) {
+                                                    vec2 f00 = e_framecoord[0];
+                                                    vec2 f01 = e_framecoord[1];
+                                                    vec2 f10 = e_framecoord[2];
+                                                    vec2 f11 = e_framecoord[3];
+                                                    vec2 frameCoord = bilerp(f00, f01, f10, f11, uv);
+                                                    if (uWebMercator) {
+                                                        frameCoord.y = mercatorInterpolatedTheta(vec4(f00.y, f01.y, f10.y, f11.y), mercatorBilerpWeights(uv));
+                                                    }
+                                                    vec4 bent = transform(frameCoord, uOrigin) - uOriginOffset;
+                                                    float blend = clamp(length(uOriginOffset) * BlendScale - BlendOffset, 0.0, 1.0);
+                                                    position = mix(position, bent, blend);
+                                                    if (uTerrainDisplacement.x > 0.5) {
+                                                        vec3 surfaceNormal = normalize(position.xyz + uOrigin.xyz + uOriginOffset.xyz);
+                                                        highp vec2 fieldCoord = quadPatchFieldCoordinate(f00, f01, f10, f11, uv, uWebMercator);
+                                                        position.xyz += surfaceNormal * drapedElevationRelative(fieldCoord);
+                                                    }
+                                                }
+                                                gl_Position = uFrameUniforms.vpMatrix * ((umMatrix * vec4(position.xyz, 1.0)) + uOriginOffset);
+                                            }
+           );
+    }
     return OMMVersionedGlesShaderCodeWithFrameUBO(320 es, 300 es,
                                         layout(triangles, equal_spacing, ccw) in;
 
@@ -100,7 +182,7 @@ std::string TessellatedColorShaderOpenGl::getEvaluationShader() {
                                         uniform vec4 uOriginOffset;
                                         uniform vec4 uOrigin;
                                         uniform bool uIs3d;
-
+    ) + TERRAIN_FIELD_DEFINITION + OMMShaderCode(
                                         in vec2 e_framecoord[];
 
                                         const float BlendScale = 1000.0;
@@ -138,6 +220,14 @@ std::string TessellatedColorShaderOpenGl::getEvaluationShader() {
                                                 vec4 bent = transform(frameCoord, uOrigin) - uOriginOffset;
                                                 float blend = clamp(length(uOriginOffset) * BlendScale - BlendOffset, 0.0, 1.0);
                                                 position = mix(position, bent, blend);
+
+                                                if (uTerrainDisplacement.x > 0.5) {
+                                                    vec3 surfaceNormal = normalize(position.xyz + uOrigin.xyz + uOriginOffset.xyz);
+                                                    // interpolate window-relative corners, see quadPatchFieldCoordinate
+                                                    highp vec2 fieldCoord = baryinterp(terrainFieldRelative(f0), terrainFieldRelative(f1),
+                                                                                       terrainFieldRelative(f2), bary);
+                                                    position.xyz += surfaceNormal * drapedElevationRelative(fieldCoord);
+                                                }
                                             }
 
                                             gl_Position = uFrameUniforms.vpMatrix * ((umMatrix * vec4(position.xyz, 1.0)) + uOriginOffset);

@@ -26,15 +26,16 @@ public:
     virtual void processLoadRequests() override;
 
     // LoaderInterface
-    virtual TextureLoaderResult loadTexture(const std::string & url, const std::optional<std::string> & etag) override;
+    virtual TextureLoaderResult loadTexture(const std::string & url, const std::optional<std::string> & etag, bool generateMipmaps, bool premultiplyAlpha) override;
     virtual DataLoaderResult loadData(const std::string & url, const std::optional<std::string> & etag) override;
-    virtual djinni::Future<TextureLoaderResult> loadTextureAsync(const std::string & url, const std::optional<std::string> & etag) override;
+    virtual djinni::Future<TextureLoaderResult> loadTextureAsync(const std::string & url, const std::optional<std::string> & etag, bool generateMipmaps, bool premultiplyAlpha) override;
     virtual djinni::Future<DataLoaderResult> loadDataAsync(const std::string & url, const std::optional<std::string> & etag) override;
+    virtual std::optional<bool> hasCached(const std::string & url) override;
     virtual void cancel(const std::string &url) override;
 
 private:
     djinni::Future<DataLoaderResult> enqueueDataLoadRequest(const std::string &url, const std::optional<std::string> &etag);
-    djinni::Future<TextureLoaderResult> enqueueTextureLoadRequest(const std::string &url, const std::optional<std::string> &etag);
+    djinni::Future<TextureLoaderResult> enqueueTextureLoadRequest(const std::string &url, const std::optional<std::string> &etag, bool premultiplyAlpha);
 
     void processDataLoadRequest(std::unique_ptr<DataLoadRequest> dataLoadRequest);
     void processTextureLoadRequest(std::unique_ptr<TextureLoadRequest> textureLoadRequest);

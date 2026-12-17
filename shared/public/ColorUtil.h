@@ -120,10 +120,6 @@ public:
         // Convert to lowercase.
         std::transform(str.begin(), str.end(), str.begin(), ::tolower);
 
-        if (namedColors.count(str) != 0) {
-            return namedColors.at(str);
-        }
-
         // #abc and #abc123 syntax.
         if (str.length() && str.front() == '#') {
             if (str.length() == 4) {
@@ -165,6 +161,10 @@ public:
             }
 
             return std::nullopt;
+        }
+
+        if (auto named = namedColors.find(str); named != namedColors.end()) {
+            return named->second;
         }
 
         size_t op = str.find_first_of('('), ep = str.find_first_of(')');

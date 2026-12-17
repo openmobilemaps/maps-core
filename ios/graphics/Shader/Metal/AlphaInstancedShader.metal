@@ -32,6 +32,7 @@ unitSphereAlphaInstancedVertexShader(const VertexIn vertexIn [[stage_in]],
                            constant float2 *offsets [[buffer(8)]],
                            constant float4 &originOffset [[buffer(9)]],
                            constant float4 &origin [[buffer(MC_GLOBAL_ORIGIN_BUFFER_INDEX)]],
+                           constant float &aspectRatio [[buffer(11)]],
                            uint instanceId [[instance_id]])
 {
     const float3 position = positions[instanceId];
@@ -56,14 +57,18 @@ unitSphereAlphaInstancedVertexShader(const VertexIn vertexIn [[stage_in]],
         alpha = 0.0;
     }
 
-    const float4x4 scaleRotateMatrix = float4x4(float4(cos(angle), -sin(angle), 0, 0),
-                                           float4(sin(angle), cos(angle), 0, 0),
-                                           float4(0, 0, 0, 0),
-                                           float4(vertexIn.position.xy * scale + offset, 1.0, 1));
-
+    // Keep the projected anchor fixed and rotate only the local quad corner (like the text shader);
+    // multiplying screenPosition by the rotation instead spins the anchor around the screen center.
+    const float sinAngle = sin(angle);
+    const float cosAngle = cos(angle);
+    const float2 quad = vertexIn.position.xy * scale;
+    // Scales are in clip units (width / viewport width, height / viewport height).
+    // Convert the cross-axis terms so rotation happens in square screen pixels.
+    const float2 rotatedQuad = float2(cosAngle * quad.x - sinAngle * quad.y / aspectRatio,
+                                      sinAngle * quad.x * aspectRatio + cosAngle * quad.y);
 
     InstancedVertexOut out {
-        .position = scaleRotateMatrix * screenPosition,
+        .position = float4(screenPosition.xy + offset + rotatedQuad, 0.0, 1.0),
         .uv = vertexIn.uv,
         .uvOrig = texureCoordinates[instanceId * 2],
         .uvSize = texureCoordinates[instanceId * 2 + 1],
@@ -74,10 +79,11 @@ unitSphereAlphaInstancedVertexShader(const VertexIn vertexIn [[stage_in]],
 }
 
 
-fragment half4
+fragment FragmentOut
 unitSphereAlphaInstancedFragmentShader(InstancedVertexOut in [[stage_in]],
                              texture2d<half> texture0 [[ texture(0)]],
-                             sampler textureSampler [[sampler(0)]])
+                             sampler textureSampler [[sampler(0)]],
+                             constant float4 &logDepth [[buffer(MC_GLOBAL_LOGARITHMIC_DEPTH_BUFFER_INDEX)]])
 {
     const float2 uv = in.uvOrig + in.uvSize * float2(in.uv.x, in.uv.y);
     half4 color = texture0.sample(textureSampler, uv);
@@ -88,7 +94,7 @@ unitSphereAlphaInstancedFragmentShader(InstancedVertexOut in [[stage_in]],
        discard_fragment();
     }
 
-    return half4(color.r * a, color.g * a, color.b * a, a);
+    return fragmentOut(color * half(in.alpha), in.position, logDepth);
 }
 
 vertex InstancedVertexOut
@@ -133,10 +139,11 @@ alphaInstancedVertexShader(const VertexIn vertexIn [[stage_in]],
 }
 
 
-fragment half4
+fragment FragmentOut
 alphaInstancedFragmentShader(InstancedVertexOut in [[stage_in]],
                              texture2d<half> texture0 [[ texture(0)]],
-                             sampler textureSampler [[sampler(0)]])
+                             sampler textureSampler [[sampler(0)]],
+                             constant float4 &logDepth [[buffer(MC_GLOBAL_LOGARITHMIC_DEPTH_BUFFER_INDEX)]])
 {
     const float2 uv = in.uvOrig + in.uvSize * float2(in.uv.x, 1 - in.uv.y);
     half4 color = texture0.sample(textureSampler, uv);
@@ -147,5 +154,5 @@ alphaInstancedFragmentShader(InstancedVertexOut in [[stage_in]],
        discard_fragment();
     }
 
-    return half4(color.r * a, color.g * a, color.b * a, a);
+    return fragmentOut(color * half(in.alpha), in.position, logDepth);
 }

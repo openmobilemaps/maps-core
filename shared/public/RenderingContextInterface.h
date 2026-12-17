@@ -4,7 +4,10 @@
 #pragma once
 
 #include "Color.h"
+#include "DataRef.hpp"
+#include "RectD.h"
 #include "RectI.h"
+#include "TextureHolderInterface.h"
 #include "Vec2I.h"
 #include "Vec3D.h"
 #include <cstdint>
@@ -16,6 +19,7 @@
 class OpenGlRenderingContextInterface;
 class RenderTargetInterface;
 enum class RenderingCullMode;
+struct LogarithmicDepthSettings;
 
 class RenderingContextInterface {
 public:
@@ -33,7 +37,31 @@ public:
 
     virtual void setCulling(RenderingCullMode mode) = 0;
 
-    virtual void setupDrawFrame(int64_t vpMatrix, const ::Vec3D & origin, double screenPixelAsRealMeterFactor) = 0;
+    virtual void setupDrawFrame(int64_t vpMatrix, const ::Vec3D & origin, double screenPixelAsRealMeterFactor, const LogarithmicDepthSettings & logarithmicDepthSettings) = 0;
+
+    /**
+     * Capture the current depth buffer (called by the renderer between passes); a CPU-readable
+     * copy must afterwards be available via get_depth_snapshot_data.
+     */
+    virtual void prepareDepthTexture() = 0;
+
+    /**
+     * Graphics-thread, main-output pass only. Uses same-frame offscreen depth without copying
+     * it into the main buffer. Objects must not write depth or stencil.
+     * Nil restores main depth testing. False means the target is unavailable or unsupported.
+     * Metal uses a depth attachment. OpenGL samples packed depth for compatible screen-space color polygons.
+     */
+    virtual bool setDepthTestTarget(const /*nullable*/ std::shared_ptr<RenderTargetInterface> & target) = 0;
+
+    /**
+     * CPU copy of the last captured depth snapshot as float32 values directly comparable to the
+     * NDC z (z/w) produced by the vp matrix. Row-major, row 0 at NDC y = +1 (top). May be sized
+     * differently than the viewport (see get_depth_snapshot_size) and be one or more frames old.
+     * Empty if no snapshot is available.
+     */
+    virtual ::djinni::DataRef getDepthSnapshotData() = 0;
+
+    virtual ::Vec2I getDepthSnapshotSize() = 0;
 
     virtual void preRenderStencilMask() = 0;
 
@@ -51,6 +79,20 @@ public:
     virtual void deleteOffscreenRenderTarget(const std::string & name) = 0;
 
     virtual std::vector</*not-null*/ std::shared_ptr<RenderTargetInterface>> getOffscreenRenderTargets() = 0;
+
+    /**
+     * Retained offscreen target with a single 32-bit float channel and a fixed size, used as the
+     * shared terrain height field. Null when the backend has no float render targets.
+     */
+    virtual /*nullable*/ std::shared_ptr<RenderTargetInterface> getCreateTerrainHeightFieldTarget(const std::string & name, const ::Vec2I & size) = 0;
+
+    /**
+     * Binds the terrain height field levels for all draped objects of the next frames: one float
+     * texture per level, finest first, with its window in render system coordinates (north-west
+     * corner, width > 0, height < 0). Empty lists unbind the field.
+     * maximumHeight is a conservative absolute bound in render units; negative means unknown.
+     */
+    virtual void setTerrainHeightField(const std::vector</*not-null*/ std::shared_ptr<::TextureHolderInterface>> & textures, const std::vector<::RectD> & windows, float maximumHeight) = 0;
 
     virtual /*nullable*/ std::shared_ptr<OpenGlRenderingContextInterface> asOpenGlRenderingContext() = 0;
 };

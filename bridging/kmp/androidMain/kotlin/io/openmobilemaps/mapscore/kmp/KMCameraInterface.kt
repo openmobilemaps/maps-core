@@ -14,6 +14,8 @@ actual interface KMCameraInterface
 
     actual fun getOrigin(): io.openmobilemaps.mapscore.kmp.KMVec3D
 
+    actual fun getLogarithmicDepthSettings(): KMLogarithmicDepthSettings
+
     actual fun viewportSizeChanged()
 }
 
@@ -33,6 +35,11 @@ private class KMCameraInterfacePlatformWrapper(internal val nativeHandle: Camera
     override fun getOrigin(): io.openmobilemaps.mapscore.kmp.KMVec3D {
         val result = nativeHandle.getOrigin()
         return (result as io.openmobilemaps.mapscore.shared.graphics.common.Vec3D).asKmp()
+    }
+
+    override fun getLogarithmicDepthSettings(): KMLogarithmicDepthSettings {
+        val result = nativeHandle.getLogarithmicDepthSettings()
+        return (result as io.openmobilemaps.mapscore.shared.graphics.LogarithmicDepthSettings).asKmp()
     }
 
     override fun viewportSizeChanged() {
@@ -55,6 +62,11 @@ private class KMCameraInterfacePlatformProxy(private val delegate: KMCameraInter
 
     override fun getOrigin(): io.openmobilemaps.mapscore.shared.graphics.common.Vec3D {
         val result = delegate.getOrigin()
+        return result.asPlatform()
+    }
+
+    override fun getLogarithmicDepthSettings(): io.openmobilemaps.mapscore.shared.graphics.LogarithmicDepthSettings {
+        val result = delegate.getLogarithmicDepthSettings()
         return result.asPlatform()
     }
 

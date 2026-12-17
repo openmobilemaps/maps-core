@@ -6,14 +6,30 @@
 #include "OwnedBytes.h"
 #include "Vec3D.h"
 #include <memory>
+#include <optional>
 
 class GraphicsObjectInterface;
+class IndexedGeometryInterface;
 
 class LineGroup2dInterface {
 public:
     virtual ~LineGroup2dInterface() = default;
 
+    virtual /*nullable*/ std::shared_ptr<IndexedGeometryInterface> getGeometry() = 0;
+
+    virtual void setGeometry(const /*not-null*/ std::shared_ptr<IndexedGeometryInterface> & geometry) = 0;
+
     virtual void setLines(const ::OwnedBytes & lines, const ::OwnedBytes & indices, const ::Vec3D & origin, bool is3d) = 0;
+
+    /** Enables terrain depth testing and perspective width for geometry already displaced on the CPU. */
+    virtual void setTerrainDraped(bool draped) = 0;
+
+    /**
+     * Drapes the object onto the terrain height field bound by the rendering context (3d only): its
+     * vertices are lifted by the field height minus heightOffset (render system units). Disabled
+     * objects stay on the sphere.
+     */
+    virtual void setTerrainDisplacement(bool enabled, float heightOffset) = 0;
 
     virtual /*not-null*/ std::shared_ptr<GraphicsObjectInterface> asGraphicsObject() = 0;
 };

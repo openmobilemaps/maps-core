@@ -20,6 +20,7 @@ auto LineStyle::toCpp(ObjcType obj) -> CppType
             ::djinni::F32::toCpp(obj.blur),
             ::djinni::Enum<::SizeType, MCSizeType>::toCpp(obj.widthType),
             ::djinni::F32::toCpp(obj.width),
+            ::djinni::F32::toCpp(obj.gapWidth),
             ::djinni::List<::djinni::F32>::toCpp(obj.dashArray),
             ::djinni::F32::toCpp(obj.dashFade),
             ::djinni::F32::toCpp(obj.dashAnimationSpeed),
@@ -38,6 +39,7 @@ auto LineStyle::fromCpp(const CppType& cpp) -> ObjcType
                                          blur:(::djinni::F32::fromCpp(cpp.blur))
                                     widthType:(::djinni::Enum<::SizeType, MCSizeType>::fromCpp(cpp.widthType))
                                         width:(::djinni::F32::fromCpp(cpp.width))
+                                     gapWidth:(::djinni::F32::fromCpp(cpp.gapWidth))
                                     dashArray:(::djinni::List<::djinni::F32>::fromCpp(cpp.dashArray))
                                      dashFade:(::djinni::F32::fromCpp(cpp.dashFade))
                            dashAnimationSpeed:(::djinni::F32::fromCpp(cpp.dashAnimationSpeed))

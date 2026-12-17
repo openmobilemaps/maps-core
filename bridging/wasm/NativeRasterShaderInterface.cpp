@@ -10,6 +10,7 @@ namespace djinni_generated {
 em::val NativeRasterShaderInterface::cppProxyMethods() {
     static const em::val methods = em::val::array(std::vector<std::string> {
         "setStyle",
+        "setDrapedDepth",
         "asShaderProgramInterface",
     });
     return methods;
@@ -18,6 +19,15 @@ em::val NativeRasterShaderInterface::cppProxyMethods() {
 void NativeRasterShaderInterface::setStyle(const CppType& self, const em::val& w_style) {
     try {
         self->setStyle(::djinni_generated::NativeRasterShaderStyle::toCpp(w_style));
+    }
+    catch(const std::exception& e) {
+        return ::djinni::ExceptionHandlingTraits<void>::handleNativeException(e);
+    }
+}
+void NativeRasterShaderInterface::setDrapedDepth(const CppType& self, bool w_writesDepth,float w_toleranceMeters) {
+    try {
+        self->setDrapedDepth(::djinni::Bool::toCpp(w_writesDepth),
+                       ::djinni::F32::toCpp(w_toleranceMeters));
     }
     catch(const std::exception& e) {
         return ::djinni::ExceptionHandlingTraits<void>::handleNativeException(e);
@@ -38,6 +48,7 @@ EMSCRIPTEN_BINDINGS(_raster_shader_interface) {
         .smart_ptr<std::shared_ptr<::RasterShaderInterface>>("RasterShaderInterface")
         .function("nativeDestroy", &NativeRasterShaderInterface::nativeDestroy)
         .function("setStyle", NativeRasterShaderInterface::setStyle)
+        .function("setDrapedDepth", NativeRasterShaderInterface::setDrapedDepth)
         .function("asShaderProgramInterface", NativeRasterShaderInterface::asShaderProgramInterface)
         ;
 }

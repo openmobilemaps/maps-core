@@ -49,6 +49,9 @@ std::string ElevationInterpolationShaderOpenGl::getFragmentShader() {
 
                                               // Decodes elevation in meters from an RGBA-encoded pixel.
                                               // Matches the provided formula: ((r*256*256*255) + (g*256*255) + (b*255))/10 - 10000
+                                              // Same formula as the mapbox branch of Tiled2dMapElevationProvider::getDecodeFactors/
+                                              // getDecodeBaseShift (shared/src/map/layers/tiled/vector/Tiled2dMapElevationProvider.cpp)
+                                              // and decodePackedElevationMeters in ios/.../Common.metal -- keep in sync.
                                               float decodeElevation(in vec4 rgbaAltitude)
                                               {
                                                   return (rgbaAltitude.r * 256.0 * 256.0 * 255.0 +

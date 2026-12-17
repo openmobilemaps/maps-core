@@ -12,8 +12,14 @@
 
 #include "Tiled2dMapRasterTileInfo.h"
 #include "VectorSet.h"
+#include "RectCoord.h"
+#include <string>
+#include <vector>
 
 class Tiled2dMapRasterSourceListener {
 public:
     virtual void onTilesUpdated(const std::string &layerName, VectorSet<Tiled2dMapRasterTileInfo> currentTileInfos) = 0;
+    // Bounds of the selected tiles that are still loading (not loaded, not failed). Elevation sources
+    // forward them to the height field, see TerrainHeightField::setLoadingTiles.
+    virtual void onLoadingTilesUpdated(const std::string &layerName, std::vector<::RectCoord> loadingTileBounds) {}
 };

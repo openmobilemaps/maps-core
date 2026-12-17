@@ -4,6 +4,7 @@
 import type { Vec3D } from "@djinni/maps-core/graphics/common/common"
 import type { Coord, RectCoord } from "@djinni/maps-core/map/coordinates/coordinate_system"
 import type { ErrorManager } from "@djinni/maps-core/map/map_helpers"
+import type { TavIndexInterface } from "@djinni/maps-core/map/layers/tiled/availability"
 import type { LayerReadyState, MapCamera3dMode } from "@djinni/maps-core/map/core"
 
 export interface Tiled2dMapLayerConfig {
@@ -66,7 +67,20 @@ export interface /*record*/ Tiled2dMapZoomInfo {
     overzoom: boolean;
 }
 
+/** overrides for tiled_2d_map_zoom_info */
+export interface /*record*/ Tiled2dMapZoomInfoOverrides {
+    zoomLevelScaleFactor?: number;
+    numDrawPreviousLayers?: number;
+    numDrawPreviousOrLaterTLayers?: number;
+    adaptScaleToScreen?: boolean;
+    maskTile?: boolean;
+    underzoom?: boolean;
+    overzoom?: boolean;
+}
+
 export interface Tiled2dMapSourceInterface {
+    /** Detaching cancels pending tile loads; attaching allows fresh tile selection. */
+    setLayerAttached(attached: boolean): void;
     onVisibleBoundsChanged(visibleBounds: RectCoord, curT: number, zoom: number): void;
     onCameraChange(viewMatrix: Array<number>, projectionMatrix: Array<number>, origin: Vec3D, verticalFov: number, horizontalFov: number, width: number, height: number, focusPointAltitude: number, focusPointPosition: Coord, zoom: number, cameraPosition: Vec3D | undefined, cameraMode: MapCamera3dMode): void;
     setMinZoomLevelIdentifier(value: number | undefined): void;
@@ -78,12 +92,33 @@ export interface Tiled2dMapSourceInterface {
     resume(): void;
     /** Debug helper: pauses tile selection/loading independently of the pause()/resume() lifecycle state. */
     setTileLoadingPaused(paused: boolean): void;
+    /**
+     * Answers "does this tile exist" up front, so tiles the source does not have are never
+     * requested and the deepest level that does cover an area is loaded in their place.
+     * Pass nothing to go back to discovering absent tiles by request.
+     */
+    setTileAvailability(availability: TavIndexInterface | undefined): void;
     isReadyToRenderOffscreen(): LayerReadyState;
     setErrorManager(errorManager: ErrorManager): void;
     forceReload(): void;
     notifyTilesUpdates(): void;
 }
 
+/** Process-wide limits for decoded tiles that tile sources keep outside their current selection. */
+export interface TileCacheMemory {
+}
+export interface TileCacheMemory_statics {
+    /**
+     * Bytes all tile sources together may keep for tiles that left a terrain pose selection, so turning
+     * back shows them again without new requests. Default 192 MB; 0 disables the cache. A smaller value
+     * applies to the cached tiles on each source's next update.
+     */
+    setPoseTileCacheBudget(bytes: bigint): void;
+    /** Drops those cached tiles in every source, for example on a system memory warning. */
+    trim(): void;
+}
+
 export interface TiledLayer_statics {
     DefaultTiled2dMapLayerConfigs: DefaultTiled2dMapLayerConfigs_statics;
+    TileCacheMemory: TileCacheMemory_statics;
 }

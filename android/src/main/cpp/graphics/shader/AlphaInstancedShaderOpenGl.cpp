@@ -20,6 +20,13 @@ std::string AlphaInstancedShaderOpenGl::getProgramName() { return programName; }
 
 void AlphaInstancedShaderOpenGl::preRender(const std::shared_ptr<::RenderingContextInterface> &context, bool isScreenSpaceCoords) {
     BaseShaderProgramOpenGl::preRender(context, isScreenSpaceCoords);
+    if (projectOntoUnitSphere) {
+        auto openGlContext = std::static_pointer_cast<OpenGlContext>(context);
+        if (!aspectRatioHandle) {
+            aspectRatioHandle = glGetUniformLocation(program, "uAspectRatio");
+        }
+        glUniform1f(*aspectRatioHandle, openGlContext->getAspectRatio());
+    }
 }
 
 void AlphaInstancedShaderOpenGl::setupProgram(const std::shared_ptr<::RenderingContextInterface> &context) {
@@ -44,6 +51,7 @@ std::string AlphaInstancedShaderOpenGl::getVertexShader() {
     return projectOntoUnitSphere ?
            OMMVersionedGlesShaderCodeWithFrameUBO(320 es, 300 es,
                                       uniform vec4 uOriginOffset;
+                                      uniform float uAspectRatio;
 
                                       in vec3 vPosition;
                                       in vec2 vTexCoordinate;
@@ -68,16 +76,17 @@ std::string AlphaInstancedShaderOpenGl::getVertexShader() {
                                           screenPosition = screenPosition / screenPosition.w;
                                           float mask = float(aAlpha > 0.0) * float(screenPosition.z - earthCenter.z < 0.0);
 
-                                          vec2 scaleOffset = vPosition.xy * aScale + aOffset;
-                                          float sinAngle = sin(angle) * mask;
-                                          float cosAngle = cos(angle) * mask;
-                                          mat4 scaleRotateMatrix = mat4(cosAngle, -sinAngle, 0.0, 0.0,
-                                                                        sinAngle, cosAngle, 0.0, 0.0,
-                                                                        0.0, 0.0, 1.0, 0.0,
-                                                                        scaleOffset.x, scaleOffset.y, 0.0, 1.0);
+                                          // Keep the projected anchor fixed and rotate only the local quad corner
+                                          // (like the text shader); multiplying screenPosition by the rotation instead
+                                          // spins the anchor around the screen center as the camera rotates.
+                                          float sinAngle = sin(angle);
+                                          float cosAngle = cos(angle);
+                                          vec2 quad = vPosition.xy * aScale;
+                                          vec2 rotatedQuad = vec2(cosAngle * quad.x - sinAngle * quad.y / uAspectRatio,
+                                                                  sinAngle * quad.x * uAspectRatio + cosAngle * quad.y);
 
                                           gl_Position = mix(vec4(-10.0, -10.0, -10.0, -10.0),
-                                                            scaleRotateMatrix * screenPosition,
+                                                            vec4(screenPosition.xy + aOffset + rotatedQuad, 0.0, 1.0),
                                                             mask);
                                           v_texcoordInstance = aTexCoordinate;
                                           v_texCoord = vTexCoordinate;
@@ -147,13 +156,8 @@ std::string AlphaInstancedShaderOpenGl::getFragmentShader() {
                                               vec2 uv = (v_texcoordInstance.xy + v_texcoordInstance.zw * vec2(v_texCoord.x, (1.0 - v_texCoord.y))) * textureFactor;
                                           )) + OMMShaderCode(
                                           vec4 c = texture(textureSampler, uv);
-#ifdef __EMSCRIPTEN__
-                                          // Web: c is not premultiplied-alpha! Cannot easily preprocess image.
-                                          fragmentColor = vec4(c.rgb, 1.0) * c.a * v_alpha;
-#else
-                                          // c is premultiplied-alpha.
+                                          // c is premultiplied-alpha (Android and web bitmap textures are uploaded premultiplied).
                                           fragmentColor = c * v_alpha;
-#endif
                                       }
     );
 }

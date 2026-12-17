@@ -10,16 +10,22 @@
 @protocol MCLoaderInterface
 
 - (nonnull MCTextureLoaderResult *)loadTexture:(nonnull NSString *)url
-                                          etag:(nullable NSString *)etag;
+                                          etag:(nullable NSString *)etag
+                               generateMipmaps:(BOOL)generateMipmaps
+                              premultiplyAlpha:(BOOL)premultiplyAlpha;
 
 - (nonnull MCDataLoaderResult *)loadData:(nonnull NSString *)url
                                     etag:(nullable NSString *)etag;
 
 - (nonnull DJFuture<MCTextureLoaderResult *> *)loadTextureAsync:(nonnull NSString *)url
-                                                           etag:(nullable NSString *)etag;
+                                                           etag:(nullable NSString *)etag
+                                                generateMipmaps:(BOOL)generateMipmaps
+                                               premultiplyAlpha:(BOOL)premultiplyAlpha;
 
 - (nonnull DJFuture<MCDataLoaderResult *> *)loadDataAsync:(nonnull NSString *)url
                                                      etag:(nullable NSString *)etag;
+
+- (nullable NSNumber *)hasCached:(nonnull NSString *)url;
 
 - (void)cancel:(nonnull NSString *)url;
 

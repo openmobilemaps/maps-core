@@ -44,12 +44,13 @@ struct StretchShaderInfo  {
     float2 uvSize;
 };
 
-fragment half4
+fragment FragmentOut
 stretchFragmentShader(VertexOut in [[stage_in]],
                       constant float &alpha [[buffer(1)]],
                       constant StretchShaderInfo *stretchInfo [[buffer(2)]],
                       texture2d<half> texture0 [[ texture(0)]],
-                      sampler textureSampler [[sampler(0)]])
+                      sampler textureSampler [[sampler(0)]],
+                      constant float4 &logDepth [[buffer(MC_GLOBAL_LOGARITHMIC_DEPTH_BUFFER_INDEX)]])
 {
     const StretchShaderInfo info = stretchInfo[0];
 
@@ -90,5 +91,5 @@ stretchFragmentShader(VertexOut in [[stage_in]],
     if (a == 0) {
         discard_fragment();
     }
-    return half4(color.r * a, color.g * a, color.b * a, a);
+    return fragmentOut(color * half(alpha), in.position, logDepth);
 }

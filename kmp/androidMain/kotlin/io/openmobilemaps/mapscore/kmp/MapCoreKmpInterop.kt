@@ -16,6 +16,7 @@ fun createTextureHolder(
     minFilter: Int = GLES20.GL_LINEAR,
     magFilter: Int = GLES20.GL_LINEAR,
     edgeFillMode: CanvasEdgeFillMode = CanvasEdgeFillMode.Mirorred,
+    premultiplyAlpha: Boolean = true,
 ): KMTextureHolderInterface? {
     val bytes = data.toByteArray()
 
@@ -25,6 +26,7 @@ fun createTextureHolder(
                 decoder.apply {
                     allocator = ImageDecoder.ALLOCATOR_SOFTWARE
                     isMutableRequired = true
+                    isUnpremultipliedRequired = !premultiplyAlpha
                 }
             }
         } catch (e: IOException) {
@@ -32,7 +34,7 @@ fun createTextureHolder(
             null
         }
     } else {
-        BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inPremultiplied = premultiplyAlpha })
     }
 
     return bitmap?.let { BitmapTextureHolder(it, minFilter, magFilter, edgeFillMode) }?.asKmp()

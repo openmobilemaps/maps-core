@@ -14,5 +14,13 @@ public:
 
     virtual void setStyle(const RasterShaderStyle & style) = 0;
 
+    /**
+     * Draped over a terrain depth written by another object (the terrain-following background of a
+     * vector style): the fragments pass the depth test within toleranceMeters behind that surface and,
+     * with writesDepth false, leave the depth buffer untouched, so draped layers cannot fight each other.
+     * Default: writes depth, no tolerance.
+     */
+    virtual void setDrapedDepth(bool writesDepth, float toleranceMeters) = 0;
+
     virtual /*not-null*/ std::shared_ptr<ShaderProgramInterface> asShaderProgramInterface() = 0;
 };

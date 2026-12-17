@@ -10,6 +10,8 @@
 
 #pragma once
 
+#include <atomic>
+#include <mutex>
 #include <vector>
 #include "RenderObjectInterface.h"
 #include "GraphicsObjectInterface.h"
@@ -25,6 +27,9 @@ public:
 
     RenderObject(const std::shared_ptr<::GraphicsObjectInterface> graphicsObject, std::vector<float> modelMatrix);
 
+    RenderObject(const std::shared_ptr<::GraphicsObjectInterface> graphicsObject,
+                 const std::shared_ptr<std::vector<float>> &vpMatrixRef);
+
     virtual std::shared_ptr<::GraphicsObjectInterface> getGraphicsObject() override;
 
     virtual std::shared_ptr<::MaskingObjectInterface> getMaskingObject() override;
@@ -33,17 +38,25 @@ public:
 
     virtual std::vector<float> getCustomModelMatrix() override;
 
+    void setCustomModelMatrix(std::vector<float> matrix);
+
     virtual bool isScreenSpaceCoords() override;
 
     virtual void setHidden(bool hidden) override;
 
     virtual bool isHidden() override;
 
+    bool hasCustomVpMatrix();
+
+    int64_t getCustomVpMatrixPointer();
+
 private:
     std::shared_ptr<GraphicsObjectInterface> graphicsObject;
     std::shared_ptr<MaskingObjectInterface> maskingObject;
-    bool setCustomModelMatrix = false;
+    std::atomic<bool> customModelMatrixSet{false};
     bool screenSpaceCoords = false;
     std::vector<float> modelMatrix;
+    std::mutex modelMatrixMutex;
+    std::shared_ptr<std::vector<float>> customVpMatrixRef;
     bool hidden = false;
 };

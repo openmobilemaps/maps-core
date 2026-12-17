@@ -16,41 +16,66 @@
 #include "TextDescription.h"
 #include "BoundingBox.h"
 #include "SymbolInfo.h"
-#include <codecvt>
 #include <iosfwd>
-#include <locale>
 #include <string>
 #include "Vec2DHelper.h"
 
 unsigned char *StrToUprExt(unsigned char *pString);
-#if defined(__clang__) || defined(__GNUC__)
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
-#endif
-
-#if defined(__clang__) || defined(__GNUC__)
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
-#endif
-
 
 std::vector<std::string> TextHelper::splitWstring(const std::string &word) {
-    std::wstring_convert<std::codecvt_utf8_utf16<wchar_t>> converter;
-    std::wstring wword = converter.from_bytes(word);
     std::vector<std::string> characters;
-    for (auto iter : wword) {
-        try {
-            characters.push_back(converter.to_bytes(iter));
-        } // thrown by std::wstring_convert.to_bytes() for emojis
-        catch (const std::range_error & exception)
-        {}
+    for (auto &[character, codePoint] : splitUtf8(word)) {
+        characters.push_back(std::move(character));
     }
     return characters;
 }
 
-#if defined(__clang__) || defined(__GNUC__)
-#pragma GCC diagnostic pop
-#endif
+std::vector<std::pair<std::string, uint32_t>> TextHelper::splitUtf8(const std::string &text) {
+    std::vector<std::pair<std::string, uint32_t>> characters;
+    for (size_t i = 0; i < text.size();) {
+        const auto first = static_cast<uint8_t>(text[i]);
+        size_t length = 0;
+        uint32_t codePoint = 0;
+        if (first < 0x80) {
+            length = 1;
+            codePoint = first;
+        } else if ((first & 0xE0) == 0xC0) {
+            length = 2;
+            codePoint = first & 0x1F;
+        } else if ((first & 0xF0) == 0xE0) {
+            length = 3;
+            codePoint = first & 0x0F;
+        } else if ((first & 0xF8) == 0xF0) {
+            length = 4;
+            codePoint = first & 0x07;
+        } else {
+            ++i;
+            continue;
+        }
+
+        if (i + length > text.size()) break;
+        bool valid = true;
+        for (size_t j = 1; j < length; ++j) {
+            const auto continuation = static_cast<uint8_t>(text[i + j]);
+            if ((continuation & 0xC0) != 0x80) {
+                valid = false;
+                break;
+            }
+            codePoint = (codePoint << 6) | (continuation & 0x3F);
+        }
+        const uint32_t minimum = length == 1 ? 0 : length == 2 ? 0x80 : length == 3 ? 0x800 : 0x10000;
+        valid = valid && codePoint >= minimum && codePoint <= 0x10FFFF &&
+                !(codePoint >= 0xD800 && codePoint <= 0xDFFF);
+        if (!valid) {
+            ++i;
+            continue;
+        }
+
+        characters.emplace_back(text.substr(i, length), codePoint);
+        i += length;
+    }
+    return characters;
+}
 
 TextHelper::TextHelper(const std::shared_ptr<MapInterface> &mapInterface)
     : mapInterface(mapInterface) {}

@@ -12,15 +12,74 @@ abstract class MapCamera3dInterface {
 
     abstract fun setCameraConfig(config: Camera3dConfig, durationSeconds: Float?, targetZoom: Float?, targetCoordinate: io.openmobilemaps.mapscore.shared.map.coordinates.Coord?)
 
+    /**
+     * Overrides the orbit lens with a vertical field of view in degrees, in [1, 120].
+     * Camera distance adapts to preserve zoom scale. The angle remains fixed across viewport
+     * aspect ratios and zoom levels; the legacy distant-globe lens policy is bypassed.
+     * Absent restores the default lens policy. Non-finite and out-of-range values are ignored.
+     * Survives camera-config changes. Pose and custom projection matrices retain their own optics.
+     */
+    abstract fun setVerticalFieldOfView(degrees: Float?)
+
+    abstract fun getVerticalFieldOfView(): Float?
+
+    /**
+     * Limits the orbit camera pitch in degrees (0 = top-down, 90 = horizontal).
+     * Equal limits fix the pitch and implicitly disable the tilt gesture.
+     * No limits by default: camera-config pitch is preserved and tilt gestures are disabled.
+     * Pass two absent values to clear limits. A single absent bound, non-finite, reversed
+     * or out-of-range limits are ignored. Explicit limits survive camera-config changes.
+     * Pose cameras and custom view matrices are controlled externally and are not constrained.
+     */
+    abstract fun setPitchLimits(minPitchDegrees: Float?, maxPitchDegrees: Float?)
+
+    abstract fun getMinPitch(): Float?
+
+    abstract fun getMaxPitch(): Float?
+
+    /** The effective orbit pitch after applying the limits, independent of pose/custom camera state. */
+    abstract fun getPitch(): Float
+
+    /**
+     * Sets a constant pitch within the configured limits, preserving the surface point
+     * at the viewport center. Missing terrain uses the ellipsoid; sky has no anchor.
+     * Does not change pose cameras, custom view matrices, or frozen cameras.
+     */
+    abstract fun setPitch(pitchDegrees: Float)
+
+    /** True when pitch limits allow tilt and the camera is not frozen, pose or custom-view controlled. */
+    abstract fun isTiltGestureEnabled(): Boolean
+
+    /**
+     * Applies a vertical gesture delta in logical points using shared sensitivity (0.2 degrees/point).
+     * Positive deltas decrease pitch. Preserves the terrain anchor and notifies interaction listeners.
+     * Disabled tilt and zero or non-finite deltas are ignored.
+     */
+    abstract fun applyTiltGesture(deltaPoints: Float)
+
     abstract fun getCameraMode(): MapCamera3dMode
 
     abstract fun setCameraMode(mode: MapCamera3dMode)
 
     abstract fun isPoseCameraActive(): Boolean
 
-    abstract fun setPoseCamera(position: io.openmobilemaps.mapscore.shared.map.coordinates.Coord, yawDegrees: Float, pitchDegrees: Float, rollDegrees: Float, verticalFovDegrees: Float, nearPlaneMeters: Float, farPlaneMeters: Float)
+    /** Near/far depth range is derived automatically from the camera and terrain envelope. */
+    abstract fun setPoseCamera(position: io.openmobilemaps.mapscore.shared.map.coordinates.Coord, yawDegrees: Float, pitchDegrees: Float, rollDegrees: Float, verticalFovDegrees: Float)
+
+    /**
+     * Atomically updates the pose and an already MapSDK-compatible 4x4 projection matrix.
+     * The matrix must use the active backend's clip-space depth convention.
+     * Projection supplies calibrated optics; its depth row is replaced automatically.
+     */
+    abstract fun setPoseCameraWithProjection(position: io.openmobilemaps.mapscore.shared.map.coordinates.Coord, yawDegrees: Float, pitchDegrees: Float, rollDegrees: Float, verticalFovDegrees: Float, projectionMatrix: ArrayList<Float>)
 
     abstract fun clearPoseCamera()
+
+    /**
+     * the pose position last passed to set_pose_camera, adjusted (if a terrain elevation
+     * provider is set) so it never sits below the terrain surface; nullopt outside pose mode
+     */
+    abstract fun getPoseCameraPosition(): io.openmobilemaps.mapscore.shared.map.coordinates.Coord?
 
     abstract fun setCustomViewMatrix(viewMatrix: ArrayList<Float>)
 
@@ -29,6 +88,8 @@ abstract class MapCamera3dInterface {
     abstract fun setCustomProjectionMatrix(projectionMatrix: ArrayList<Float>)
 
     abstract fun clearCustomProjectionMatrix()
+
+    abstract fun asMapCameraInterface(): MapCameraInterface
 
     public class CppProxy : MapCamera3dInterface {
         private val nativeRef: Long
@@ -57,6 +118,60 @@ abstract class MapCamera3dInterface {
         }
         private external fun native_setCameraConfig(_nativeRef: Long, config: Camera3dConfig, durationSeconds: Float?, targetZoom: Float?, targetCoordinate: io.openmobilemaps.mapscore.shared.map.coordinates.Coord?)
 
+        override fun setVerticalFieldOfView(degrees: Float?) {
+            assert(!this.destroyed.get()) { error("trying to use a destroyed object") }
+            native_setVerticalFieldOfView(this.nativeRef, degrees)
+        }
+        private external fun native_setVerticalFieldOfView(_nativeRef: Long, degrees: Float?)
+
+        override fun getVerticalFieldOfView(): Float? {
+            assert(!this.destroyed.get()) { error("trying to use a destroyed object") }
+            return native_getVerticalFieldOfView(this.nativeRef)
+        }
+        private external fun native_getVerticalFieldOfView(_nativeRef: Long): Float?
+
+        override fun setPitchLimits(minPitchDegrees: Float?, maxPitchDegrees: Float?) {
+            assert(!this.destroyed.get()) { error("trying to use a destroyed object") }
+            native_setPitchLimits(this.nativeRef, minPitchDegrees, maxPitchDegrees)
+        }
+        private external fun native_setPitchLimits(_nativeRef: Long, minPitchDegrees: Float?, maxPitchDegrees: Float?)
+
+        override fun getMinPitch(): Float? {
+            assert(!this.destroyed.get()) { error("trying to use a destroyed object") }
+            return native_getMinPitch(this.nativeRef)
+        }
+        private external fun native_getMinPitch(_nativeRef: Long): Float?
+
+        override fun getMaxPitch(): Float? {
+            assert(!this.destroyed.get()) { error("trying to use a destroyed object") }
+            return native_getMaxPitch(this.nativeRef)
+        }
+        private external fun native_getMaxPitch(_nativeRef: Long): Float?
+
+        override fun getPitch(): Float {
+            assert(!this.destroyed.get()) { error("trying to use a destroyed object") }
+            return native_getPitch(this.nativeRef)
+        }
+        private external fun native_getPitch(_nativeRef: Long): Float
+
+        override fun setPitch(pitchDegrees: Float) {
+            assert(!this.destroyed.get()) { error("trying to use a destroyed object") }
+            native_setPitch(this.nativeRef, pitchDegrees)
+        }
+        private external fun native_setPitch(_nativeRef: Long, pitchDegrees: Float)
+
+        override fun isTiltGestureEnabled(): Boolean {
+            assert(!this.destroyed.get()) { error("trying to use a destroyed object") }
+            return native_isTiltGestureEnabled(this.nativeRef)
+        }
+        private external fun native_isTiltGestureEnabled(_nativeRef: Long): Boolean
+
+        override fun applyTiltGesture(deltaPoints: Float) {
+            assert(!this.destroyed.get()) { error("trying to use a destroyed object") }
+            native_applyTiltGesture(this.nativeRef, deltaPoints)
+        }
+        private external fun native_applyTiltGesture(_nativeRef: Long, deltaPoints: Float)
+
         override fun getCameraMode(): MapCamera3dMode {
             assert(!this.destroyed.get()) { error("trying to use a destroyed object") }
             return native_getCameraMode(this.nativeRef)
@@ -75,17 +190,29 @@ abstract class MapCamera3dInterface {
         }
         private external fun native_isPoseCameraActive(_nativeRef: Long): Boolean
 
-        override fun setPoseCamera(position: io.openmobilemaps.mapscore.shared.map.coordinates.Coord, yawDegrees: Float, pitchDegrees: Float, rollDegrees: Float, verticalFovDegrees: Float, nearPlaneMeters: Float, farPlaneMeters: Float) {
+        override fun setPoseCamera(position: io.openmobilemaps.mapscore.shared.map.coordinates.Coord, yawDegrees: Float, pitchDegrees: Float, rollDegrees: Float, verticalFovDegrees: Float) {
             assert(!this.destroyed.get()) { error("trying to use a destroyed object") }
-            native_setPoseCamera(this.nativeRef, position, yawDegrees, pitchDegrees, rollDegrees, verticalFovDegrees, nearPlaneMeters, farPlaneMeters)
+            native_setPoseCamera(this.nativeRef, position, yawDegrees, pitchDegrees, rollDegrees, verticalFovDegrees)
         }
-        private external fun native_setPoseCamera(_nativeRef: Long, position: io.openmobilemaps.mapscore.shared.map.coordinates.Coord, yawDegrees: Float, pitchDegrees: Float, rollDegrees: Float, verticalFovDegrees: Float, nearPlaneMeters: Float, farPlaneMeters: Float)
+        private external fun native_setPoseCamera(_nativeRef: Long, position: io.openmobilemaps.mapscore.shared.map.coordinates.Coord, yawDegrees: Float, pitchDegrees: Float, rollDegrees: Float, verticalFovDegrees: Float)
+
+        override fun setPoseCameraWithProjection(position: io.openmobilemaps.mapscore.shared.map.coordinates.Coord, yawDegrees: Float, pitchDegrees: Float, rollDegrees: Float, verticalFovDegrees: Float, projectionMatrix: ArrayList<Float>) {
+            assert(!this.destroyed.get()) { error("trying to use a destroyed object") }
+            native_setPoseCameraWithProjection(this.nativeRef, position, yawDegrees, pitchDegrees, rollDegrees, verticalFovDegrees, projectionMatrix)
+        }
+        private external fun native_setPoseCameraWithProjection(_nativeRef: Long, position: io.openmobilemaps.mapscore.shared.map.coordinates.Coord, yawDegrees: Float, pitchDegrees: Float, rollDegrees: Float, verticalFovDegrees: Float, projectionMatrix: ArrayList<Float>)
 
         override fun clearPoseCamera() {
             assert(!this.destroyed.get()) { error("trying to use a destroyed object") }
             native_clearPoseCamera(this.nativeRef)
         }
         private external fun native_clearPoseCamera(_nativeRef: Long)
+
+        override fun getPoseCameraPosition(): io.openmobilemaps.mapscore.shared.map.coordinates.Coord? {
+            assert(!this.destroyed.get()) { error("trying to use a destroyed object") }
+            return native_getPoseCameraPosition(this.nativeRef)
+        }
+        private external fun native_getPoseCameraPosition(_nativeRef: Long): io.openmobilemaps.mapscore.shared.map.coordinates.Coord?
 
         override fun setCustomViewMatrix(viewMatrix: ArrayList<Float>) {
             assert(!this.destroyed.get()) { error("trying to use a destroyed object") }
@@ -110,5 +237,11 @@ abstract class MapCamera3dInterface {
             native_clearCustomProjectionMatrix(this.nativeRef)
         }
         private external fun native_clearCustomProjectionMatrix(_nativeRef: Long)
+
+        override fun asMapCameraInterface(): MapCameraInterface {
+            assert(!this.destroyed.get()) { error("trying to use a destroyed object") }
+            return native_asMapCameraInterface(this.nativeRef)
+        }
+        private external fun native_asMapCameraInterface(_nativeRef: Long): MapCameraInterface
     }
 }

@@ -10,19 +10,24 @@
 #include <string>
 #include <utility>
 
+class TextureLoaderResultFutureInterface;
+
 struct TextureLoaderResult final {
     /*nullable*/ std::shared_ptr<::TextureHolderInterface> data;
     std::optional<std::string> etag;
     LoaderStatus status;
     std::optional<std::string> errorCode;
+    /*nullable*/ std::shared_ptr<TextureLoaderResultFutureInterface> refresh;
 
     TextureLoaderResult(/*nullable*/ std::shared_ptr<::TextureHolderInterface> data_,
                         std::optional<std::string> etag_,
                         LoaderStatus status_,
-                        std::optional<std::string> errorCode_)
+                        std::optional<std::string> errorCode_,
+                        /*nullable*/ std::shared_ptr<TextureLoaderResultFutureInterface> refresh_)
     : data(std::move(data_))
     , etag(std::move(etag_))
     , status(std::move(status_))
     , errorCode(std::move(errorCode_))
+    , refresh(std::move(refresh_))
     {}
 };

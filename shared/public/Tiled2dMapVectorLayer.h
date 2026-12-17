@@ -1,3 +1,4 @@
+#include "RasterRenderingInterface.h"
 /*
  * Copyright (c) 2021 Ubique Innovation AG <https://www.ubique.ch>
  *
@@ -10,11 +11,15 @@
 
 #pragma once
 
+#include <atomic>
+#include <variant>
 #include "Actor.h"
 #include "FontLoaderInterface.h"
 #include "SpriteData.h"
 #include "StringInterner.h"
 #include "Tiled2dMapLayer.h"
+#include "Tiled2dMapElevationProvider.h"
+#include "TerrainHeightField.h"
 #include "Tiled2dMapRasterSource.h"
 #include "Tiled2dMapRasterSourceListener.h"
 #include "Tiled2dMapVectorLayerConfig.h"
@@ -28,15 +33,22 @@
 #include "RenderPassStencilOptions.h"
 #include "Tiled2dMapTileInfo.h"
 #include "Tiled2dMapVersionedTileInfo.h"
+#include "Tiled2dMapZoomInfoOverrides.h"
 #include "VectorLayerDescription.h"
 #include "VectorMapSourceDescription.h"
 #include "VectorSet.h"
+#include <deque>
+#include <functional>
 #include <optional>
 #include <unordered_map>
 #include <unordered_set>
 
+struct Tiled2dMapVectorLayerParserResult;
+class RenderPass;
 class Tiled2dMapVectorBackgroundSubLayer;
+class MapTerrain;
 class Tiled2dMapVectorSourceTileDataManager;
+class FontProviderManager;
 class Tiled2dMapVectorSourceRasterTileDataManager;
 class Tiled2dMapVectorSourceVectorTileDataManager;
 class Tiled2dMapVectorSourceSymbolDataManager;
@@ -66,7 +78,7 @@ class Tiled2dMapVectorLayer : public Tiled2dMapLayer,
     Tiled2dMapVectorLayer(const std::string &layerName, const std::optional<std::string> &remoteStyleJsonUrl,
                           const std::vector<std::shared_ptr<::LoaderInterface>> &loaders,
                           const std::shared_ptr<::FontLoaderInterface> &fontLoader,
-                          const std::optional<Tiled2dMapZoomInfo> &customZoomInfo = std::nullopt,
+                          const std::optional<Tiled2dMapZoomInfoOverrides> &zoomInfoOverrides = std::nullopt,
                           const std::shared_ptr<Tiled2dMapVectorLayerSymbolDelegateInterface> &symbolDelegate = nullptr,
                           const std::unordered_map<std::string, std::string> &sourceUrlParams = {},
                           const std::shared_ptr<Tiled2dMapVectorLayerLocalDataProviderInterface> &localDataProvider = nullptr);
@@ -75,7 +87,7 @@ class Tiled2dMapVectorLayer : public Tiled2dMapLayer,
                           const std::optional<std::string> &fallbackStyleJsonString,
                           const std::vector<std::shared_ptr<::LoaderInterface>> &loaders,
                           const std::shared_ptr<::FontLoaderInterface> &fontLoader,
-                          const std::optional<Tiled2dMapZoomInfo> &customZoomInfo = std::nullopt,
+                          const std::optional<Tiled2dMapZoomInfoOverrides> &zoomInfoOverrides = std::nullopt,
                           const std::shared_ptr<Tiled2dMapVectorLayerSymbolDelegateInterface> &symbolDelegate = nullptr,
                           const std::unordered_map<std::string, std::string> &sourceUrlParams = {},
                           const std::shared_ptr<Tiled2dMapVectorLayerLocalDataProviderInterface> &localDataProvider = nullptr);
@@ -85,14 +97,14 @@ class Tiled2dMapVectorLayer : public Tiled2dMapLayer,
                           const std::shared_ptr<StringInterner> &stringTable,
                           const std::vector<std::shared_ptr<::LoaderInterface>> & loaders,
                           const std::shared_ptr<::FontLoaderInterface> & fontLoader,
-                          const std::optional<Tiled2dMapZoomInfo> &customZoomInfo = std::nullopt,
+                          const std::optional<Tiled2dMapZoomInfoOverrides> &zoomInfoOverrides = std::nullopt,
                           const std::shared_ptr<Tiled2dMapVectorLayerSymbolDelegateInterface> &symbolDelegate = nullptr,
                           const std::shared_ptr<Tiled2dMapVectorLayerLocalDataProviderInterface> &localDataProvider = nullptr,
                           const std::unordered_map<std::string, std::string> &sourceUrlParams = {});
 
     Tiled2dMapVectorLayer(const std::string &layerName, const std::vector<std::shared_ptr<::LoaderInterface>> &loaders,
                           const std::shared_ptr<::FontLoaderInterface> &fontLoader,
-                          const std::optional<Tiled2dMapZoomInfo> &customZoomInfo = std::nullopt,
+                          const std::optional<Tiled2dMapZoomInfoOverrides> &zoomInfoOverrides = std::nullopt,
                           const std::shared_ptr<Tiled2dMapVectorLayerSymbolDelegateInterface> &symbolDelegate = nullptr,
                           const std::unordered_map<std::string, std::string> &sourceUrlParams = {});
 
@@ -116,7 +128,9 @@ class Tiled2dMapVectorLayer : public Tiled2dMapLayer,
         std::optional<std::string> maskSource;
         std::optional<std::string> maskLayerIdentifier;
         bool maskInverseRead;
-        std::optional<std::string> maskTargetLayerIdentifier;
+        bool isRasterMask;
+        bool isSymbol = false;
+        std::shared_ptr<const RenderPassCoverage> coverage;
 
         TileRenderDescription(int32_t layerIndex, size_t sourceHash, int32_t zoomIdentifier,
                               const std::vector<std::shared_ptr<::RenderObjectInterface>> &renderObjects,
@@ -137,7 +151,28 @@ class Tiled2dMapVectorLayer : public Tiled2dMapLayer,
             , maskSource(layerDescription.maskSource)
             , maskLayerIdentifier(layerDescription.maskLayerIdentifier)
             , maskInverseRead(layerDescription.maskInverseRead)
-            , maskTargetLayerIdentifier(layerDescription.maskTargetLayerIdentifier) {}
+            , isRasterMask(layerDescription.isRasterMask) {}
+
+        TileRenderDescription(int32_t renderIndex, size_t sourceHash,
+                              const std::vector<std::shared_ptr<::RenderObjectInterface>> &renderObjects,
+                              const std::shared_ptr<MaskingObjectInterface> &maskingObject, bool isModifyingMask, bool selfMasked,
+                              int32_t renderPassIndex, const RenderPassStencilOptions &stencilOptions,
+                              const Tiled2dMapVersionedTileInfo &tileInfo,
+                              const VectorLayerDescription &layerDescription)
+            : renderIndex(renderIndex)
+            , sourceHash(sourceHash)
+            , renderObjects(renderObjects)
+            , maskingObject(maskingObject)
+            , isModifyingMask(isModifyingMask)
+            , selfMasked(selfMasked)
+            , renderPassIndex(renderPassIndex)
+            , stencilOptions(stencilOptions)
+            , tileInfo(tileInfo.tileInfo)
+            , layerIdentifier(layerDescription.identifier)
+            , maskSource(layerDescription.maskSource)
+            , maskLayerIdentifier(layerDescription.maskLayerIdentifier)
+            , maskInverseRead(layerDescription.maskInverseRead)
+            , isRasterMask(layerDescription.isRasterMask) {}
     };
 
     virtual void onRenderPassUpdate(const std::string &source, bool isSymbol,
@@ -158,7 +193,10 @@ class Tiled2dMapVectorLayer : public Tiled2dMapLayer,
 
     void forceReload() override;
 
+    void setErrorManager(const std::shared_ptr<ErrorManager> &errorManager) override;
+
     void onTilesUpdated(const std::string &layerName, VectorSet<Tiled2dMapRasterTileInfo> currentTileInfos) override;
+    void onLoadingTilesUpdated(const std::string &layerName, std::vector<::RectCoord> loadingTileBounds) override;
 
     void onTilesUpdated(const std::string &sourceName, VectorSet<Tiled2dMapVectorTileInfo> currentTileInfos) override;
 
@@ -237,12 +275,26 @@ class Tiled2dMapVectorLayer : public Tiled2dMapLayer,
 
     virtual void reloadLocalDataSource(const std::string &sourceName, const std::string &geoJson) override;
 
+    void reloadLocalGeobufDataSource(const std::string &sourceName, const ::djinni::DataRef &data) override;
+
     virtual void setReadyStateListener(const /*not-null*/ std::shared_ptr<::Tiled2dMapReadyStateListener> &listener) override;
 
     StringInterner& getStringInterner() { return *stringTable; }
     const StringInterner& getStringInterner() const { return *stringTable; }
 
+    void setRasterRendering(const std::string &identifier, const std::shared_ptr<RasterRenderingInterface> &rendering) override;
+    std::shared_ptr<RasterRenderingInterface> getRasterRendering(const std::string &identifier);
+
+    std::shared_ptr<Tiled2dMapElevationProvider> getElevationProvider() { return std::atomic_load(&sharedElevationProvider); }
+    std::shared_ptr<TerrainHeightField> getTerrainHeightField() { return std::atomic_load(&heightField); }
+
+    // True when the style's background draws terrain-following tiles that write the terrain depth
+    // (3d with terrain on a backend with the displaced colour shader); displaced raster tiles then
+    // only test against that depth, see RasterShaderInterface::setDrapedDepth.
+    bool drapesOverTerrainDepth() const { return terrainBackgroundActive.load(); }
+
 	protected:
+    void updateDepthRenderingRequirement();
     virtual void setMapDescription(const std::shared_ptr<VectorMapDescription> &mapDescription);
 
     virtual std::shared_ptr<Tiled2dMapVectorLayerConfig> getLayerConfig(const std::shared_ptr<VectorMapSourceDescription> &source);
@@ -253,10 +305,29 @@ class Tiled2dMapVectorLayer : public Tiled2dMapLayer,
 
     virtual void didLoadSpriteData(std::string spriteId, std::shared_ptr<SpriteData> spriteData, std::shared_ptr<::TextureHolderInterface> spriteTexture);
 
+    virtual void didFailSpriteData(std::string spriteId);
+
+    LayerReadyState getSpriteReadyState();
+
     void enableAnimations(bool enabled) override;
 
     std::unordered_map<std::string, Actor<Tiled2dMapVectorSource>> vectorTileSources;
     std::vector<Actor<Tiled2dMapRasterSource>> rasterTileSources;
+
+    // set when the style defines a terrain with a raster-dem source; the elevation
+    // source itself is part of rasterTileSources and identified by elevationSourceId
+    std::shared_ptr<Tiled2dMapElevationProvider> elevationProvider;
+    std::shared_ptr<Tiled2dMapElevationProvider> sharedElevationProvider;
+    std::shared_ptr<MapTerrain> mapTerrain;
+    std::atomic_bool terrainConsumerActive = false;
+    std::optional<std::string> elevationSourceId;
+    int32_t elevationCoordinateSystemIdentifier = 0;
+    WeakActor<Tiled2dMapRasterSource> elevationSource;
+    // shared GPU height field fed by the elevation source, sampled by every draped object
+    std::shared_ptr<TerrainHeightField> heightField;
+    void onHeightFieldReferenceChanged();
+    void onMapTerrainChanged();
+    void onMapTerrainTilesUpdated(const VectorSet<Tiled2dMapRasterTileInfo> &tiles);
 
     const std::vector<std::shared_ptr<::LoaderInterface>> loaders;
     // StringInterner is conceptually scoped to a vector layer.
@@ -276,52 +347,84 @@ class Tiled2dMapVectorLayer : public Tiled2dMapLayer,
     virtual void didLoadStyleJson(const std::optional<TiledLayerError> &error);
 
   private:
+    void reloadLocalGeometry(const std::string &sourceName, const std::shared_ptr<GeoJson> &geoJson);
+
+    std::mutex rasterRenderingMutex;
+    std::unordered_map<std::string, std::shared_ptr<RasterRenderingInterface>> rasterRenderings;
+
+    friend class LoadingLayerTestAccess;
+    void applyPendingFeatureStates();
+    std::unordered_map<std::string, std::unordered_map<std::string, VectorLayerFeatureInfoValue>> pendingFeatureStates;
+
     void pregenerateRenderPasses();
 
-    void scheduleStyleJsonLoading();
+    void scheduleStyleJsonLoading(int64_t delay = 0);
+    std::optional<TiledLayerError> applyStyleJsonResult(const Tiled2dMapVectorLayerParserResult &result,
+                                                       const std::string &url);
+    void setStyleLoadingError(const std::optional<TiledLayerError> &error);
+    void notifyStyleLoadingErrors();
+
+    // Generation checks invalidate queued retries and results arriving after removal/re-addition.
+    uint64_t styleLoadGeneration = 0;
+    uint64_t activeStyleLoadGeneration = 0;
+    int64_t styleRetryDelay = 1000;
+    std::optional<TiledLayerError> styleLoadingError;
+    std::deque<std::function<void()>> styleErrorNotifications;
+    bool isNotifyingStyleErrors = false;
 
     void initializeVectorLayer();
+    void finishVectorLayerInitialization();
+    bool sourcesInitialized = false;
 
     void applyGlobalOrFeatureStateIfPossible(StateType type);
+
+    void resume(bool setupManagers);
 
     int32_t layerIndex = -1;
 
     const std::unordered_map<std::string, std::string> sourceUrlParams;
 
     const std::string layerName;
-    std::optional<Tiled2dMapZoomInfo> customZoomInfo;
+    const std::optional<Tiled2dMapZoomInfoOverrides> zoomInfoOverrides;
     std::optional<std::string> remoteStyleJsonUrl;
     std::optional<std::string> fallbackStyleJsonString;
 
     std::recursive_mutex mapDescriptionMutex;
     std::shared_ptr<VectorMapDescription> mapDescription;
+    std::unordered_map<std::string, std::variant<std::string, ::djinni::DataRef>> pendingLocalDataSources;
 
     bool persistingSymbolPlacement;
 
     std::shared_ptr<Tiled2dMapVectorBackgroundSubLayer> backgroundLayer;
+    std::atomic_bool terrainBackgroundActive = false;
 
     std::unordered_map<std::string, std::shared_ptr<Tiled2dMapVectorLayerConfig>> layerConfigs;
 
     const std::shared_ptr<FontLoaderInterface> fontLoader;
+    Actor<FontProviderManager> fontProviderManager;
 
     std::unordered_map<std::string, Actor<Tiled2dMapVectorSourceTileDataManager>> sourceDataManagers;
     std::unordered_map<std::string, Actor<Tiled2dMapVectorSourceSymbolDataManager>> symbolSourceDataManagers;
     Actor<Tiled2dMapVectorSourceSymbolCollisionManager> collisionManager;
-    std::atomic_flag prevCollisionStillValid;
-    std::atomic_flag tilesStillValid;
+    std::atomic_bool prevCollisionStillValid = false;
+    std::atomic_bool tilesStillValid = false;
     std::shared_ptr<Tiled2dMapVectorInteractionManager> interactionManager;
 
     int64_t lastDataManagerUpdate = 0;
     int64_t lastCollitionCheck = 0;
+    std::vector<float> lastSymbolPlacementVpMatrix;
+    Vec2I lastSymbolPlacementViewportSize = {0, 0};
     double lastDataManagerZoom = 0;
-    bool isAnimating = false;
-    bool tilesRequireInvalidate = false;
+    Vec2I lastDataManagerViewportSize = {0, 0};
+    std::atomic_bool isAnimating = false;
+    std::atomic_bool tilesRequireInvalidate = false;
 
     std::shared_ptr<Tiled2dMapVectorLayerSelectionCallbackInterface> strongSelectionDelegate;
     std::weak_ptr<Tiled2dMapVectorLayerSelectionCallbackInterface> selectionDelegate;
     std::shared_ptr<Tiled2dMapVectorLayerLocalDataProviderInterface> localDataProvider;
 
     std::recursive_mutex renderPassMutex;
+    bool renderPassesDirty = false;
     std::vector<std::shared_ptr<RenderPassInterface>> currentRenderPasses;
 
     struct SourceRenderDescriptions {
@@ -338,9 +441,11 @@ class Tiled2dMapVectorLayer : public Tiled2dMapLayer,
     std::optional<::RectI> scissorRect = std::nullopt;
 
     std::unordered_map<std::string, std::pair<std::shared_ptr<SpriteData>, std::shared_ptr<::TextureHolderInterface>>> sprites;
+    std::unordered_set<std::string> failedSpriteIds;
 
     std::shared_ptr<Tiled2dMapVectorStateManager> featureStateManager;
-    std::atomic_flag noPendingStateUpdate;
+    std::unordered_set<InternedString> pendingGlobalKeys;
+    std::atomic_flag noPendingStateUpdate = ATOMIC_FLAG_INIT;
     std::shared_ptr<Tiled2dMapVectorLayerSymbolDelegateInterface> symbolDelegate;
 
     void updateReadyStateListenerIfNeeded();
@@ -350,12 +455,12 @@ class Tiled2dMapVectorLayer : public Tiled2dMapLayer,
     bool hasSatisfiedMaskDependency(const std::shared_ptr<TileRenderDescription> &description) const;
     static std::vector<std::shared_ptr<::RenderObjectInterface>> getRasterMaskRenderObjects(
             const std::unordered_map<std::string, std::vector<std::shared_ptr<TileRenderDescription>>> &rasterMaskRenderDescriptions,
-            const std::string &targetLayerIdentifier);
-    static void addRenderPass(std::vector<std::shared_ptr<RenderPassInterface>> &passes,
-                              const RenderPassConfig &config,
-                              const std::vector<std::shared_ptr<::RenderObjectInterface>> &renderObjects,
-                              const std::shared_ptr<MaskingObjectInterface> &maskingObject,
-                              const RenderPassStencilOptions &stencilOptions);
+            const std::string &maskLayerIdentifier);
+    static RenderPass *addRenderPass(std::vector<std::shared_ptr<RenderPassInterface>> &passes,
+                                     const RenderPassConfig &config,
+                                     const std::vector<std::shared_ptr<::RenderObjectInterface>> &renderObjects,
+                                     const std::shared_ptr<MaskingObjectInterface> &maskingObject,
+                                     const RenderPassStencilOptions &stencilOptions);
     static void flushRenderObjects(std::vector<std::shared_ptr<RenderPassInterface>> &passes,
                                    std::vector<std::shared_ptr<::RenderObjectInterface>> &renderObjects,
                                    std::shared_ptr<MaskingObjectInterface> &lastMask,
@@ -368,6 +473,6 @@ class Tiled2dMapVectorLayer : public Tiled2dMapLayer,
 
     std::mutex setupMutex;
     std::condition_variable setupCV;
-    bool setupReady = false;
+    std::atomic_bool setupReady = false;
     bool animationsEnabled = true;
 };

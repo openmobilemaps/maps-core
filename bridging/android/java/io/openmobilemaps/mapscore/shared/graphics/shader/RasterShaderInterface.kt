@@ -10,6 +10,14 @@ abstract class RasterShaderInterface {
 
     abstract fun setStyle(style: RasterShaderStyle)
 
+    /**
+     * Draped over a terrain depth written by another object (the terrain-following background of a
+     * vector style): the fragments pass the depth test within toleranceMeters behind that surface and,
+     * with writesDepth false, leave the depth buffer untouched, so draped layers cannot fight each other.
+     * Default: writes depth, no tolerance.
+     */
+    abstract fun setDrapedDepth(writesDepth: Boolean, toleranceMeters: Float)
+
     abstract fun asShaderProgramInterface(): ShaderProgramInterface
 
     public class CppProxy : RasterShaderInterface {
@@ -32,6 +40,12 @@ abstract class RasterShaderInterface {
             native_setStyle(this.nativeRef, style)
         }
         private external fun native_setStyle(_nativeRef: Long, style: RasterShaderStyle)
+
+        override fun setDrapedDepth(writesDepth: Boolean, toleranceMeters: Float) {
+            assert(!this.destroyed.get()) { error("trying to use a destroyed object") }
+            native_setDrapedDepth(this.nativeRef, writesDepth, toleranceMeters)
+        }
+        private external fun native_setDrapedDepth(_nativeRef: Long, writesDepth: Boolean, toleranceMeters: Float)
 
         override fun asShaderProgramInterface(): ShaderProgramInterface {
             assert(!this.destroyed.get()) { error("trying to use a destroyed object") }

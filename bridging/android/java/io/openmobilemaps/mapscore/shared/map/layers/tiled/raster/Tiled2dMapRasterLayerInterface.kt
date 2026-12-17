@@ -19,7 +19,7 @@ abstract class Tiled2dMapRasterLayerInterface {
         external fun create(layerConfig: io.openmobilemaps.mapscore.shared.map.layers.tiled.Tiled2dMapLayerConfig, loaders: ArrayList<io.openmobilemaps.mapscore.shared.map.loader.LoaderInterface>): Tiled2dMapRasterLayerInterface
 
         @JvmStatic
-        external fun createDisplaced(layerConfig: io.openmobilemaps.mapscore.shared.map.layers.tiled.Tiled2dMapLayerConfig, elevationConfig: io.openmobilemaps.mapscore.shared.map.layers.tiled.Tiled2dMapLayerConfig, loaders: ArrayList<io.openmobilemaps.mapscore.shared.map.loader.LoaderInterface>): Tiled2dMapRasterLayerInterface
+        external fun createWithSamplingVisualization(layerConfig: io.openmobilemaps.mapscore.shared.map.layers.tiled.Tiled2dMapLayerConfig, loaders: ArrayList<io.openmobilemaps.mapscore.shared.map.loader.LoaderInterface>): Tiled2dMapRasterLayerInterface
     }
 
     abstract fun asLayerInterface(): io.openmobilemaps.mapscore.shared.map.LayerInterface
@@ -34,6 +34,9 @@ abstract class Tiled2dMapRasterLayerInterface {
 
     abstract fun getAlpha(): Float
 
+    /** Set before attachment; null uses ordinary imagery. */
+    abstract fun setRendering(rendering: RasterRenderingInterface?)
+
     abstract fun setStyle(style: io.openmobilemaps.mapscore.shared.graphics.shader.RasterShaderStyle)
 
     abstract fun getStyle(): io.openmobilemaps.mapscore.shared.graphics.shader.RasterShaderStyle
@@ -44,6 +47,8 @@ abstract class Tiled2dMapRasterLayerInterface {
      * When enabled and the layer config's zoom info has mask_tile set, tiles are built from
      * the tile mask polygons themselves (earcut-tessellated geometry) instead of a rectangular
      * quad clipped via the stencil buffer. Has no effect when zoom_info.mask_tile is false.
+     * Defaults to mask geometry with active supported terrain, and stencil masking otherwise.
+     * An explicit setting is preserved when terrain is added or removed.
      */
     abstract fun setUseMaskTileGeometry(enabled: Boolean)
 
@@ -52,6 +57,23 @@ abstract class Tiled2dMapRasterLayerInterface {
 
     /** Runtime LOD control. Higher values request more detailed tiles earlier; lower values request coarser tiles. */
     abstract fun setZoomLevelScaleFactor(value: Float)
+
+    /**
+     * Attaches a TAV availability index to this layer's tile source, so tiles the source does not
+     * have are never requested. Safe to call before the layer is added to a map; it is applied to
+     * the source once that exists. For a displaced layer the index has to describe the tiles the
+     * layer can actually load. DEM availability is configured on the map terrain source.
+     */
+    abstract fun setTileAvailability(availability: io.openmobilemaps.mapscore.shared.map.layers.tiled.TavIndexInterface?)
+
+    /**
+     * Loads and parses a TAV index asynchronously through this layer's loaders (including NOOP fallback).
+     * Available on regular, displaced and outline raster layers, before or after attachment.
+     * A new URL, null or set_tile_availability supersedes any pending request. Null clears the index.
+     * On failure, tiles remain available for discovery by request; call again to retry.
+     * DEM availability is configured independently on the map terrain source.
+     */
+    abstract fun setTileAvailabilityUrl(url: String?)
 
     abstract fun setMinZoomLevelIdentifier(value: Int?)
 
@@ -67,6 +89,12 @@ abstract class Tiled2dMapRasterLayerInterface {
 
     abstract fun getConfig(): io.openmobilemaps.mapscore.shared.map.layers.tiled.Tiled2dMapLayerConfig
 
+    /**
+     * Base subdivision exponent, adjusted by each tile's detail offset.
+     * Raster and displaced raster layers clamp the resulting exponent to 0...5 (1...32 subdivisions).
+     * Specialized layers may use a higher limit. Out-of-range values saturate after tile adjustment;
+     * they never select a different subdivision mode. This does not affect shading.
+     */
     abstract fun set3dSubdivisionFactor(factor: Int)
 
     abstract fun setBlendMode(blendMode: io.openmobilemaps.mapscore.shared.graphics.shader.BlendMode)
@@ -122,6 +150,12 @@ abstract class Tiled2dMapRasterLayerInterface {
         }
         private external fun native_getAlpha(_nativeRef: Long): Float
 
+        override fun setRendering(rendering: RasterRenderingInterface?) {
+            assert(!this.destroyed.get()) { error("trying to use a destroyed object") }
+            native_setRendering(this.nativeRef, rendering)
+        }
+        private external fun native_setRendering(_nativeRef: Long, rendering: RasterRenderingInterface?)
+
         override fun setStyle(style: io.openmobilemaps.mapscore.shared.graphics.shader.RasterShaderStyle) {
             assert(!this.destroyed.get()) { error("trying to use a destroyed object") }
             native_setStyle(this.nativeRef, style)
@@ -157,6 +191,18 @@ abstract class Tiled2dMapRasterLayerInterface {
             native_setZoomLevelScaleFactor(this.nativeRef, value)
         }
         private external fun native_setZoomLevelScaleFactor(_nativeRef: Long, value: Float)
+
+        override fun setTileAvailability(availability: io.openmobilemaps.mapscore.shared.map.layers.tiled.TavIndexInterface?) {
+            assert(!this.destroyed.get()) { error("trying to use a destroyed object") }
+            native_setTileAvailability(this.nativeRef, availability)
+        }
+        private external fun native_setTileAvailability(_nativeRef: Long, availability: io.openmobilemaps.mapscore.shared.map.layers.tiled.TavIndexInterface?)
+
+        override fun setTileAvailabilityUrl(url: String?) {
+            assert(!this.destroyed.get()) { error("trying to use a destroyed object") }
+            native_setTileAvailabilityUrl(this.nativeRef, url)
+        }
+        private external fun native_setTileAvailabilityUrl(_nativeRef: Long, url: String?)
 
         override fun setMinZoomLevelIdentifier(value: Int?) {
             assert(!this.destroyed.get()) { error("trying to use a destroyed object") }

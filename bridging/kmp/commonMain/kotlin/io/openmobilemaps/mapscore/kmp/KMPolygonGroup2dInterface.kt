@@ -5,7 +5,13 @@ package io.openmobilemaps.mapscore.kmp
 
 expect interface KMPolygonGroup2dInterface {
 
+    fun getGeometry(): KMIndexedGeometryInterface?
+
+    fun setGeometry(geometry: KMIndexedGeometryInterface)
+
     fun setVertices(vertices: io.openmobilemaps.mapscore.kmp.KMSharedBytes, indices: io.openmobilemaps.mapscore.kmp.KMSharedBytes, origin: io.openmobilemaps.mapscore.kmp.KMVec3D)
+
+    fun setTerrainDisplacement(enabled: Boolean, heightOffset: Float)
 
     fun asGraphicsObject(): KMGraphicsObjectInterface
 

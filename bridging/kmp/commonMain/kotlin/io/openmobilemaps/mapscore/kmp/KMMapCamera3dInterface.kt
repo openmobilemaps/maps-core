@@ -9,15 +9,37 @@ expect class KMMapCamera3dInterface constructor(nativeHandle: Any) {
 
     fun setCameraConfig(config: KMCamera3dConfig, durationSeconds: Float?, targetZoom: Float?, targetCoordinate: io.openmobilemaps.mapscore.kmp.KMCoord?)
 
+    fun setVerticalFieldOfView(degrees: Float?)
+
+    fun getVerticalFieldOfView(): Float?
+
+    fun setPitchLimits(minPitchDegrees: Float?, maxPitchDegrees: Float?)
+
+    fun getMinPitch(): Float?
+
+    fun getMaxPitch(): Float?
+
+    fun getPitch(): Float
+
+    fun setPitch(pitchDegrees: Float)
+
+    fun isTiltGestureEnabled(): Boolean
+
+    fun applyTiltGesture(deltaPoints: Float)
+
     fun getCameraMode(): KMMapCamera3dMode
 
     fun setCameraMode(mode: KMMapCamera3dMode)
 
     fun isPoseCameraActive(): Boolean
 
-    fun setPoseCamera(position: io.openmobilemaps.mapscore.kmp.KMCoord, yawDegrees: Float, pitchDegrees: Float, rollDegrees: Float, verticalFovDegrees: Float, nearPlaneMeters: Float, farPlaneMeters: Float)
+    fun setPoseCamera(position: io.openmobilemaps.mapscore.kmp.KMCoord, yawDegrees: Float, pitchDegrees: Float, rollDegrees: Float, verticalFovDegrees: Float)
+
+    fun setPoseCameraWithProjection(position: io.openmobilemaps.mapscore.kmp.KMCoord, yawDegrees: Float, pitchDegrees: Float, rollDegrees: Float, verticalFovDegrees: Float, projectionMatrix: List<Float>)
 
     fun clearPoseCamera()
+
+    fun getPoseCameraPosition(): io.openmobilemaps.mapscore.kmp.KMCoord?
 
     fun setCustomViewMatrix(viewMatrix: List<Float>)
 
@@ -26,4 +48,6 @@ expect class KMMapCamera3dInterface constructor(nativeHandle: Any) {
     fun setCustomProjectionMatrix(projectionMatrix: List<Float>)
 
     fun clearCustomProjectionMatrix()
+
+    fun asMapCameraInterface(): KMMapCameraInterface
 }

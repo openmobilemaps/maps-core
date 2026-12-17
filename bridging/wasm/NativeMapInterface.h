@@ -29,9 +29,12 @@ struct NativeMapInterface : ::djinni::JsInterface<::MapInterface, NativeMapInter
     static em::val getGraphicsObjectFactory(const CppType& self);
     static em::val getShaderFactory(const CppType& self);
     static em::val getScheduler(const CppType& self);
+    static void setNetworkMonitor(const CppType& self, const em::val& w_monitor);
+    static em::val getNetworkMonitor(const CppType& self);
     static em::val getRenderingContext(const CppType& self);
     static em::val getMapConfig(const CppType& self);
     static em::val getCoordinateConverterHelper(const CppType& self);
+    static void setTerrainSource(const CppType& self, const em::val& w_source);
     static void setCamera(const CppType& self, const em::val& w_camera);
     static em::val getCamera(const CppType& self);
     static void setTouchHandler(const CppType& self, const em::val& w_touchHandler);
@@ -40,6 +43,7 @@ struct NativeMapInterface : ::djinni::JsInterface<::MapInterface, NativeMapInter
     static em::val getPerformanceLoggers(const CppType& self);
     static em::val getLayers(const CppType& self);
     static em::val getLayersIndexed(const CppType& self);
+    static void setReadyStateListener(const CppType& self, const em::val& w_listener);
     static void addLayer(const CppType& self, const em::val& w_layer);
     static void insertLayerAt(const CppType& self, const em::val& w_layer,int32_t w_atIndex);
     static void insertLayerAbove(const CppType& self, const em::val& w_layer,const em::val& w_above);

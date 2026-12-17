@@ -26,6 +26,7 @@ struct NativeCameraInterface : ::djinni::JsInterface<::CameraInterface, NativeCa
     static em::val getVpMatrix(const CppType& self);
     static double getScalingFactor(const CppType& self);
     static em::val getOrigin(const CppType& self);
+    static em::val getLogarithmicDepthSettings(const CppType& self);
     static void viewportSizeChanged(const CppType& self);
 
 };

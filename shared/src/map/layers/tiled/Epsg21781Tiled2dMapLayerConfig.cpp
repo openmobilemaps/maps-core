@@ -12,6 +12,7 @@
 #include "CoordinateSystemIdentifiers.h"
 #include "Epsg2056Tiled2dMapLayerConfig.h"
 #include "RectCoord.h"
+#include "Tiled2dMapZoomLevelInfoHelper.h"
 
 Epsg21781Tiled2dMapLayerConfig::Epsg21781Tiled2dMapLayerConfig(
     std::string layerName,
@@ -33,21 +34,6 @@ Epsg21781Tiled2dMapLayerConfig::Epsg21781Tiled2dMapLayerConfig(
         layerName, urlFormat, bounds, zoomInfo, levels, swisstopoZoomLevelInfos())
 {}
 
-static Tiled2dMapZoomLevelInfo makeZoomLevelInfo(
-        const Coord &topLeft, double zoom, float tileWidthLayerSystemUnits,
-        int32_t numTilesX, int32_t numTilesY, int32_t numTilesT, int32_t zoomLevelIdentifier) 
-{
-    const auto bounds = RectCoord(
-        topLeft,
-        Coord(topLeft.systemIdentifier,
-              topLeft.x + tileWidthLayerSystemUnits * numTilesX,
-              topLeft.y - tileWidthLayerSystemUnits * numTilesY, 0));
-
-    return Tiled2dMapZoomLevelInfo(zoom, tileWidthLayerSystemUnits, numTilesX,
-                                   numTilesY, numTilesT, zoomLevelIdentifier,
-                                   bounds);
-}
-
 std::vector<Tiled2dMapZoomLevelInfo> Epsg21781Tiled2dMapLayerConfig::swisstopoZoomLevelInfos() {
     // same zoom level pyramid as for 2056, just different coordinate origin.
     const Coord topLeft{CoordinateSystemIdentifiers::EPSG21781(), 420000.0, 350000.0, 0.};
@@ -55,7 +41,7 @@ std::vector<Tiled2dMapZoomLevelInfo> Epsg21781Tiled2dMapLayerConfig::swisstopoZo
     std::vector<Tiled2dMapZoomLevelInfo> result;
     const auto epsg2056ZoomLevelInfos = Epsg2056Tiled2dMapLayerConfig::swisstopoZoomLevelInfos();
     for(const auto &other : epsg2056ZoomLevelInfos) {
-          result.push_back(makeZoomLevelInfo(
+          result.push_back(Tiled2dMapZoomLevelInfoHelper::make(
               topLeft, other.zoom, other.tileWidthLayerSystemUnits,
               other.numTilesX, other.numTilesY, other.numTilesT,
               other.zoomLevelIdentifier));

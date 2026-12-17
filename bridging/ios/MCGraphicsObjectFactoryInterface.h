@@ -5,18 +5,44 @@
 #import <Foundation/Foundation.h>
 @protocol MCIcosahedronInterface;
 @protocol MCLineGroup2dInterface;
+@protocol MCMutableTextureHolderInterface;
 @protocol MCPolygon2dInterface;
+@protocol MCPolygonExtrusionPatternGroup2dInterface;
 @protocol MCPolygonGroup2dInterface;
 @protocol MCPolygonPatternGroup2dInterface;
 @protocol MCQuad2dInstancedInterface;
 @protocol MCQuad2dInterface;
 @protocol MCQuad2dStretchedInstancedInterface;
+@protocol MCRenderTargetCompositeInterface;
 @protocol MCTextInstancedInterface;
 @protocol MCTextInterface;
+@protocol MCTextureHolderInterface;
 @protocol MCTexturedPolygonInterface;
+@protocol MCTriangleMeshInterface;
 
 
 @protocol MCGraphicsObjectFactoryInterface
+
+- (BOOL)supportsHardwareTessellation;
+
+/**
+ * Whether encoded-image decoding is available on this backend/device.
+ * True permits a decoding attempt; individual images may still require the loader fallback.
+ */
+- (BOOL)supportsTextureDecoding;
+
+/**
+ * Decode an encoded image on a computation thread; concurrent calls are allowed.
+ * retainCpuPixels requests retention of exact RGBA pixels where supported.
+ * False allows CPU pixels to be discarded after upload. No fetching/caching.
+ * Null requests the existing load_texture fallback for unsupported data/backends.
+ */
+- (nullable id<MCTextureHolderInterface>)decodeTexture:(nonnull NSData *)data
+                                       retainCpuPixels:(BOOL)retainCpuPixels;
+
+- (nullable id<MCMutableTextureHolderInterface>)createMutableTextureHolder:(nonnull NSData *)rgbaBytes
+                                                                     width:(int32_t)width
+                                                                    height:(int32_t)height;
 
 - (nullable id<MCQuad2dInterface>)createQuad:(nullable id<MCShaderProgramInterface>)shader;
 
@@ -24,13 +50,17 @@
 
 - (nullable id<MCQuad2dInterface>)createQuadTessellated:(nullable id<MCShaderProgramInterface>)shader;
 
-- (nullable id<MCQuad2dInterface>)createQuadTessellatedDisplaced;
+- (nullable id<MCQuad2dInterface>)createQuadTessellatedDisplaced:(nullable id<MCShaderProgramInterface>)shader;
 
 - (nullable id<MCPolygon2dInterface>)createPolygon:(nullable id<MCShaderProgramInterface>)shader;
 
 - (nullable id<MCPolygon2dInterface>)createPolygonTessellated:(nullable id<MCShaderProgramInterface>)shader;
 
 - (nullable id<MCIcosahedronInterface>)createIcosahedronObject:(nullable id<MCShaderProgramInterface>)shader;
+
+- (nullable id<MCTriangleMeshInterface>)createTriangleMesh:(nullable id<MCShaderProgramInterface>)shader;
+
+- (nullable id<MCRenderTargetCompositeInterface>)createRenderTargetComposite;
 
 - (nullable id<MCQuad2dInstancedInterface>)createQuadInstanced:(nullable id<MCShaderProgramInterface>)shader;
 
@@ -39,6 +69,8 @@
 - (nullable id<MCLineGroup2dInterface>)createLineGroup:(nullable id<MCShaderProgramInterface>)shader;
 
 - (nullable id<MCPolygonGroup2dInterface>)createPolygonGroup:(nullable id<MCShaderProgramInterface>)shader;
+
+- (nullable id<MCPolygonExtrusionPatternGroup2dInterface>)createPolygonExtrusionPatternGroup:(nullable id<MCShaderProgramInterface>)shader;
 
 - (nullable id<MCPolygonPatternGroup2dInterface>)createPolygonPatternGroup:(nullable id<MCShaderProgramInterface>)shader;
 

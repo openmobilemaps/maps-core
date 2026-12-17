@@ -42,42 +42,113 @@ void PolygonPatternGroup2dShaderOpenGl::setupProgram(const std::shared_ptr<::Ren
     openGlContext->storeProgram(programName, program);
 }
 
+// draped onto the terrain height field, see BaseShaderProgramOpenGl::TERRAIN_FIELD_DEFINITION
+static const std::string definitionsPolygonPatternGroupElevation = OMMShaderCode(
+    uniform vec4 uTileOrigin;
+) + BaseShaderProgramOpenGl::TERRAIN_FIELD_DEFINITION;
+
 std::string PolygonPatternGroup2dShaderOpenGl::getVertexShader() {
     return fadeInPattern ?
            // Fade-In Pattern Shader
            OMMVersionedGlesShaderCodeWithFrameUBO(320 es, 300 es,
-                                      in vec3 vPosition;
+                                      precision highp float;
+           ) + definitionsPolygonPatternGroupElevation + OMMShaderCode(
+                                              in vec3 vPosition;
                                               in float vStyleIndex;
+                                              in vec2 vPatternPosition;
 
                                               uniform vec2 uScalingFactor;
                                               uniform vec4 uOriginOffset;
+                                              uniform vec3 uPatternOrigin[16];
 
                                               out vec2 pixelPosition;
+                                              out float sidePixelPosition;
+                                              out vec3 terrainNormal;
+                                              out vec3 terrainUp;
+                                              out vec2 heightPosition;
+                                              flat out float terrainEnabled;
                                               flat out uint styleIndex;
 
                                               void main() {
                                                   // fadeInPattern
-                                                  pixelPosition = vPosition.xy / vec2(uFrameUniforms.frameSpecs.x);
-                                                  gl_Position = uFrameUniforms.vpMatrix * (vec4(vPosition, 1.0) + uOriginOffset);
-                                                  styleIndex = uint(floor(vStyleIndex + 0.5));
+                                                  int patternStyleIndex = int(floor(vStyleIndex + 0.5));
+                                                  styleIndex = uint(patternStyleIndex);
+                                                  pixelPosition = (vPatternPosition + uPatternOrigin[patternStyleIndex].xy) / vec2(uFrameUniforms.frameSpecs.x);
+                                                  sidePixelPosition = (vPatternPosition.y + uPatternOrigin[patternStyleIndex].z) / uFrameUniforms.frameSpecs.x;
+                                                  vec4 position = vec4(vPosition, 1.0) + uOriginOffset;
+                                                  vec3 world = vPosition + uTileOrigin.xyz;
+                                                  vec3 up = normalize(world);
+                                                  vec3 elevation = sphereElevationOffset(world);
+                                                  position.xyz += elevation;
+                                                  terrainNormal = up;
+                                                  if (uTerrainDisplacement.x > 0.5) {
+                                                      // Match Metal's smooth, terrain-local blend normal.
+                                                      float step = 20.0 / 6378137.0;
+                                                      vec3 east = vec3(up.z, 0.0, -up.x) / max(length(up.xz), 0.0001);
+                                                      vec3 south = cross(east, up);
+                                                      float eastHigh = dot(sphereElevationOffset(up + east * step), up);
+                                                      float eastLow = dot(sphereElevationOffset(up - east * step), up);
+                                                      float southHigh = dot(sphereElevationOffset(up + south * step), up);
+                                                      float southLow = dot(sphereElevationOffset(up - south * step), up);
+                                                      terrainNormal = normalize(up - east * ((eastHigh - eastLow) / (2.0 * step))
+                                                                                   - south * ((southHigh - southLow) / (2.0 * step)));
+                                                  }
+                                                  terrainUp = up;
+                                                  terrainEnabled = uTerrainDisplacement.x;
+                                                  float height = dot(elevation, up) + uTerrainDisplacement.y;
+                                                  heightPosition = vec2(height / max(length(up.xz), 0.0001)) / vec2(uFrameUniforms.frameSpecs.x);
+                                                  gl_Position = uFrameUniforms.vpMatrix * position;
                                               }
            ) :
            // Default Pattern Shader
            OMMVersionedGlesShaderCodeWithFrameUBO(320 es, 300 es,
-                                      in vec3 vPosition;
+                                      precision highp float;
+           ) + definitionsPolygonPatternGroupElevation + OMMShaderCode(
+                                              in vec3 vPosition;
                                               in float vStyleIndex;
+                                              in vec2 vPatternPosition;
 
                                               uniform vec2 uScalingFactor;
                                               uniform vec4 uOriginOffset;
+                                              uniform vec3 uPatternOrigin[16];
 
                                               out vec2 pixelPosition;
+                                              out float sidePixelPosition;
+                                              out vec3 terrainNormal;
+                                              out vec3 terrainUp;
+                                              out vec2 heightPosition;
+                                              flat out float terrainEnabled;
                                               flat out uint styleIndex;
 
                                               void main() {
                                                   // DefaultBehavior
-                                                  pixelPosition = vPosition.xy / uScalingFactor;
-                                                  gl_Position = uFrameUniforms.vpMatrix * (vec4(vPosition, 1.0) + uOriginOffset);
-                                                  styleIndex = uint(floor(vStyleIndex + 0.5));
+                                                  int patternStyleIndex = int(floor(vStyleIndex + 0.5));
+                                                  styleIndex = uint(patternStyleIndex);
+                                                  pixelPosition = (vPatternPosition + uPatternOrigin[patternStyleIndex].xy) / uScalingFactor;
+                                                  sidePixelPosition = (vPatternPosition.y + uPatternOrigin[patternStyleIndex].z) / uScalingFactor.x;
+                                                  vec4 position = vec4(vPosition, 1.0) + uOriginOffset;
+                                                  vec3 world = vPosition + uTileOrigin.xyz;
+                                                  vec3 up = normalize(world);
+                                                  vec3 elevation = sphereElevationOffset(world);
+                                                  position.xyz += elevation;
+                                                  terrainNormal = up;
+                                                  if (uTerrainDisplacement.x > 0.5) {
+                                                      // Match Metal's smooth, terrain-local blend normal.
+                                                      float step = 20.0 / 6378137.0;
+                                                      vec3 east = vec3(up.z, 0.0, -up.x) / max(length(up.xz), 0.0001);
+                                                      vec3 south = cross(east, up);
+                                                      float eastHigh = dot(sphereElevationOffset(up + east * step), up);
+                                                      float eastLow = dot(sphereElevationOffset(up - east * step), up);
+                                                      float southHigh = dot(sphereElevationOffset(up + south * step), up);
+                                                      float southLow = dot(sphereElevationOffset(up - south * step), up);
+                                                      terrainNormal = normalize(up - east * ((eastHigh - eastLow) / (2.0 * step))
+                                                                                   - south * ((southHigh - southLow) / (2.0 * step)));
+                                                  }
+                                                  terrainUp = up;
+                                                  terrainEnabled = uTerrainDisplacement.x;
+                                                  float height = dot(elevation, up) + uTerrainDisplacement.y;
+                                                  heightPosition = vec2(height / max(length(up.xz), 0.0001)) / uScalingFactor;
+                                                  gl_Position = uFrameUniforms.vpMatrix * position;
                                               }
            );
 }
@@ -95,11 +166,17 @@ std::string PolygonPatternGroup2dShaderOpenGl::getFragmentShader() {
                                               uniform vec2 uScalingFactor;
 
                                               in vec2 pixelPosition;
+                                              in float sidePixelPosition;
+                                              in vec3 terrainNormal;
+                                              in vec3 terrainUp;
+                                              in vec2 heightPosition;
+                                              flat in float terrainEnabled;
                                               flat in uint styleIndex;
 
+                                              uniform bool uDiscardTransparent;
                                               out vec4 fragmentColor;
 
-                                              void main() {
+                                              vec4 samplePattern(vec2 patternPosition) {
                                                   float opacity = opacities[int(styleIndex)];
                                                   if (opacity == 0.0) {
                                                       discard;
@@ -110,20 +187,20 @@ std::string PolygonPatternGroup2dShaderOpenGl::getFragmentShader() {
                                                           vec2(textureCoordinates[styleOffset + 2],
                                                                textureCoordinates[styleOffset + 3]) *
                                                           uTextureFactor;
-                                                  if (uvSize.x == 0.0 && uvSize.y == 0.0) {
-                                                      discard;
-                                                  }
                                                   vec2 uvOrig = vec2(textureCoordinates[styleOffset],
                                                                      textureCoordinates[styleOffset + 1]) *
                                                                 uTextureFactor;
                                                   float combined = textureCoordinates[styleOffset + 4];
-                                                  vec2 pixelSize = vec2(mod(combined, 65536.0), combined / 65536.0);
+                                                  if (combined == 0.0) {
+                                                      discard;
+                                                  }
+                                                  vec2 pixelSize = vec2(mod(combined, 65536.0), floor(combined / 65536.0));
                                                   vec4 resultColor = vec4(0.0, 0.0, 0.0, 0.0);
                                                   float scalingFactorFactor =
                                                           (uScalingFactor.x / uFrameUniforms.frameSpecs.x) - 1.0;
                                                   vec2 spacing = pixelSize * scalingFactorFactor;
                                                   vec2 totalSize = pixelSize + spacing;
-                                                  vec2 adjustedPixelPosition = pixelPosition + pixelSize * 0.5;
+                                                  vec2 adjustedPixelPosition = patternPosition + pixelSize * 0.5;
                                                   vec2 uvTot = mod(adjustedPixelPosition, totalSize);
 
                                                   int yIndex = int(mod(adjustedPixelPosition.y / totalSize.y, 2.0));
@@ -177,7 +254,31 @@ std::string PolygonPatternGroup2dShaderOpenGl::getFragmentShader() {
                                                       vec4 texColor = texture(uTextureSampler, texUv);
                                                       resultColor = texColor;
                                                   }
-                                                  fragmentColor = resultColor;
+                                                  // Bitmap textures (Android and web) are already premultiplied.
+                                                  return resultColor * opacity;
+                                              }
+
+                                              void main() {
+                                                  vec3 weights = vec3(0.0, 0.0, 1.0);
+                                                  if (terrainEnabled > 0.5) {
+                                                      vec3 up = normalize(terrainUp);
+                                                      vec3 east = vec3(up.z, 0.0, -up.x) / max(length(up.xz), 0.0001);
+                                                      vec3 south = cross(east, up);
+                                                      vec3 normal = normalize(terrainNormal);
+                                                      vec3 alignment = abs(vec3(dot(normal, east), dot(normal, south), dot(normal, up)));
+                                                      weights = max(alignment - 0.707, vec3(0.0));
+                                                      float total = weights.x + weights.y + weights.z;
+                                                      // Leave uncovered orientations transparent for this experiment.
+                                                      weights /= max(total, 1.0e-6);
+                                                  }
+                                                  vec4 color = samplePattern(pixelPosition) * weights.z;
+                                                  // Keep implicit texture derivatives outside slope-dependent branches.
+                                                  if (terrainEnabled > 0.5) {
+                                                      color += samplePattern(vec2(sidePixelPosition, heightPosition.y)) * weights.x;
+                                                      color += samplePattern(vec2(pixelPosition.x, heightPosition.x)) * weights.y;
+                                                  }
+                                                  if (uDiscardTransparent && color.a == 0.0) discard;
+                                                  fragmentColor = color;
                                               }
            ) :
            // Default Pattern Shader
@@ -190,11 +291,17 @@ std::string PolygonPatternGroup2dShaderOpenGl::getFragmentShader() {
                                               uniform float opacities[16];
 
                                               in vec2 pixelPosition;
+                                              in float sidePixelPosition;
+                                              in vec3 terrainNormal;
+                                              in vec3 terrainUp;
+                                              in vec2 heightPosition;
+                                              flat in float terrainEnabled;
                                               flat in uint styleIndex;
 
+                                              uniform bool uDiscardTransparent;
                                               out vec4 fragmentColor;
 
-                                              void main() {
+                                              vec4 samplePattern(vec2 patternPosition) {
                                                   float opacity = opacities[int(styleIndex)];
                                                   if (opacity == 0.0) {
                                                       discard;
@@ -205,22 +312,45 @@ std::string PolygonPatternGroup2dShaderOpenGl::getFragmentShader() {
                                                           vec2(textureCoordinates[styleOffset + 2],
                                                                textureCoordinates[styleOffset + 3]) *
                                                           uTextureFactor;
-                                                  if (uvSize.x == 0.0 && uvSize.y == 0.0) {
-                                                      discard;
-                                                  }
                                                   vec2 uvOrig = vec2(textureCoordinates[styleOffset],
                                                                      textureCoordinates[styleOffset + 1]) *
                                                                 uTextureFactor;
                                                   float combined = textureCoordinates[styleOffset + 4];
-                                                  vec2 pixelSize = vec2(mod(combined, 65536.0), combined / 65536.0);
-                                                  vec2 uv = mod(vec2(mod(pixelPosition.x, pixelSize.x),
-                                                                     mod(pixelPosition.y, pixelSize.y)) / pixelSize +
+                                                  if (combined == 0.0) {
+                                                      discard;
+                                                  }
+                                                  vec2 pixelSize = vec2(mod(combined, 65536.0), floor(combined / 65536.0));
+                                                  vec2 uv = mod(vec2(mod(patternPosition.x, pixelSize.x),
+                                                                     mod(patternPosition.y, pixelSize.y)) / pixelSize +
                                                                 vec2(1.0, 1.0), vec2(1.0, 1.0));
                                                   vec2 texUv = uvOrig + uvSize * uv;
                                                   vec4 color = texture(uTextureSampler, texUv);
 
-                                                  float a = color.a * opacity;
-                                                  fragmentColor = vec4(color.rgb * a, a);
+                                                  // Bitmap textures (Android and web) are already premultiplied.
+                                                  return color * opacity;
+                                              }
+
+                                              void main() {
+                                                  vec3 weights = vec3(0.0, 0.0, 1.0);
+                                                  if (terrainEnabled > 0.5) {
+                                                      vec3 up = normalize(terrainUp);
+                                                      vec3 east = vec3(up.z, 0.0, -up.x) / max(length(up.xz), 0.0001);
+                                                      vec3 south = cross(east, up);
+                                                      vec3 normal = normalize(terrainNormal);
+                                                      vec3 alignment = abs(vec3(dot(normal, east), dot(normal, south), dot(normal, up)));
+                                                      weights = max(alignment - 0.707, vec3(0.0));
+                                                      float total = weights.x + weights.y + weights.z;
+                                                      // Leave uncovered orientations transparent for this experiment.
+                                                      weights /= max(total, 1.0e-6);
+                                                  }
+                                                  vec4 color = samplePattern(pixelPosition) * weights.z;
+                                                  // Keep implicit texture derivatives outside slope-dependent branches.
+                                                  if (terrainEnabled > 0.5) {
+                                                      color += samplePattern(vec2(sidePixelPosition, heightPosition.y)) * weights.x;
+                                                      color += samplePattern(vec2(pixelPosition.x, heightPosition.x)) * weights.y;
+                                                  }
+                                                  if (uDiscardTransparent && color.a == 0.0) discard;
+                                                  fragmentColor = color;
                                               }
            );
 }

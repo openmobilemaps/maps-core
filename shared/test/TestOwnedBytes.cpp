@@ -12,6 +12,8 @@ TEST_CASE("OwnedBytes to unique ptr") {
         vec[0] = 9.0;
         vec[1] = 13.0;
         vec[2] = 19.0;
+        // The deleter must release the allocation even when capacity exceeds size.
+        vec.reserve(32);
         float* vecData = vec.data();
         ownedBytes = OwnedBytesHelper::fromVector(std::move(vec));
         CHECK(vec.data() == nullptr);

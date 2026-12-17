@@ -6,12 +6,17 @@
 
 #include "GeoJsonTypes.h"
 #include "GeoJsonParser.h"
+#include "GeobufParser.h"
+#include "Tiled2dMapVectorLayerLocalDataProviderInterface.h"
 
+#include "CoordinateSystemIdentifiers.h"
 #include "LoaderInterface.h"
 #include "LoaderHelper.h"
 #include "StringInterner.h"
 
+#include <algorithm>
 #include <cmath>
+#include <limits>
 #include <unordered_map>
 
 struct TileOptions {
@@ -25,7 +30,16 @@ struct TileOptions {
     uint32_t buffer = 64;
 };
 
+enum class GeoDataFormat { GeoJson, Geobuf };
+
 struct Options : TileOptions {
+    GeoDataFormat dataFormat = GeoDataFormat::GeoJson;
+
+    // coordinate system used by the source GeoJSON
+    int32_t sourceCoordinateSystemIdentifier = CoordinateSystemIdentifiers::EPSG4326();
+
+    bool lineMetrics = false;
+
     // min zoom to will be visible
     uint8_t minZoom = 0;
 
@@ -46,6 +60,7 @@ inline uint64_t toID(uint8_t z, uint32_t x, uint32_t y) {
 class GeoJSONVT: public GeoJSONVTInterface, public std::enable_shared_from_this<GeoJSONVT> {
 private:
     std::weak_ptr<StringInterner> stringTable;
+    uint64_t loadGeneration = 0;
 
 public:
     Options options;
@@ -56,7 +71,7 @@ public:
               const std::shared_ptr<StringInterner> &stringTable,
               const Options &options_ = Options())
         : options(options_)
-        , loadingResult(DataLoaderResult(std::nullopt, std::nullopt, LoaderStatus::OK, std::nullopt))
+        , loadingResult(DataLoaderResult(std::nullopt, std::nullopt, LoaderStatus::OK, std::nullopt, nullptr))
         , stringTable(stringTable) {
         initialize(geoJson);
     }
@@ -83,6 +98,8 @@ public:
     WeakActor<GeoJSONTileDelegate> delegate;
 
     void load(bool fromLocal = true) {
+        std::lock_guard<std::recursive_mutex> lock(mutex);
+        const auto generation = loadGeneration;
         auto weakSelf = weak_from_this();
 
         std::shared_ptr<::djinni::Future<::DataLoaderResult>> jsonLoaderFuture = nullptr;
@@ -92,10 +109,12 @@ public:
             jsonLoaderFuture = std::make_shared<::djinni::Future<::DataLoaderResult>>(LoaderHelper::loadDataAsync(geoJsonUrl, std::nullopt, loaders));
         }
 
-        jsonLoaderFuture->then([weakSelf, fromLocal](auto resultFuture){
+        jsonLoaderFuture->then([weakSelf, fromLocal, generation](auto resultFuture){
 
             auto self = weakSelf.lock();
             if (!self) return;
+            std::lock_guard<std::recursive_mutex> lock(self->mutex);
+            if (generation != self->loadGeneration) return;
             auto strongStringTable = self->stringTable.lock();
             if (!strongStringTable) return;
             auto result = resultFuture.get();
@@ -106,22 +125,25 @@ public:
                 // if we fail to load from local provider we try to load from remote
                 if (fromLocal) {
                     self->load(false);
+                    return;
                 }
                 else {
                     std::lock_guard<std::recursive_mutex> lock(self->mutex);
-                    self->loadingResult = DataLoaderResult(std::nullopt, std::nullopt, result.status, result.errorCode);
+                    self->loadingResult = DataLoaderResult(std::nullopt, std::nullopt, result.status, result.errorCode, nullptr);
                     self->delegate.message(MFN(&GeoJSONTileDelegate::failedToLoad));
                 }
             } else {
-                auto string = std::string((char*)result.data->buf(), result.data->len());
-                nlohmann::json json;
                 try {
-                    json = nlohmann::json::parse(string, nullptr, true, true);
-                    auto geoJson = GeoJsonParser::getGeoJson(json, *strongStringTable);
+                    if (!result.data) throw std::runtime_error("Missing source data");
+                    const auto bytes = std::as_bytes(std::span{result.data->buf(), result.data->len()});
+                    auto geoJson = self->options.dataFormat == GeoDataFormat::Geobuf
+                        ? GeobufParser::getGeoJson(bytes, *strongStringTable)
+                        : GeoJsonParser::getGeoJsonFromString(
+                            std::string_view(reinterpret_cast<const char *>(bytes.data()), bytes.size()), *strongStringTable);
                     if (geoJson) {
                         self->initialize(geoJson);
                         std::lock_guard<std::recursive_mutex> lock(self->mutex);
-                        self->loadingResult = DataLoaderResult(std::nullopt, std::nullopt, result.status, result.errorCode);
+                        self->loadingResult = DataLoaderResult(std::nullopt, std::nullopt, result.status, result.errorCode, nullptr);
 
                         if (self->delegate) {
                             // avoid call to null-delegate
@@ -130,11 +152,11 @@ public:
                         }
                     }
                 }
-                catch (nlohmann::json::parse_error &ex) {
+                catch (const std::exception &ex) {
                     std::lock_guard<std::recursive_mutex> lock(self->mutex);
-                    self->loadingResult = DataLoaderResult(std::nullopt, std::nullopt, LoaderStatus::ERROR_OTHER, "parse error");
-                    LogError <<= "Unable to parse geoJson";
-                    return;
+                    self->loadingResult = DataLoaderResult(std::nullopt, std::nullopt, LoaderStatus::ERROR_OTHER, "parse error", nullptr);
+                    LogError << "Unable to parse vector source: " <<= ex.what();
+                    if (self->delegate) self->delegate.message(MFN(&GeoJSONTileDelegate::failedToLoad));
                 }
             }
             self->loaders.clear();
@@ -144,26 +166,24 @@ public:
     }
 
     void initialize(const std::shared_ptr<GeoJson> &geoJson) {
-        // If the GeoJSON contains only points, there is no need to split it into smaller tiles,
-        // as there are no opportunities for simplification, merging, or meaningful point reduction.
-        if (geoJson->hasOnlyPoints) {
-            options.maxZoom = options.minZoom;
-        }
-
         const uint32_t z2 = 1u << options.maxZoom;
 
-        convert(geoJson->geometries, (options.tolerance / options.extent) / z2);
+        convert(geoJson->geometries, (options.tolerance / options.extent) / z2, options.sourceCoordinateSystemIdentifier, options.lineMetrics);
 
+        indexPointFeatures(*geoJson);
         splitTile(geoJson->geometries, 0, 0, 0);
     }
 
     void setDelegate(const WeakActor<GeoJSONTileDelegate> delegate) override {
         this->delegate = delegate;
         std::lock_guard<std::recursive_mutex> lock(mutex);
-        if (loadingResult) {
-            delegate.message(MFN(&GeoJSONTileDelegate::didLoad), options.maxZoom);
+        if (loadingResult && delegate) {
+            if (loadingResult->status == LoaderStatus::OK) delegate.message(MFN(&GeoJSONTileDelegate::didLoad), options.maxZoom);
+            else delegate.message(MFN(&GeoJSONTileDelegate::failedToLoad));
         }
     }
+
+    bool hasLineMetrics() const override { return options.lineMetrics; }
 
     uint8_t getMinZoom() override {
         return options.minZoom;
@@ -176,25 +196,28 @@ public:
 	void reload(const std::vector<std::shared_ptr<::LoaderInterface>> &loaders) override {
         std::lock_guard<std::recursive_mutex> lock(mutex);
         auto self = shared_from_this();
+        ++loadGeneration;
         self->loadingResult = std::nullopt;
         self->loaders = loaders;
         self->tiles.clear();
+        self->pointFeatures.clear();
+        self->pointIndex = std::vector<PointIndexEntry>{};
         load();
     }
 
     void reload(const std::shared_ptr<GeoJson> &geoJson) override {
-        // If the GeoJSON contains only points, there is no need to split it into smaller tiles,
-        // as there are no opportunities for simplification, merging, or meaningful point reduction.
-        if (geoJson->hasOnlyPoints) {
-            options.maxZoom = options.minZoom;
-        }
-
+        std::lock_guard<std::recursive_mutex> lock(mutex);
         const uint32_t z2 = 1u << options.maxZoom;
 
-        convert(geoJson->geometries, (options.tolerance / options.extent) / z2);
+        convert(geoJson->geometries, (options.tolerance / options.extent) / z2, options.sourceCoordinateSystemIdentifier, options.lineMetrics);
 
         tiles.clear();
+        indexPointFeatures(*geoJson);
         splitTile(geoJson->geometries, 0, 0, 0);
+        ++loadGeneration;
+        loadingResult = DataLoaderResult(std::nullopt, std::nullopt, LoaderStatus::OK, std::nullopt, nullptr);
+        resolveAllWaitingPromises();
+        if (delegate) delegate.message(MFN(&GeoJSONTileDelegate::didLoad), options.maxZoom);
     }
 
 
@@ -206,7 +229,7 @@ public:
     void waitIfNotLoaded(std::shared_ptr<::djinni::Promise<std::shared_ptr<DataLoaderResult>>> promise) override {
         std::lock_guard<std::recursive_mutex> lock(mutex);
         if (loadingResult) {
-            promise->setValue(std::make_shared<DataLoaderResult>(std::nullopt, std::nullopt, loadingResult->status, loadingResult->errorCode));
+            promise->setValue(std::make_shared<DataLoaderResult>(std::nullopt, std::nullopt, loadingResult->status, loadingResult->errorCode, nullptr));
         } else {
             waitingPromises.push_back(promise);
         }
@@ -222,7 +245,7 @@ public:
 
         auto it = tiles.find(id);
         if (it != tiles.end())
-            return it->second.tile;
+            return it->second.computeTile();
 
         it = findParent(z, x, y);
 
@@ -237,7 +260,7 @@ public:
 
         it = tiles.find(id);
         if (it != tiles.end())
-            return it->second.tile;
+            return it->second.computeTile();
 
         it = findParent(z, x, y);
         if (it == tiles.end())
@@ -246,8 +269,69 @@ public:
         return emptyTile;
     }
 
+
+    std::vector<std::shared_ptr<GeoJsonGeometry>> getTileFeatures(uint8_t z, uint32_t x, uint32_t y) override {
+        if (pointFeatures.empty()) return getTile(z, x, y).getFeatures();
+        if (z > options.maxZoom)
+            throw std::runtime_error("Requested zoom higher than maxZoom: " + std::to_string(z));
+        const uint32_t z2 = 1u << z;
+        x %= z2;
+        const auto &root = tiles.at(toID(0, 0, 0));
+        const double buffer = double(options.buffer) / options.extent;
+        std::vector<std::shared_ptr<GeoJsonGeometry>> features;
+        if (z == 0) {
+            features = pointFeatures;
+        } else {
+            const double minX = (x - buffer) / z2, maxX = (x + 1 + buffer) / z2;
+            const double minY = (y - buffer) / z2, maxY = (y + 1 + buffer) / z2;
+            auto first = std::lower_bound(pointIndex.begin(), pointIndex.end(), minX,
+                [](const PointIndexEntry &entry, double x) { return entry.maxXThroughHere < x; });
+            std::vector<size_t> matches;
+            for (auto it = first; it != pointIndex.end() && it->minX < maxX; ++it) {
+                const auto &feature = pointFeatures[it->featureIndex];
+                if (feature->bboxMax.x >= minX && feature->bboxMax.y >= minY && feature->bboxMin.y < maxY)
+                    matches.push_back(it->featureIndex);
+            }
+            // Tile feature order affects drawing and symbol placement; retain source order.
+            std::sort(matches.begin(), matches.end());
+            features.reserve(matches.size());
+            for (size_t index : matches) features.push_back(pointFeatures[index]);
+            // MultiPoints can cross tile boundaries, so keep the existing buffered clipping.
+            features = clip<0>(features, minX, maxX, root.bboxMin.x, root.bboxMax.x);
+            features = clip<1>(features, minY, maxY, root.bboxMin.y, root.bboxMax.y);
+        }
+        InternalTile tile(features, z, x, y, options.extent,
+                          z == options.maxZoom ? 0 : options.tolerance / (z2 * options.extent));
+        tile.computeTile();
+        return std::move(tile.tile.features);
+    }
+
 private:
+    struct PointIndexEntry {
+        double minX;
+        double maxXThroughHere;
+        size_t featureIndex;
+    };
+    std::vector<std::shared_ptr<GeoJsonGeometry>> pointFeatures;
+    std::vector<PointIndexEntry> pointIndex;
     std::unordered_map<uint64_t, InternalTile> tiles;
+
+    void indexPointFeatures(const GeoJson &geoJson) {
+        pointFeatures = geoJson.hasOnlyPoints ? geoJson.geometries : std::vector<std::shared_ptr<GeoJsonGeometry>>{};
+        std::vector<PointIndexEntry> index;
+        index.reserve(pointFeatures.size());
+        for (size_t i = 0; i < pointFeatures.size(); ++i)
+            index.push_back({pointFeatures[i]->bboxMin.x, pointFeatures[i]->bboxMax.x, i});
+        std::sort(index.begin(), index.end(),
+            [](const auto &a, const auto &b) { return a.minX < b.minX; });
+        // Prefix maxima keep MultiPoints that start west of a query but extend into it.
+        double maxX = -std::numeric_limits<double>::infinity();
+        for (auto &entry : index) {
+            maxX = std::max(maxX, entry.maxXThroughHere);
+            entry.maxXThroughHere = maxX;
+        }
+        pointIndex = std::move(index);
+    }
 
     std::unordered_map<uint64_t, InternalTile>::iterator findParent(const uint8_t z, const uint32_t x, const uint32_t y) {
         uint8_t z0 = z;
@@ -295,8 +379,10 @@ private:
 
         //if it's the first-pass tiling
         if (cz == 0u) {
-            // stop tiling if we reached max zoom, or if the tile is too simple
-            if (z > options.minZoom && (z == options.indexMaxZoom || tile.tile.num_points <= options.indexMaxPoints)) {
+            // Owning point access selects directly from the root; keep its source for legacy drilldown.
+            // High minZoom or large feeds must not eagerly allocate an index that rendering never uses.
+            if (!pointFeatures.empty() || z == options.maxZoom || (z >= options.minZoom &&
+                (z >= options.indexMaxZoom || tile.tile.num_points <= options.indexMaxPoints))) {
                 tile.source_features = geometries;
                 return;
             }
@@ -345,12 +431,12 @@ private:
 
     void resolveAllWaitingPromises() {
         std::lock_guard<std::recursive_mutex> lock(mutex);
-        for (const auto promise: waitingPromises) {
+        for (const auto &promise: waitingPromises) {
             if (loadingResult) {
-                promise->setValue(std::make_shared<DataLoaderResult>(std::nullopt, std::nullopt, loadingResult->status, loadingResult->errorCode));
+                promise->setValue(std::make_shared<DataLoaderResult>(std::nullopt, std::nullopt, loadingResult->status, loadingResult->errorCode, nullptr));
             }
             else {
-                promise->setValue(std::make_shared<DataLoaderResult>(std::nullopt, std::nullopt, LoaderStatus::ERROR_OTHER, std::nullopt));
+                promise->setValue(std::make_shared<DataLoaderResult>(std::nullopt, std::nullopt, LoaderStatus::ERROR_OTHER, std::nullopt, nullptr));
             }
         }
         waitingPromises.clear();

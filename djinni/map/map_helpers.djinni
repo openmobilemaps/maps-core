@@ -15,7 +15,7 @@ error_manager = interface +c
     remove_error_listener(listener: error_manager_listener);
 }
 
-error_manager_listener = interface +c +j +o
+error_manager_listener = interface +c +j +o +w
 {
     on_tiled_layer_error_state_changed(errors: list<tiled_layer_error>);
 }

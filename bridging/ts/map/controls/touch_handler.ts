@@ -39,6 +39,12 @@ export interface /*record*/ TouchEvent {
     pointers: Array<Vec2F>;
     scrollDelta: number;
     touchAction: TouchAction;
+    /**
+     * Present only for direct touchscreen input: pixels per logical point (iOS points, Android dp, web CSS pixels).
+     * UP carries the remaining active pointers; CANCEL ends the complete stream.
+     * Absent for mouse, trackpad and legacy callers; these keep the existing transform behavior.
+     */
+    directTouchScale?: number;
 }
 
 export enum TouchAction {

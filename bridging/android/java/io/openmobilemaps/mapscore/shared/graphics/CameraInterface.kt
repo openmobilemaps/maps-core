@@ -14,6 +14,8 @@ abstract class CameraInterface {
 
     abstract fun getOrigin(): io.openmobilemaps.mapscore.shared.graphics.common.Vec3D
 
+    abstract fun getLogarithmicDepthSettings(): LogarithmicDepthSettings
+
     abstract fun viewportSizeChanged()
 
     public class CppProxy : CameraInterface {
@@ -48,6 +50,12 @@ abstract class CameraInterface {
             return native_getOrigin(this.nativeRef)
         }
         private external fun native_getOrigin(_nativeRef: Long): io.openmobilemaps.mapscore.shared.graphics.common.Vec3D
+
+        override fun getLogarithmicDepthSettings(): LogarithmicDepthSettings {
+            assert(!this.destroyed.get()) { error("trying to use a destroyed object") }
+            return native_getLogarithmicDepthSettings(this.nativeRef)
+        }
+        private external fun native_getLogarithmicDepthSettings(_nativeRef: Long): LogarithmicDepthSettings
 
         override fun viewportSizeChanged() {
             assert(!this.destroyed.get()) { error("trying to use a destroyed object") }

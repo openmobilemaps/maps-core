@@ -10,6 +10,7 @@
 
 #include "Polygon2dTessellatedOpenGl.h"
 #include "OpenGlHelper.h"
+#include "TextureHolderInterface.h"
 #include <cstring>
 #include <cmath>
 
@@ -27,6 +28,11 @@ void Polygon2dTessellatedOpenGl::setSubdivisionFactor(int32_t factor) {
     if (factor != subdivisionFactor) {
         subdivisionFactor = factor;
     }
+}
+
+void Polygon2dTessellatedOpenGl::setScreenSpaceDepthTestEnabled(bool enabled) {
+    std::lock_guard<std::recursive_mutex> lock(dataMutex);
+    screenSpaceDepthTestEnabled = enabled;
 }
 
 void Polygon2dTessellatedOpenGl::setVertices(const ::SharedBytes & vertices_, const ::SharedBytes & indices_, const ::Vec3D & origin, bool is3d) {
@@ -110,6 +116,7 @@ void Polygon2dTessellatedOpenGl::prepareGlData(int program) {
     originHandle = glGetUniformLocation(program, "uOrigin");
     is3dHandle = glGetUniformLocation(program, "uIs3d");
 
+
     glDataBuffersGenerated = true;
 }
 
@@ -132,6 +139,12 @@ void Polygon2dTessellatedOpenGl::removeGlBuffers() {
 
 void Polygon2dTessellatedOpenGl::setIsInverseMasked(bool inversed) { isMaskInversed = inversed; }
 
+void Polygon2dTessellatedOpenGl::setTerrainDisplacement(bool enabled, float heightOffset) {
+    std::lock_guard<std::recursive_mutex> lock(dataMutex);
+    terrainDisplacementEnabled = enabled;
+    terrainDisplacementOffset = heightOffset;
+}
+
 void Polygon2dTessellatedOpenGl::render(const std::shared_ptr<::RenderingContextInterface> &context, const RenderPassConfig &renderPass,
                                         int64_t vpMatrix, int64_t mMatrix, const ::Vec3D &origin, bool isMasked,
                                         double screenPixelAsRealMeterFactor, bool isScreenSpaceCoords) {
@@ -144,32 +157,27 @@ void Polygon2dTessellatedOpenGl::render(const std::shared_ptr<::RenderingContext
 
     std::shared_ptr<OpenGlContext> openGlContext = std::static_pointer_cast<OpenGlContext>(context);
 
-    GLuint stencilMask = 0;
-    GLuint validTarget = 0;
-    GLenum zpass = GL_KEEP;
-    if (isMasked) {
-        if (renderPass.stencilReadMask != 0) {
-            stencilMask = static_cast<GLuint>(renderPass.stencilReadMask);
-            validTarget = static_cast<GLuint>(renderPass.stencilReadReference);
-        } else {
-            stencilMask += 128;
-            validTarget = isMaskInversed ? 0 : 128;
-        }
-    }
-    if (renderPass.isPassMasked) {
-        stencilMask |= 127;
-        zpass = GL_INCR;
+    const bool hasElevation = terrainDisplacementEnabled;
+    if (hasElevation) {
+        // Android goes beyond iOS parity here: draped tessellated polygons are depth-tested
+        // (read-only) and depth-biased against the terrain mesh to avoid z-fighting.
+        enableElevationDepthTest();
+        setElevationPolygonOffset(true, -4.0f, -4.0f);
     }
 
-    if (stencilMask != 0) {
-        glStencilMask(0xFF);
-        glStencilFunc(GL_EQUAL, validTarget, stencilMask);
-        glStencilOp(GL_KEEP, GL_KEEP, zpass);
-    }
+    applyMaskStencilState(isMasked, renderPass, isMaskInversed);
 
     glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
 
+    const bool readsScreenDepth = screenSpaceDepthTestEnabled && isScreenSpaceCoords && !isMasked && !renderPass.isPassMasked;
+    if (readsScreenDepth) enableElevationDepthTest();
     drawPolygon(openGlContext, program, vpMatrix, mMatrix, origin, isScreenSpaceCoords);
+    if (readsScreenDepth) disableDepthTest();
+
+    if (hasElevation) {
+        setElevationPolygonOffset(false, 0.0f, 0.0f);
+        disableDepthTest();
+    }
 }
 
 void Polygon2dTessellatedOpenGl::drawPolygon(const std::shared_ptr<::RenderingContextInterface> &context, int program, int64_t vpMatrix,
@@ -194,6 +202,8 @@ void Polygon2dTessellatedOpenGl::drawPolygon(const std::shared_ptr<::RenderingCo
     glUniform4f(originHandle, origin.x, origin.y, origin.z, 0.0);
 
     glUniform1i(is3dHandle, is3d);
+
+    std::static_pointer_cast<OpenGlContext>(context)->bindTerrainField(program, terrainDisplacementEnabled, terrainDisplacementOffset);
 
     glDrawElements(GL_PATCHES, (unsigned short)indices.size(), GL_UNSIGNED_SHORT, nullptr);
 

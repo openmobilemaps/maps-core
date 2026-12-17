@@ -11,6 +11,14 @@ actual class KMLineGroupShaderInterface actual public constructor(
     internal val nativeHandle: Any = nativeHandle
     private val native = nativeHandle as LineGroupShaderInterface
 
+    actual fun setGradient(colors: io.openmobilemaps.mapscore.kmp.KMSharedBytes) {
+        native.setGradient(colors.asPlatform())
+    }
+
+    actual fun setLineTrim(properties: io.openmobilemaps.mapscore.kmp.KMSharedBytes) {
+        native.setLineTrim(properties.asPlatform())
+    }
+
     actual fun setStyles(styles: io.openmobilemaps.mapscore.kmp.KMSharedBytes) {
         native.setStyles(styles.asPlatform())
     }

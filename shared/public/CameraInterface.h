@@ -6,6 +6,8 @@
 #include "Vec3D.h"
 #include <vector>
 
+struct LogarithmicDepthSettings;
+
 class CameraInterface {
 public:
     virtual ~CameraInterface() = default;
@@ -15,6 +17,8 @@ public:
     virtual double getScalingFactor() = 0;
 
     virtual ::Vec3D getOrigin() = 0;
+
+    virtual LogarithmicDepthSettings getLogarithmicDepthSettings() = 0;
 
     virtual void viewportSizeChanged() = 0;
 };

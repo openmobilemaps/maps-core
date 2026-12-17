@@ -10,6 +10,15 @@
 
 - (void)setStyle:(nonnull MCRasterShaderStyle *)style;
 
+/**
+ * Draped over a terrain depth written by another object (the terrain-following background of a
+ * vector style): the fragments pass the depth test within toleranceMeters behind that surface and,
+ * with writesDepth false, leave the depth buffer untouched, so draped layers cannot fight each other.
+ * Default: writes depth, no tolerance.
+ */
+- (void)setDrapedDepth:(BOOL)writesDepth
+       toleranceMeters:(float)toleranceMeters;
+
 - (nullable id<MCShaderProgramInterface>)asShaderProgramInterface;
 
 @end

@@ -15,6 +15,7 @@
 #include "CoordinateConverterInterface.h"
 #include "CoordinateSystemIdentifiers.h"
 #include "MapCoordinateSystem.h"
+#include "TrigonometryLUT.h"
 
 // Convert EPSG:3857 coordinates to the unit sphere in polar coordinates (0/0/EARTH_RADIUS maps to 0/0/1)
 class EPSG3857ToUnitSphereConverter : public CoordinateConverterInterface {
@@ -24,7 +25,7 @@ public:
     virtual Coord convert(const Coord &coordinate) override {
 
         const double lon = (coordinate.x * 180.0 / 20037508.34);
-        const double lat = atan(exp(coordinate.y * M_PI / 20037508.34)) * 360.0 / M_PI - 90.0;
+        const double lat = lut::atanExp(coordinate.y * M_PI / 20037508.34) * 360.0 / M_PI - 90.0;
 
         const double phi = (lon - 180.0) * M_PI / 180.0; // [-2 * pi, 0)
         const double th = (lat - 90.0) * M_PI / 180.0; // [0, -pi]

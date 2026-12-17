@@ -1,10 +1,15 @@
 #include "Value.h"
+#include "FeatureValueEvaluator.h"
 
 #include <catch2/benchmark/catch_benchmark.hpp>
 #include <catch2/catch_get_random_seed.hpp>
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 
+#include <array>
+#include <atomic>
+#include <barrier>
+#include <future>
 #include <vector>
 
 TEST_CASE("GetPropertyValue tests", "[GetPropertyValue]") {
@@ -44,6 +49,41 @@ TEST_CASE("StaticValue tests", "[StaticValue]") {
         StaticValue value(int64_t(42));
         REQUIRE(std::get<int64_t>(value.evaluate(context)) == 42);
     }
+}
+
+TEST_CASE("Tile workers initialize a static style value once", "[FeatureValueEvaluator]") {
+    struct CountingValue : StaticValue {
+        using StaticValue::StaticValue;
+        mutable std::atomic<int> evaluations{0};
+
+        ValueVariant evaluate(const EvaluationContext &context, std::type_index type) const override {
+            ++evaluations;
+            return StaticValue::evaluate(context, type);
+        }
+    };
+
+    const std::vector<float> trim{0.2f, 0.75f};
+    auto expression = std::make_shared<CountingValue>(trim);
+    FeatureValueEvaluator<std::vector<float>> evaluator(expression);
+    const EvaluationContext context(0, 1, nullptr, nullptr);
+    std::array<std::future<std::vector<float>>, 4> workers;
+    std::barrier start(workers.size());
+    for (auto &worker : workers) {
+        worker = std::async(std::launch::async, [&] {
+            start.arrive_and_wait();
+            return evaluator.getResult(context, {}).value;
+        });
+    }
+    for (auto &worker : workers) {
+        CHECK(worker.get() == trim);
+    }
+    CHECK(expression->evaluations.load() == 1);
+
+    auto copy = evaluator;
+    evaluator.updateValue(std::make_shared<StaticValue>(std::vector<float>{0, 1}));
+    CHECK(evaluator.getResult(context, {}).value == std::vector<float>{0, 1});
+    CHECK(copy.getResult(context, {}).value == trim);
+    CHECK(expression->evaluations.load() == 2);
 }
 
 TEST_CASE("ToStringValue tests", "[ToStringValue]") {
@@ -116,6 +156,7 @@ TEST_CASE("InterpolatedValue Test", "[InterpolatedValue]") {
 
     InterpolatedValue interpolatedValue(1.0, steps);
     REQUIRE(std::get<double>(interpolatedValue.evaluate(context)) == 5.0);
+    REQUIRE(interpolatedValue.evaluate<double>(context) == 5.0);
 }
 
 TEST_CASE("BezierInterpolatedValue Test", "[BezierInterpolatedValue]") {
@@ -139,6 +180,23 @@ TEST_CASE("StepValue Test", "[StepValue]") {
 
     StepValue stepValue(compareValue, stops, defaultValue);
     REQUIRE(std::get<double>(stepValue.evaluate(context)) == 0.0);
+}
+
+TEST_CASE("Zoom steps preserve stop boundaries and support unordered thresholds", "[StepValue]") {
+    auto literal = [](int64_t value) { return std::make_shared<StaticValue>(value); };
+    auto zoom = std::make_shared<ZoomValue>();
+    StepValue step(zoom, {{literal(4), literal(1)}, {literal(4), literal(2)}, {literal(8), literal(3)}}, literal(0));
+    auto evaluate = [](const Value &value, double z) {
+        return value.evaluate<int64_t>(EvaluationContext(z, 1, nullptr, nullptr));
+    };
+    CHECK(evaluate(step, 3.9) == 0);
+    CHECK(evaluate(step, 4.0) == 2);
+    CHECK(evaluate(*step.clone(), 7.9) == 2);
+    CHECK(evaluate(step, 8.0) == 3);
+    CHECK(step.evaluate<int64_t>(EvaluationContext(1, nullptr, nullptr)) == 3);
+
+    StepValue unordered(zoom, {{literal(8), literal(1)}, {literal(4), literal(2)}}, literal(0));
+    CHECK(evaluate(unordered, 6.0) == 0);
 }
 
 TEST_CASE("CaseValue Test", "[CaseValue]") {
@@ -194,6 +252,28 @@ TEST_CASE("MatchValue Test", "[MatchValue]") {
     REQUIRE(std::get<std::string>(matchValue.evaluate(context)) == "value");
 }
 
+TEST_CASE("Large string matches keep the first duplicate and the original fallback", "[MatchValue]") {
+    auto strings = ValueKeys::newStringInterner();
+    auto key = strings.add("label");
+    auto feature = std::make_shared<FeatureContext>();
+    const EvaluationContext context(0, 1, feature, nullptr);
+    std::vector<std::pair<ValueVariant, std::shared_ptr<Value>>> branches;
+    for (int64_t i = 0; i < 32; ++i) {
+        branches.emplace_back(std::to_string(i), std::make_shared<StaticValue>(i));
+    }
+    branches.emplace_back("31", std::make_shared<StaticValue>(int64_t(99)));
+    MatchValue match(std::make_shared<GetPropertyValue>(key), branches, std::make_shared<StaticValue>(int64_t(-1)));
+    auto clone = match.clone();
+
+    feature->propertiesMap = {{key, std::string("31")}};
+    CHECK(match.evaluate<int64_t>(context) == 31);
+    CHECK(clone->evaluate<int64_t>(context) == 31);
+    feature->propertiesMap = {{key, int64_t(31)}};
+    CHECK(match.evaluate<int64_t>(context) == -1);
+    feature->propertiesMap.clear();
+    CHECK(match.evaluate<int64_t>(context) == -1);
+}
+
 TEST_CASE("PropertyFilter Test", "[PropertyFilter]") {
     StringInterner stringTable = ValueKeys::newStringInterner();
     auto key = stringTable.add("key");
@@ -246,6 +326,18 @@ TEST_CASE("PropertyCompareValue Test", "[PropertyCompareValue]") {
 
     PropertyCompareValue propertyCompareValue(lhs, rhs, PropertyCompareType::LESS);
     REQUIRE(std::get<bool>(propertyCompareValue.evaluate(context)) == true);
+}
+
+TEST_CASE("ValueVariant inequality preserves type distinctions", "[ValueVariant]") {
+    const ValueVariant zero = int64_t{0};
+    const ValueVariant boolean = false;
+    const ValueVariant floating = 0.0;
+    CHECK(zero != boolean);
+    CHECK(boolean != zero);
+    CHECK(zero != floating);
+    CHECK_FALSE(zero != ValueVariant{int64_t{0}});
+    CHECK(ValueVariantCompareHelper::compare(zero, boolean, PropertyCompareType::NOTEQUAL));
+    CHECK_FALSE(ValueVariantCompareHelper::compare(zero, floating, PropertyCompareType::NOTEQUAL));
 }
 
 TEST_CASE("InFilter Test", "[InFilter]") {
@@ -505,4 +597,39 @@ TEST_CASE("StepTransposedMatchValue Test", "[StepTransposedMatchValue]") {
         REQUIRE_THAT(std::get<double>(cloned->evaluate(context)), Catch::Matchers::WithinAbs(1.0, 1e-9));
         REQUIRE(value->isEqual(cloned));
     }
+}
+
+TEST_CASE("Feature-state snapshots interpolate evaluated values without choosing a state key", "[feature-state]") {
+    auto strings = ValueKeys::newStringInterner();
+    auto state = std::make_shared<Tiled2dMapVectorStateManager>(strings);
+    auto feature = std::make_shared<FeatureContext>(vtzero::GeomType::POINT, FeatureContext::mapType{}, 42);
+    const EvaluationContext context(12, 1, feature, state);
+    const auto number = [](double value) { return VectorLayerFeatureInfoValue({}, value, {}, {}, {}, {}, {}); };
+    const auto first = state->snapshot(42);
+    state->setFeatureState("42", {{"temperature", number(20)}});
+    const auto second = state->snapshot(42);
+    state->setFeatureState("42", {{"temperature", number(100)}});
+    const auto third = state->snapshot(42);
+    auto transition = std::make_shared<FeatureStateTransition>();
+    FeatureValueEvaluator<double> evaluator(std::make_shared<FeatureStateValue>(strings.add("temperature")));
+    evaluator.stateTransition = transition;
+    transition->endpoints = {{first, .5}, {second, .5}};
+    REQUIRE(evaluator.getResult(context, 0).value == 10);
+    // Retarget at the visible mixture, rather than restarting at either previous endpoint.
+    transition->endpoints = {{first, .25}, {second, .25}, {third, .5}};
+    REQUIRE(evaluator.getResult(context, 0).value == 55);
+    state->setFeatureState("42", {});
+    REQUIRE(second->getFeatureState(42).size() == 1);
+    REQUIRE(state->getFeatureState(42).empty());
+    transition->endpoints = {{state->snapshot(42), 1}};
+    REQUIRE(evaluator.getResult(context, 0).value == 0);
+    evaluator.stateTransition.reset();
+    state->setFeatureState("42", {{"temperature", number(7)}});
+    REQUIRE(evaluator.getResult(context, 0).value == 7);
+    const auto color = FeatureStateTransition::blend(Color(0, .2, .4, .6), Color(1, .4, .8, 1), .5);
+    REQUIRE_THAT(color.r, Catch::Matchers::WithinAbs(.5, .0001));
+    REQUIRE_THAT(color.a, Catch::Matchers::WithinAbs(.8, .0001));
+    const auto offset = FeatureStateTransition::blend(Vec2F(0, 10), Vec2F(8, -2), .25);
+    REQUIRE(offset.x == 2);
+    REQUIRE(offset.y == 7);
 }

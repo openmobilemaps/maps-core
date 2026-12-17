@@ -1,0 +1,162 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+usage() {
+    cat <<'EOF'
+Usage: omm-render [wrapper options] [--] <omm-render options>
+
+Builds a native-architecture Linux OpenGL renderer image when necessary and
+runs it through Docker. Rendering arguments are forwarded unchanged.
+
+Wrapper options:
+  --docker-build <mode>     auto (cached), true (bypass Docker layers), or false (reuse image)
+  --docker-platform <value> use linux/arm64 or linux/amd64 instead of host default
+  --docker-image <name>     override the local image name
+  --docker-mount <path>     mount an additional host path at the same container path
+  --wrapper-help            show this help
+
+The current working directory is always mounted at the same absolute path. Keep
+relative input and output paths below it, or add another path with --docker-mount.
+EOF
+}
+
+if ! command -v docker >/dev/null 2>&1; then
+    echo "Docker is required." >&2
+    exit 1
+fi
+
+script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+repository_root="$(cd -- "$script_dir/../../.." && pwd)"
+dockerfile="$repository_root/maps-core/jvm/docker/omm-render.Dockerfile"
+revision="$(git -C "$repository_root" rev-parse --short=12 HEAD 2>/dev/null || printf 'local')"
+case "$(uname -m)" in
+    arm64 | aarch64)
+        default_platform=linux/arm64
+        ;;
+    x86_64 | amd64)
+        default_platform=linux/amd64
+        ;;
+    *)
+        echo "Unsupported host architecture: $(uname -m)" >&2
+        exit 1
+        ;;
+esac
+docker_platform="${MAP_RENDER_CLI_DOCKER_PLATFORM:-$default_platform}"
+image_name="${MAP_RENDER_CLI_DOCKER_IMAGE:-}"
+docker_build=auto
+additional_mounts=()
+
+while (( $# > 0 )); do
+    case "$1" in
+        --docker-build)
+            if (( $# < 2 )); then
+                echo "--docker-build requires auto, true, or false" >&2
+                exit 2
+            fi
+            docker_build="$2"
+            shift 2
+            ;;
+        --docker-platform)
+            if (( $# < 2 )); then
+                echo "--docker-platform requires a value" >&2
+                exit 2
+            fi
+            docker_platform="$2"
+            shift 2
+            ;;
+        --docker-image)
+            if (( $# < 2 )); then
+                echo "--docker-image requires a value" >&2
+                exit 2
+            fi
+            image_name="$2"
+            shift 2
+            ;;
+        --docker-mount)
+            if (( $# < 2 )); then
+                echo "--docker-mount requires a path" >&2
+                exit 2
+            fi
+            mount_path="$(cd -- "$2" && pwd)"
+            additional_mounts+=(--volume "$mount_path:$mount_path")
+            shift 2
+            ;;
+        --wrapper-help)
+            usage
+            exit 0
+            ;;
+        --)
+            shift
+            break
+            ;;
+        *)
+            break
+            ;;
+    esac
+done
+
+case "$docker_platform" in
+    linux/arm64 | linux/amd64) ;;
+    *)
+        echo "--docker-platform must be linux/arm64 or linux/amd64" >&2
+        exit 2
+        ;;
+esac
+
+case "$docker_build" in
+    auto | true | false) ;;
+    *)
+        echo "--docker-build must be auto, true, or false" >&2
+        exit 2
+        ;;
+esac
+
+if [[ -z "$image_name" ]]; then
+    image_architecture="${docker_platform#linux/}"
+    image_name="openmobilemaps/map-render-cli:$revision-$image_architecture"
+fi
+
+if ! docker info >/dev/null 2>&1; then
+    echo "Docker is not running or is not reachable." >&2
+    exit 1
+fi
+
+if [[ "$docker_build" != false ]]; then
+    if git -C "$repository_root" submodule status -- \
+        external/djinni \
+        external/earcut \
+        external/protozero \
+        external/vtzero | grep -q '^-'; then
+        echo "Required submodules are missing. Run 'git submodule update --init external/djinni external/earcut external/protozero external/vtzero'." >&2
+        exit 1
+    fi
+
+    build_options=(
+        --platform "$docker_platform"
+        --file "$dockerfile"
+        --tag "$image_name"
+    )
+    if [[ "$docker_build" == true ]]; then
+        build_options+=(--no-cache)
+    fi
+    docker build "${build_options[@]}" "$repository_root"
+elif ! docker image inspect "$image_name" >/dev/null 2>&1; then
+    echo "Docker image '$image_name' does not exist; use '--docker-build auto' to create it." >&2
+    exit 1
+fi
+
+working_directory="$(pwd -P)"
+run_options=(
+    run
+    --rm
+    --init
+    --platform "$docker_platform"
+    --user "$(id -u):$(id -g)"
+    --volume "$working_directory:$working_directory"
+)
+if (( ${#additional_mounts[@]} > 0 )); then
+    run_options+=("${additional_mounts[@]}")
+fi
+run_options+=(--workdir "$working_directory" "$image_name")
+
+docker "${run_options[@]}" "$@"

@@ -9,7 +9,9 @@
  */
 
 #include "TexturedPolygon2dTessellatedOpenGl.h"
+#include "OpenGlContext.h"
 #include "TessellationSettings.h"
+#include "TextureProjection.h"
 #include "TextureHolderInterface.h"
 #include <algorithm>
 #include <cmath>
@@ -17,7 +19,8 @@
 
 TexturedPolygon2dTessellatedOpenGl::TexturedPolygon2dTessellatedOpenGl(
     const std::shared_ptr<::TessellatedRasterShaderOpenGl> &shader)
-    : shaderProgram(shader) {
+    : shaderProgram(shader)
+    , usesDepthTest(shader->requiresDepthTest()) {
     shaderProgram->setTexturedPolygonMode();
 }
 
@@ -75,11 +78,19 @@ void TexturedPolygon2dTessellatedOpenGl::setVertices(const ::SharedBytes &vertic
     }
     updateScaledTextureCoordinates();
 
+    terrain.setGeometry(djinni::DataRef(vertices.data(), vertices.size()*4), djinni::DataRef(indices.data(), indices.size()*2), polygonOrigin, webMercator);
     dataReady = true;
+}
+
+void TexturedPolygon2dTessellatedOpenGl::setTextureProjection(TextureProjection projection) {
+    std::lock_guard<std::recursive_mutex> lock(dataMutex);
+    webMercator = projection == TextureProjection::WEB_MERCATOR;
 }
 
 void TexturedPolygon2dTessellatedOpenGl::setSubdivisionFactor(int32_t factor) {
     std::lock_guard<std::recursive_mutex> lock(dataMutex);
+    terrain.setSubdivisionFactor(factor);
+    factor = std::clamp(factor, 0, 5);
     subdivisionFactor = factor;
 }
 
@@ -95,11 +106,18 @@ void TexturedPolygon2dTessellatedOpenGl::setup(const std::shared_ptr<::Rendering
     }
 
     std::shared_ptr<OpenGlContext> openGlContext = std::static_pointer_cast<OpenGlContext>(context);
-    programName = shaderProgram->getProgramName();
-    program = openGlContext->getProgram(programName);
-    if (program == 0) {
-        shaderProgram->setupProgram(openGlContext);
+    program = usesDepthTest ? 0 : shaderProgram->getOrCreateDepthFreeProgram(openGlContext);
+    usesDepthFreeProgram = program != 0;
+    if (!usesDepthFreeProgram) {
+        const auto programName = shaderProgram->getProgramName();
         program = openGlContext->getProgram(programName);
+        if (program == 0) {
+            shaderProgram->setupProgram(openGlContext);
+            program = openGlContext->getProgram(programName);
+        }
+    }
+    if (program == 0) {
+        return;
     }
 
     prepareGlData(program);
@@ -160,9 +178,9 @@ void TexturedPolygon2dTessellatedOpenGl::prepareGlData(int program) {
     subdivisionFactorHandle = glGetUniformLocation(program, "uSubdivisionFactor");
     originHandle = glGetUniformLocation(program, "uOrigin");
     is3dHandle = glGetUniformLocation(program, "uIs3d");
+    webMercatorHandle = glGetUniformLocation(program, "uWebMercator");
     textureUniformHandle = glGetUniformLocation(program, "textureSampler");
-    elevationTextureUniformHandle = glGetUniformLocation(program, "elevationTextureSampler");
-    hasElevationTextureHandle = glGetUniformLocation(program, "uHasElevationTexture");
+    lookupTextureUniformHandle = glGetUniformLocation(program, "lookupTextureSampler");
 
     glDataBuffersGenerated = true;
 }
@@ -175,6 +193,7 @@ void TexturedPolygon2dTessellatedOpenGl::clear() {
 }
 
 void TexturedPolygon2dTessellatedOpenGl::removeGlBuffers() {
+    terrain.clear();
     if (glDataBuffersGenerated) {
         glDeleteBuffers(1, &vertexBuffer);
         glDeleteBuffers(1, &indexBuffer);
@@ -195,24 +214,30 @@ void TexturedPolygon2dTessellatedOpenGl::loadTexture(const std::shared_ptr<::Ren
     }
 }
 
-void TexturedPolygon2dTessellatedOpenGl::loadDualTexture(const std::shared_ptr<::RenderingContextInterface> &context,
+void TexturedPolygon2dTessellatedOpenGl::loadTextures(const std::shared_ptr<::RenderingContextInterface> &context,
                                                          const std::shared_ptr<TextureHolderInterface> &textureHolder,
-                                                         const std::shared_ptr<TextureHolderInterface> &elevationHolder) {
+                                                         const std::shared_ptr<TextureHolderInterface> &lookupHolder) {
     std::lock_guard<std::recursive_mutex> lock(dataMutex);
     const bool textureChanged = textureAttachment.attach(textureHolder);
-    const bool elevationChanged = elevationTextureAttachment.attach(elevationHolder);
+    const bool lookupChanged = lookupTextureAttachment.attach(lookupHolder);
     if (textureChanged) {
         updateScaledTextureCoordinates();
     }
-    if ((textureChanged || elevationChanged) && ready) {
+    if ((textureChanged || lookupChanged) && ready) {
         prepareGlData(program);
     }
+}
+
+void TexturedPolygon2dTessellatedOpenGl::setTerrainDisplacement(bool enabled, float heightOffset) {
+    std::lock_guard<std::recursive_mutex> lock(dataMutex);
+    terrainDisplacementEnabled = enabled;
+    terrainDisplacementOffset = heightOffset;
 }
 
 void TexturedPolygon2dTessellatedOpenGl::removeTexture() {
     std::lock_guard<std::recursive_mutex> lock(dataMutex);
     textureAttachment.clear();
-    elevationTextureAttachment.clear();
+    lookupTextureAttachment.clear();
 }
 
 void TexturedPolygon2dTessellatedOpenGl::updateScaledTextureCoordinates() {
@@ -247,43 +272,34 @@ void TexturedPolygon2dTessellatedOpenGl::render(const std::shared_ptr<::Renderin
         return;
     }
 
-    const bool hasElevationTexture = elevationTextureAttachment.isAttached();
-    if (hasElevationTexture) {
+    // Every tile of a displaced layer takes part in the depth test, also the ones the layer keeps
+    // flat on the sphere (coarse parents): drawn after the finer tiles, they would otherwise paint
+    // over the terrain.
+    if (usesDepthTest) {
         enableDepthTest();
     } else {
         disableDepthTest();
     }
 
-    GLuint stencilMask = 0;
-    GLuint validTarget = 0;
-    GLenum zpass = GL_KEEP;
-    if (isMasked) {
-        stencilMask += 128;
-        validTarget = isMaskInversed ? 0 : 128;
-    }
-    if (renderPass.isPassMasked) {
-        stencilMask += 127;
-        zpass = GL_INCR;
-    }
-
-    if (stencilMask != 0) {
-        glStencilFunc(GL_EQUAL, validTarget, stencilMask);
-        glStencilOp(GL_KEEP, GL_KEEP, zpass);
-    }
+    applyMaskStencilState(isMasked, renderPass, isMaskInversed);
 
     glUseProgram(program);
     glBindVertexArray(vao);
 
     GLboolean cullFaceEnabled = GL_FALSE;
     GLint cullFaceMode = GL_BACK;
-    if (hasElevationTexture) {
+    if (usesDepthTest) {
         cullFaceEnabled = glIsEnabled(GL_CULL_FACE);
         glGetIntegerv(GL_CULL_FACE_MODE, &cullFaceMode);
         glDisable(GL_CULL_FACE);
     }
 
     prepareTextureDraw(program);
-    shaderProgram->preRender(context, isScreenSpaceCoords);
+    if (usesDepthFreeProgram) {
+        shaderProgram->applyDrawState(context, isScreenSpaceCoords, program);
+    } else {
+        shaderProgram->preRender(context, isScreenSpaceCoords);
+    }
 
     if (shaderProgram->usesModelMatrix()) {
         glUniformMatrix4fv(mMatrixHandle, 1, false, reinterpret_cast<GLfloat *>(mMatrix));
@@ -296,11 +312,14 @@ void TexturedPolygon2dTessellatedOpenGl::render(const std::shared_ptr<::Renderin
     glUniform1i(subdivisionFactorHandle, std::pow(2, subdivisionFactor));
     glUniform4f(originHandle, origin.x, origin.y, origin.z, 0.0);
     glUniform1i(is3dHandle, is3d);
-    glUniform1i(hasElevationTextureHandle, hasElevationTexture);
+    glUniform1i(webMercatorHandle, webMercator);
+    const auto glContext = std::static_pointer_cast<OpenGlContext>(context);
+    glContext->bindTerrainField(program, terrainDisplacementEnabled, terrainDisplacementOffset);
+    terrain.setDisplacementBound(glContext->terrainDisplacementBound(terrainDisplacementEnabled, terrainDisplacementOffset));
 
-    glDrawElements(GL_PATCHES, indices.size(), GL_UNSIGNED_SHORT, nullptr);
+    if (!terrain.draw(glContext->getTerrainMeshLocations(program), vpMatrix, mMatrix, origin)) glDrawElements(GL_PATCHES, indices.size(), GL_UNSIGNED_SHORT, nullptr);
 
-    if (hasElevationTexture) {
+    if (usesDepthTest) {
         if (cullFaceEnabled) {
             glEnable(GL_CULL_FACE);
             glCullFace(cullFaceMode);
@@ -311,7 +330,7 @@ void TexturedPolygon2dTessellatedOpenGl::render(const std::shared_ptr<::Renderin
 
     glBindVertexArray(0);
     glDisable(GL_BLEND);
-    if (hasElevationTexture) {
+    if (usesDepthTest) {
         disableDepthTest();
     }
 }
@@ -330,10 +349,11 @@ void TexturedPolygon2dTessellatedOpenGl::prepareTextureDraw(int program) {
     }
     glUniform1i(textureUniformHandle, 0);
 
-    if (elevationTextureAttachment.isAttached()) {
+    if (lookupTextureAttachment.isAttached() && lookupTextureUniformHandle >= 0) {
         glActiveTexture(GL_TEXTURE1);
-        glBindTexture(GL_TEXTURE_2D, elevationTextureAttachment.texture());
-        glUniform1i(elevationTextureUniformHandle, 1);
+        glBindTexture(GL_TEXTURE_2D, lookupTextureAttachment.texture());
+        glUniform1i(lookupTextureUniformHandle, 1);
+        glActiveTexture(GL_TEXTURE0);
     }
 }
 

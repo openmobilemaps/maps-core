@@ -44,6 +44,8 @@ public:
     std::shared_ptr<ColorCircleShaderInterface> createUnitSphereColorCircleShader() override;
 
     std::shared_ptr<PolygonGroupShaderInterface> createPolygonGroupShader(bool isStriped, bool unitSphere) override;
+    std::shared_ptr<PolygonGroupShaderInterface> createPolygonExtrusionGroupShader(bool unitSphere) override;
+    std::shared_ptr<PolygonGroupShaderInterface> createPolygonExtrusionPatternGroupShader(bool unitSphere) override;
 
     std::shared_ptr<PolygonPatternGroupShaderInterface> createPolygonPatternGroupShader(bool fadeInPattern, bool unitSphere) override;
 
@@ -57,11 +59,24 @@ public:
 
     std::shared_ptr<RasterShaderInterface> createQuadTessellatedShader() override;
 
+    std::shared_ptr<RasterShaderInterface> createQuadTessellatedDisplacedShader() override;
+    std::shared_ptr<ColorShaderInterface> createQuadTessellatedDisplacedColorShader() override;
+
+    std::shared_ptr<RasterShaderInterface> createRasterSamplingVisualizationShader() override;
+
+    std::shared_ptr<RasterShaderInterface> createUnitSphereRasterSamplingVisualizationShader() override;
+
+    std::shared_ptr<RasterShaderInterface> createQuadTessellatedSamplingVisualizationShader() override;
+
+    std::shared_ptr<RasterShaderInterface> createQuadTessellatedDisplacedSamplingVisualizationShader() override;
+
     std::shared_ptr<StretchShaderInterface> createStretchShader() override;
 
     std::shared_ptr<StretchInstancedShaderInterface> createStretchInstancedShader(bool unitSphere) override;
 
     std::shared_ptr<ColorShaderInterface> createIcosahedronColorShader() override;
+
+    std::shared_ptr<MeshLitShaderInterface> createMeshLitShader() override;
 
     std::shared_ptr<SphereEffectShaderInterface> createSphereEffectShader() override;
 
@@ -70,4 +85,7 @@ public:
     std::shared_ptr<SkySphereShaderInterface> createSkySphereLocalShader() override;
 
     std::shared_ptr<ElevationInterpolationShaderInterface> createElevationInterpolationShader() override;
+
+    // The OpenGL backend has no float render target for the terrain height field yet.
+    std::shared_ptr<TerrainHeightFieldBlitShaderInterface> createTerrainHeightFieldBlitShader() override;
 };

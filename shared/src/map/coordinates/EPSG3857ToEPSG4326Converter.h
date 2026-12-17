@@ -15,6 +15,7 @@
 #include "CoordinateConverterInterface.h"
 #include "CoordinateSystemIdentifiers.h"
 #include "MapCoordinateSystem.h"
+#include "TrigonometryLUT.h"
 
 /// Convert WGS 84 / Pseudo-Mercator to WGS84
 /// https://epsg.io/3857 to https://epsg.io/4326
@@ -25,7 +26,7 @@ class EPSG3857ToEPSG4326Converter : public CoordinateConverterInterface {
     virtual Coord convert(const Coord &coordinate) override {
 
         const double x = coordinate.x * 180 / 20037508.34;
-        const double y = atan(exp(coordinate.y * M_PI / 20037508.34)) * 360 / M_PI - 90;
+        const double y = lut::atanExp(coordinate.y * M_PI / 20037508.34) * 360 / M_PI - 90;
 
         return Coord(getTo(), x, y, coordinate.z);
     }

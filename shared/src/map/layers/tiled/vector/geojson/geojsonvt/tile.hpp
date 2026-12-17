@@ -48,9 +48,19 @@ public:
     tolerance(tolerance_),
     sq_tolerance(tolerance_ * tolerance_) {
 
-        tile.features.reserve(source.size());
+        pendingFeatures = source;
         for (const auto& feature : source) {
-            addFeature(feature);
+            // Index tiles need bounds and a point count, not a second set of transformed geometry.
+            // Materialize render geometry only when the camera actually requests this tile.
+            auto countPoints = [&](auto &points) {
+                simplify(points, tolerance);
+                tile.num_points += std::count_if(points.begin(), points.end(),
+                                                [&](const Coord &point) { return point.z > sq_tolerance; });
+            };
+            for (auto &points : feature->coordinates) countPoints(points);
+            for (auto &polygon : feature->holes) {
+                for (auto &points : polygon) countPoints(points);
+            }
 
             bboxMin.x = std::min(feature->bboxMin.x, bboxMin.x);
             bboxMin.y = std::min(feature->bboxMin.y, bboxMin.y);
@@ -59,7 +69,19 @@ public:
         }
     }
 
+    const Tile &computeTile() {
+        if (!pendingFeatures.empty()) {
+            tile.features.reserve(pendingFeatures.size());
+            tile.num_points = 0;
+            for (const auto &feature : pendingFeatures) addFeature(feature);
+            std::vector<std::shared_ptr<GeoJsonGeometry>>().swap(pendingFeatures);
+        }
+        return tile;
+    }
+
 private:
+    std::vector<std::shared_ptr<GeoJsonGeometry>> pendingFeatures;
+
     void addFeature(const std::shared_ptr<GeoJsonGeometry> &geometry) {
         uint32_t num_points = 0;
 
@@ -71,6 +93,7 @@ private:
 
         coordinates.reserve(len);
 
+        std::vector<std::vector<double>> progress;
         std::vector<size_t> coordIndices;
         coordIndices.reserve(len);
 
@@ -78,16 +101,21 @@ private:
             std::vector<::Coord> temp;
             temp.reserve(geometry->coordinates.at(i).size());
             simplify(geometry->coordinates.at(i), tolerance);
+            std::vector<double> metrics;
+            size_t pointIndex = 0;
             for (const auto& point : geometry->coordinates.at(i)) {
                 if (point.z > sq_tolerance) {
                     temp.push_back(transform(point));
+                    if (!geometry->lineProgress.empty()) metrics.push_back(geometry->lineProgress[i][pointIndex]);
                 }
+                ++pointIndex;
             }
 
             if (!temp.empty()) {
                 num_points += temp.size();
                 coordinates.push_back(std::move(temp));
                 coordIndices.push_back(i);
+                if (!geometry->lineProgress.empty()) progress.push_back(std::move(metrics));
             }
         }
 
@@ -117,6 +145,7 @@ private:
         if (num_points != 0) {
             tile.num_points += num_points;
             tile.features.push_back(std::make_shared<GeoJsonGeometry>(featureContext, coordinates, holes));
+            tile.features.back()->lineProgress = std::move(progress);
         }
     }
 

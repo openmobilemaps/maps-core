@@ -10,6 +10,7 @@
 
 #include "Tiled2dMapVectorPolygonTile.h"
 #include "Tiled2dMapVectorLayerConfig.h"
+#include "RasterMaskRenderObject.h"
 #include "RenderObject.h"
 #include "MapCameraInterface.h"
 #include "earcut.hpp"
@@ -18,6 +19,7 @@
 #include "CoordinateSystemIdentifiers.h"
 #include "Tiled2dMapVectorStyleParser.h"
 #include "TessellationSettings.h"
+#include "TileSphereSubdivision.h"
 
 #include "TrigonometryLUT.h"
 
@@ -86,6 +88,7 @@ bool Tiled2dMapVectorPolygonTile::update() {
 
     auto polygonDescription = std::static_pointer_cast<PolygonVectorLayerDescription>(description);
     bool inZoomRange = polygonDescription->maxZoom >= zoomIdentifier && polygonDescription->minZoom <= zoomIdentifier;
+    const bool rasterMaskVisibilityChanged = polygonDescription->isRasterMask && inZoomRange != isVisible;
 
     if (inZoomRange != isVisible) {
         isVisible = inZoomRange;
@@ -95,22 +98,24 @@ bool Tiled2dMapVectorPolygonTile::update() {
     }
 
     if (!inZoomRange) {
-        return false;
+        return rasterMaskVisibilityChanged;
     }
 
     if (lastZoom &&
         ((isStyleZoomDependant && *lastZoom == zoomIdentifier) || !isStyleZoomDependant) &&
         lastAlpha == alpha &&
         !isStyleStateDependant) {
-        return false;
+        return rasterMaskVisibilityChanged;
     }
     lastZoom = zoomIdentifier;
     lastAlpha = alpha;
 
+    translucentFill = false;
+    const bool fadesStripes = isStriped && polygonDescription->style.hasFadeInPattern();
     size_t numStyleGroups = featureGroups.size();
     for (int styleGroupId = 0; styleGroupId < numStyleGroups; styleGroupId++) {
         std::vector<float> shaderStyles;
-        shaderStyles.reserve(featureGroups.at(styleGroupId).size() * (isStriped ? 7 : 5));
+        shaderStyles.reserve(featureGroups.at(styleGroupId).size() * 8);
         for (auto const &[hash, feature]: featureGroups.at(styleGroupId)) {
             const auto& ec = EvaluationContext(zoomIdentifier, dpFactor, feature, featureStateManager);
             const auto& color = polygonDescription->style.getFillColor(ec);
@@ -119,21 +124,19 @@ bool Tiled2dMapVectorPolygonTile::update() {
             shaderStyles.push_back(color.g);
             shaderStyles.push_back(color.b);
             shaderStyles.push_back(color.a);
-            shaderStyles.push_back(opacity * alpha);
+            const auto fillOpacity = opacity * alpha;
+            shaderStyles.push_back(fillOpacity);
+            const auto fillAlpha = color.a * fillOpacity;
+            translucentFill |= polygonDescription->singleCoverage &&
+                fillAlpha > 0.0 && (fillAlpha < 1.0 || fadesStripes);
             if (isStriped) {
                 const auto stripeWidth = polygonDescription->style.getStripeWidth(ec);
                 shaderStyles.push_back(stripeWidth[0]);
                 shaderStyles.push_back(stripeWidth[1]);
-#ifndef __APPLE__
-                // Padding to have the style size as a multiple of 16 bytes (OpenGL uniform buffer padding due to std140)
-                shaderStyles.push_back(0.0);
-#endif
+                shaderStyles.push_back(polygonDescription->style.hasFadeInPattern() ? 1.0f : 0.0f);
             } else {
 #ifndef __APPLE__
-                // Padding to have the style size as a multiple of 16 bytes (OpenGL uniform buffer padding due to std140)
-                shaderStyles.push_back(0.0);
-                shaderStyles.push_back(0.0);
-                shaderStyles.push_back(0.0);
+                shaderStyles.insert(shaderStyles.end(), {0.0f, 0.0f, 0.0f});
 #endif
             }
         }
@@ -141,13 +144,13 @@ bool Tiled2dMapVectorPolygonTile::update() {
 #ifndef __APPLE__
         int32_t numAttributesPerStyle = 8;
 #else
-        int32_t numAttributesPerStyle = isStriped ? 7 : 5;
+        int32_t numAttributesPerStyle = isStriped ? 8 : 5;
 #endif
         auto s = SharedBytes((int64_t)shaderStyles.data(), (int32_t)featureGroups.at(styleGroupId).size(), numAttributesPerStyle * (int32_t)sizeof(float));
         shaders[styleGroupId]->setStyles(s);
     }
 
-    return false;
+    return rasterMaskVisibilityChanged;
 }
 
 void Tiled2dMapVectorPolygonTile::clear() {
@@ -186,7 +189,7 @@ void Tiled2dMapVectorPolygonTile::resume() {
     for (auto const &polygon: polygons) {
         if (!polygon->getPolygonObject()->isReady()) polygon->getPolygonObject()->resume(context);
     }
-    
+
     auto selfActor = WeakActor<Tiled2dMapVectorTile>(mailbox, shared_from_this());
     tileCallbackInterface.message(MFN(&Tiled2dMapVectorLayerTileCallbackInterface::tileIsReady), tileInfo, description->identifier, selfActor);
 }
@@ -199,12 +202,21 @@ void Tiled2dMapVectorPolygonTile::setVectorTileData(const Tiled2dMapVectorTileDa
     }
 
     bool is3d = mapInterface->is3d();
+    auto strongVectorLayer = vectorLayer.lock();
+    const bool hasElevation = is3d && strongVectorLayer && strongVectorLayer->getElevationProvider() != nullptr;
+
+    meshSegments = 1 << (hasElevation ? DISPLACED_POLYGON_SUBDIVISION_FACTOR : POLYGON_SUBDIVISION_FACTOR);
 
     const auto indicesLimit = is3d ? std::numeric_limits<uint16_t>::max() / 2 : std::numeric_limits<uint16_t>::max();
 
     if (!tileData->empty()) {
 
         auto convertedTileBounds = mapInterface->getCoordinateConverterHelper()->convertRectToRenderSystem(tileInfo.tileInfo.bounds);
+        // Undisplaced polygons only need the subdivision for the curvature of their tile.
+        const double tileAngle = std::abs(convertedTileBounds.bottomRight.x - convertedTileBounds.topLeft.x);
+        const int32_t subdivisionFactor = hasElevation ? DISPLACED_POLYGON_SUBDIVISION_FACTOR
+                                                       : tileSphereSubdivisionFactor(mapInterface, layerConfig, tileInfo.tileInfo,
+                                                                                     POLYGON_SUBDIVISION_FACTOR);
         double cx = (convertedTileBounds.bottomRight.x + convertedTileBounds.topLeft.x) / 2.0;
         double cy = (convertedTileBounds.bottomRight.y + convertedTileBounds.topLeft.y) / 2.0;
         double rx = is3d ? 1.0 * sin(cy) * cos(cx) : cx;
@@ -249,9 +261,9 @@ void Tiled2dMapVectorPolygonTile::setVectorTileData(const Tiled2dMapVectorTileDa
 
                 int styleIndex = -1;
                 int styleGroupIndex = -1;
-                
+
                 {
-                    auto const hash = usedKeys.getHash(evalContext);
+                    auto hash = usedKeys.getHash(evalContext);
 
                     auto indexPair = styleHashToGroupMap.find(hash);
                     if (indexPair != styleHashToGroupMap.end()) {
@@ -267,7 +279,7 @@ void Tiled2dMapVectorPolygonTile::setVectorTileData(const Tiled2dMapVectorTileDa
                         } else {
                             styleGroupIndex = (int) featureGroups.size();
                             styleIndex = 0;
-                            auto shader = shaderFactory->createPolygonGroupShader(isStriped, mapInterface->is3d());
+                            auto shader = shaderFactory->createPolygonGroupShader(isStriped, is3d);
                             auto polygonDescription = std::static_pointer_cast<PolygonVectorLayerDescription>(description);
                             shader->asShaderProgramInterface()->setBlendMode(polygonDescription->style.getBlendMode(EvaluationContext(0.0, dpFactor, std::make_shared<FeatureContext>(), featureStateManager)));
                             shaders.push_back(shader);
@@ -283,33 +295,32 @@ void Tiled2dMapVectorPolygonTile::setVectorTileData(const Tiled2dMapVectorTileDa
                 for (int i = 0; i < polygons.size(); i++) {
                     const auto &polygon = polygons[i];
 
-                    size_t verticesCount = polygon.coordinates.size();
+                    auto coordinates = polygon.coordinates;
+                    auto indices = polygon.indices;
 
-                    // more complex polygons may need to be simplified on-device to render them correctly
-                    if (verticesCount >= indicesLimit) {
-                        LogError <<= "Too many vertices in a polygon to use 16bit indices: " + std::to_string(verticesCount);
-                        continue;
+                    if (is3d) {
+                        auto maxSegmentLength = std::min(tileAngle / std::pow(2, subdivisionFactor),
+                                                         (M_PI * 2.0) / std::pow(2, subdivisionFactor));
+                        PolygonHelper::subdivision(coordinates, indices, maxSegmentLength, static_cast<uint16_t>(indicesLimit));
                     }
+                    if (indices.empty() || coordinates.size() >= indicesLimit) continue;
 
-                    // check overflow
+                    // Subdivision can add far more vertices than the source polygon contained.
+                    // Check the final size before applying the batch offset; otherwise uint16_t
+                    // indices wrap and triangles from separate rings/polygons become connected.
                     int32_t indexOffset = styleIndicesOffsets.at(styleGroupIndex);
-                    size_t new_size = indexOffset + verticesCount;
-                    if (new_size >= indicesLimit) {
+                    const size_t finalVertexCount = coordinates.size();
+                    if (indexOffset > 0 && static_cast<size_t>(indexOffset) + finalVertexCount > indicesLimit) {
                         styleGroupNewPolygonsVector[styleGroupIndex].push_back({{}, {}});
                         styleIndicesOffsets[styleGroupIndex] = 0;
                         indexOffset = 0;
                     }
 
-                    auto coordinates = polygon.coordinates;
-                    auto indices = polygon.indices;
-
-                    if (is3d) {
-                        auto maxSegmentLength = std::min(
-                            std::abs(convertedTileBounds.bottomRight.x - convertedTileBounds.topLeft.x) / std::pow(2, POLYGON_SUBDIVISION_FACTOR),
-                            (M_PI * 2.0) / std::pow(2, POLYGON_SUBDIVISION_FACTOR)
-                        );
-                        PolygonHelper::subdivision(coordinates, indices, maxSegmentLength);
-                    }
+                    auto &key = styleGroupNewPolygonsVector[styleGroupIndex].back().geometryKey;
+                    key.kind = TileGeometryCache::Kind::Polygon;
+                    key.is3d = is3d;
+                    key.subdivision = is3d ? subdivisionFactor : 0;
+                    key.parts.push_back({geometryHandler, static_cast<size_t>(i), styleIndex, 0, 0, 0});
 
                     for (auto const &index: indices) {
                         styleGroupNewPolygonsVector[styleGroupIndex].back().indices.push_back(indexOffset + index);
@@ -337,9 +348,10 @@ void Tiled2dMapVectorPolygonTile::setVectorTileData(const Tiled2dMapVectorTileDa
                         v.push_back(y);
                         v.push_back(z);
                         v.push_back(styleIndex);
+
                     }
 
-                    styleIndicesOffsets[styleGroupIndex] += coordinates.size();
+                    styleIndicesOffsets[styleGroupIndex] += finalVertexCount;
 
                     bool interactable = description->isInteractable(evalContext);
                     if (interactable) {
@@ -380,6 +392,7 @@ void Tiled2dMapVectorPolygonTile::addPolygons(const std::vector<std::vector<Obje
 
     std::vector<std::shared_ptr<PolygonGroup2dLayerObject>> polygonGroupObjects;
     std::vector<std::shared_ptr<GraphicsObjectInterface>> newGraphicObjects;
+    std::vector<std::shared_ptr<RenderObjectInterface>> newRenderObjects;
 
     for (int styleGroupIndex = 0; styleGroupIndex < styleGroupNewPolygonsVector.size(); styleGroupIndex++) {
         const auto &shader = shaders.at(styleGroupIndex);
@@ -390,22 +403,28 @@ void Tiled2dMapVectorPolygonTile::addPolygons(const std::vector<std::vector<Obje
 #endif
 
             auto layerObject = std::make_shared<PolygonGroup2dLayerObject>(converter, polygonObject, shader);
-            layerObject->setVertices(polygonDesc.vertices, polygonDesc.indices, origin);
+            auto geometry = geometryCache->getOrCreate(polygonDesc.geometryKey, [&] {
+                layerObject->setVertices(polygonDesc.vertices, polygonDesc.indices, origin);
+                return polygonObject->getGeometry();
+            });
+            if (geometry) layerObject->setGeometry(geometry);
 
+            for (const auto &config : layerObject->getRenderConfig()) {
+                if (description->isRasterMask && !isStriped && geometry) {
+                    newRenderObjects.push_back(std::make_shared<RasterMaskRenderObject>(
+                        config->getGraphicsObject(), config->getMaskingObject(), geometry));
+                } else {
+                    newRenderObjects.push_back(std::make_shared<RenderObject>(config->getGraphicsObject(), config->getMaskingObject()));
+                }
+            }
             polygonGroupObjects.emplace_back(layerObject);
             newGraphicObjects.push_back(polygonObject->asGraphicsObject());
         }
     }
 
-    polygons = polygonGroupObjects;
-
-    std::vector<std::shared_ptr<RenderObjectInterface>> newRenderObjects;
-    for (auto const &object : polygons) {
-        for (const auto &config : object->getRenderConfig()) {
-            newRenderObjects.push_back(std::make_shared<RenderObject>(config->getGraphicsObject(), config->getMaskingObject()));
-        }
-    }
-    renderObjects = newRenderObjects;
+    polygons = std::move(polygonGroupObjects);
+    renderObjects = std::move(newRenderObjects);
+    renderMeshSegments = meshSegments;
 
 #ifdef __APPLE__
     setupPolygons(newGraphicObjects);
@@ -427,8 +446,30 @@ void Tiled2dMapVectorPolygonTile::setupPolygons(const std::vector<std::shared_pt
         if (!polygon->isReady()) polygon->setup(renderingContext);
     }
 
+    // Geometry may have been built after the last terrain notification.
+    if (auto layer = vectorLayer.lock()) {
+        if (auto field = layer->getTerrainHeightField()) {
+            terrainDisplacement = field->terrainDisplacementFor(tileInfo.tileInfo.bounds, renderMeshSegments);
+        }
+    }
+    applyElevation();
+
     auto selfActor = WeakActor<Tiled2dMapVectorTile>(mailbox, shared_from_this());
     tileCallbackInterface.message(MFN(&Tiled2dMapVectorLayerTileCallbackInterface::tileIsReady), tileInfo, description->identifier, selfActor);
+}
+
+void Tiled2dMapVectorPolygonTile::updateTerrainDisplacement(std::optional<bool> draped) {
+    terrainDisplacement = draped;
+    applyElevation();
+}
+
+void Tiled2dMapVectorPolygonTile::applyElevation() {
+    if (!terrainDisplacement) {
+        return;
+    }
+    for (auto const &polygon : polygons) {
+        polygon->setTerrainDisplacement(*terrainDisplacement, 0.0f);
+    }
 }
 
 std::vector<std::shared_ptr<RenderObjectInterface>> Tiled2dMapVectorPolygonTile::generateRenderObjects() {

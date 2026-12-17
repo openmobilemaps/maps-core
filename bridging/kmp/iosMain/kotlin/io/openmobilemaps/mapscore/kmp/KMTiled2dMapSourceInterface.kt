@@ -11,6 +11,7 @@ import swiftPMImport.io.openmobilemaps.mapscore.kmp.MCErrorManager
 import swiftPMImport.io.openmobilemaps.mapscore.kmp.MCLayerReadyState
 import swiftPMImport.io.openmobilemaps.mapscore.kmp.MCMapCamera3dMode
 import swiftPMImport.io.openmobilemaps.mapscore.kmp.MCRectCoord
+import swiftPMImport.io.openmobilemaps.mapscore.kmp.MCTavIndexInterface
 import swiftPMImport.io.openmobilemaps.mapscore.kmp.MCTiled2dMapSourceInterface
 import swiftPMImport.io.openmobilemaps.mapscore.kmp.MCVec3D
 
@@ -24,6 +25,10 @@ actual class KMTiled2dMapSourceInterface actual public constructor(
 ) {
     internal val nativeHandle: Any = nativeHandle
     private val native = nativeHandle as MCTiled2dMapSourceInterface
+
+    actual fun setLayerAttached(attached: Boolean) {
+        native.setLayerAttached(attached)
+    }
 
     actual fun onVisibleBoundsChanged(visibleBounds: io.openmobilemaps.mapscore.kmp.KMRectCoord, curT: Int, zoom: Double) {
         native.onVisibleBoundsChanged(visibleBounds.asPlatform(), curT, zoom)
@@ -65,6 +70,10 @@ actual class KMTiled2dMapSourceInterface actual public constructor(
 
     actual fun setTileLoadingPaused(paused: Boolean) {
         native.setTileLoadingPaused(paused)
+    }
+
+    actual fun setTileAvailability(availability: io.openmobilemaps.mapscore.kmp.KMTavIndexInterface?) {
+        native.setTileAvailability(availability?.let { it.asPlatform() })
     }
 
     actual fun isReadyToRenderOffscreen(): io.openmobilemaps.mapscore.kmp.KMLayerReadyState {

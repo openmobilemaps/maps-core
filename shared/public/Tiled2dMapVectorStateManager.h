@@ -16,9 +16,18 @@
 #include "VectorLayerFeatureInfoValue.h"
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <mutex>
 #include <variant>
 #include <atomic>
+#include <memory>
+
+struct PrefixedPropertyKeys {
+    std::string prefix;
+    InternedString suffixesStateKey;
+
+    bool operator==(const PrefixedPropertyKeys &) const = default;
+};
 
 class Tiled2dMapVectorStateManager {
 
@@ -64,7 +73,7 @@ public:
         currentState++;
     }
 
-    const FeatureState& getFeatureState(uint64_t identifier) const {
+    FeatureState getFeatureState(uint64_t identifier) const {
        // XXX: dangerous optimisation -- hasNoValues can be modified
         if (hasNoValues) {
             return emptyState;
@@ -86,16 +95,29 @@ public:
         return hasNoValues;
     }
 
-    void setGlobalState(const std::unordered_map<std::string, VectorLayerFeatureInfoValue> & properties) {
-        std::lock_guard<std::mutex> lock(mutex);
-        globalState.clear();
-        for (const auto &property : properties) {
-            globalState.emplace(stringTable.add(property.first), convertToValueVariant(property.second));
+    std::unordered_set<InternedString> setGlobalState(const std::unordered_map<std::string, VectorLayerFeatureInfoValue> &properties) {
+        FeatureState next;
+        next.reserve(properties.size());
+        for (const auto &[name, value] : properties) {
+            next.emplace(stringTable.add(name), convertToValueVariant(value));
         }
 
-        hasNoValues = properties.empty() && featureStates.empty();
-        currentState++;
-        globalStateId++;
+        std::lock_guard<std::mutex> lock(mutex);
+        std::unordered_set<InternedString> changed;
+        for (const auto &[key, value] : next) {
+            const auto previous = globalState.find(key);
+            if (previous == globalState.end() || previous->second != value) changed.insert(key);
+        }
+        for (const auto &[key, value] : globalState) {
+            if (!next.contains(key)) changed.insert(key);
+        }
+        if (!changed.empty()) {
+            globalState.swap(next);
+            prefixedKeysCache.clear();
+            hasNoValues = globalState.empty() && featureStates.empty();
+            ++currentState;
+        }
+        return changed;
     }
 
     ValueVariant getGlobalState(InternedString key) const {
@@ -113,22 +135,73 @@ public:
         return std::monostate();
     }
 
+    const StringInterner &getStringInterner() const { return stringTable; }
+
+    // Resolve the short list once per state update. Symbol groups can read it concurrently.
+    std::shared_ptr<const std::vector<InternedString>> getPrefixedKeys(const PrefixedPropertyKeys &lookup) const {
+        std::lock_guard lock(mutex);
+        for (const auto &[cachedLookup, keys] : prefixedKeysCache) {
+            if (cachedLookup == lookup) return keys;
+        }
+
+        auto keys = std::make_shared<std::vector<InternedString>>();
+        const auto it = globalState.find(lookup.suffixesStateKey);
+        if (it != globalState.end()) {
+            if (const auto *suffixes = std::get_if<std::vector<std::string>>(&it->second)) {
+                keys->reserve(suffixes->size());
+                for (const auto &suffix : *suffixes) {
+                    keys->push_back(stringTable.add(lookup.prefix + suffix));
+                }
+            }
+        }
+        prefixedKeysCache.emplace_back(lookup, keys);
+        return keys;
+    }
+
     int32_t getCurrentState() const {
         return currentState;
     }
 
+    std::shared_ptr<Tiled2dMapVectorStateManager> snapshot(uint64_t identifier) const {
+        auto copy = std::make_shared<Tiled2dMapVectorStateManager>(stringTable);
+        std::lock_guard<std::mutex> lock(mutex);
+        copy->globalState = globalState;
+        for (const auto &entry : featureStates) {
+            if (entry.first == identifier) copy->featureStates.push_back(entry);
+        }
+        copy->hasNoValues = copy->featureStates.empty() && copy->globalState.empty();
+        copy->currentState = currentState.load();
+        return copy;
+    }
+
+    void copyGlobalStateFrom(const Tiled2dMapVectorStateManager &other) {
+        if (this == &other) return;
+        std::scoped_lock lock(mutex, other.mutex);
+        // Match the type-sensitive comparison in setGlobalState (e.g. true and 1 differ).
+        if (globalState.size() == other.globalState.size() && std::all_of(globalState.begin(), globalState.end(),
+                [&](const auto &entry) {
+                    const auto value = other.globalState.find(entry.first);
+                    return value != other.globalState.end() && std::operator==(entry.second, value->second);
+                })) return;
+        globalState = other.globalState;
+        prefixedKeysCache.clear();
+        hasNoValues = featureStates.empty() && globalState.empty();
+        ++currentState;
+    }
+
 private:
+    mutable std::vector<std::pair<PrefixedPropertyKeys, std::shared_ptr<const std::vector<InternedString>>>> prefixedKeysCache;
     std::unordered_map<InternedString, ValueVariant> globalState;
     std::vector<std::pair<uint64_t, FeatureState>> featureStates;
     mutable std::mutex mutex;
     FeatureState emptyState;
 
-    int32_t currentState = 0;
-    int32_t globalStateId = 0;
+    std::atomic<int32_t> currentState = 0;
 
     std::atomic_bool hasNoValues = true;
 
-    ValueVariant convertToValueVariant(const VectorLayerFeatureInfoValue &valueInfo) {
+public:
+    static ValueVariant convertToValueVariant(const VectorLayerFeatureInfoValue &valueInfo) {
         if (valueInfo.stringVal) { return *valueInfo.stringVal; }
         else if (valueInfo.doubleVal) { return *valueInfo.doubleVal; }
         else if (valueInfo.intVal) { return *valueInfo.intVal; }

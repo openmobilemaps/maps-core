@@ -17,6 +17,8 @@ import android.graphics.drawable.Drawable
 import android.opengl.GLES20
 import android.opengl.GLUtils
 import io.openmobilemaps.mapscore.shared.graphics.objects.TextureHolderInterface
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.nio.IntBuffer
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.math.min
@@ -95,6 +97,28 @@ class BitmapTextureHolder(
 			if (--usageCounter == 0) {
 				GLES20.glDeleteTextures(1, IntBuffer.wrap(texturePointer))
 			}
+		} finally {
+			dataMutex.unlock()
+		}
+	}
+
+	override fun getRetainedTextureRgbaBytes(): java.nio.ByteBuffer = getTextureRgbaBytes()
+
+	override fun getTextureRgbaBytes(): ByteBuffer {
+		dataMutex.lock()
+		try {
+			val w = bitmap.width
+			val h = bitmap.height
+			val pixels = IntArray(w * h)
+			bitmap.getPixels(pixels, 0, w, 0, 0, w, h)
+			for (i in pixels.indices) {
+				val argb = pixels[i]
+				pixels[i] = (argb shl 8) or (argb ushr 24) // 0xAARRGGBB -> 0xRRGGBBAA
+			}
+			val buffer = ByteBuffer.allocateDirect(w * h * 4).order(ByteOrder.BIG_ENDIAN)
+			buffer.asIntBuffer().put(pixels)
+			buffer.rewind()
+			return buffer
 		} finally {
 			dataMutex.unlock()
 		}

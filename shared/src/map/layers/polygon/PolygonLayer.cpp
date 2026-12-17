@@ -19,7 +19,6 @@
 #include "RenderPass.h"
 #include <algorithm>
 #include <map>
-#include "TessellationSettings.h"
 #include "PolygonCompare.h"
 
 PolygonLayer::PolygonLayer()
@@ -114,28 +113,34 @@ void PolygonLayer::addAll(const std::vector<PolygonInfo> &polygons) {
     }
 
     bool is3d = mapInterface->is3d();
+    bool hardwareTessellationSupported = objectFactory->supportsHardwareTessellation();
 
     std::vector<std::shared_ptr<Polygon2dInterface>> polygonGraphicsObjects;
 
     {
         std::lock_guard<std::recursive_mutex> lock(polygonsMutex);
         for (const auto &polygon: polygons) {
-            #if HARDWARE_TESSELLATION_SUPPORTED
-            auto shader = mapInterface->is3d() ? shaderFactory->createPolygonTessellatedShader(mapInterface->is3d()) :
-                          shaderFactory->createColorShader();
-            auto polygonGraphicsObject = mapInterface->is3d() ? objectFactory->createPolygonTessellated(
-                    shader->asShaderProgramInterface()) :
-                                         objectFactory->createPolygon(shader->asShaderProgramInterface());
-            #else
-            auto shader = mapInterface->is3d() ? shaderFactory->createUnitSphereColorShader() : shaderFactory->createColorShader();
-            auto polygonGraphicsObject = objectFactory->createPolygon(shader->asShaderProgramInterface());
-            #endif
+            std::shared_ptr<ColorShaderInterface> shader;
+            if (!is3d) {
+                shader = shaderFactory->createColorShader();
+            } else if (hardwareTessellationSupported) {
+                shader = shaderFactory->createPolygonTessellatedShader(true);
+            } else {
+                shader = shaderFactory->createUnitSphereColorShader();
+            }
+
+            std::shared_ptr<Polygon2dInterface> polygonGraphicsObject;
+            if (is3d && hardwareTessellationSupported) {
+                polygonGraphicsObject = objectFactory->createPolygonTessellated(shader->asShaderProgramInterface());
+            } else {
+                polygonGraphicsObject = objectFactory->createPolygon(shader->asShaderProgramInterface());
+            }
 
             shader->asShaderProgramInterface()->setBlendMode(blendMode);
 
             auto polygonObject =
                     std::make_shared<Polygon2dLayerObject>(mapInterface->getCoordinateConverterHelper(), polygonGraphicsObject,
-                                                           shader, is3d);
+                                                           shader, is3d, hardwareTessellationSupported);
 
             polygonObject->setPolygon(polygon.coordinates);
             polygonObject->setColor(polygon.color);
@@ -147,8 +152,8 @@ void PolygonLayer::addAll(const std::vector<PolygonInfo> &polygons) {
 
     std::weak_ptr<PolygonLayer> weakSelfPtr = std::dynamic_pointer_cast<PolygonLayer>(shared_from_this());
     scheduler->addTask(
-        std::make_shared<LambdaTask>(TaskConfig("PolygonLayer_setup_" + polygons[0].identifier + ",...", 0, TaskPriority::NORMAL,
-                                                ExecutionEnvironment::GRAPHICS),
+        std::make_shared<LambdaTask>(TaskConfig("PolygonLayer_setup_" + polygons[0].identifier + "_[" + std::to_string(polygons.size()) + "]", 0,
+                                                TaskPriority::NORMAL, ExecutionEnvironment::GRAPHICS),
                                      [weakSelfPtr, polygonGraphicsObjects] {
                                          auto selfPtr = weakSelfPtr.lock();
                                          if (selfPtr)
@@ -311,13 +316,17 @@ void PolygonLayer::onRemoved() {
 void PolygonLayer::setCallbackHandler(const std::shared_ptr<PolygonLayerCallbackInterface> &handler) { callbackHandler = handler; }
 
 void PolygonLayer::hide() {
-    isHidden = true;
+    if (isHidden.exchange(true)) {
+        return;
+    }
     if (mapInterface)
         mapInterface->invalidate();
 }
 
 void PolygonLayer::show() {
-    isHidden = false;
+    if (!isHidden.exchange(false)) {
+        return;
+    }
     if (mapInterface)
         mapInterface->invalidate();
 }

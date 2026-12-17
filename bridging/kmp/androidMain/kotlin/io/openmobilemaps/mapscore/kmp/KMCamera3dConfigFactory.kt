@@ -23,6 +23,11 @@ actual class KMCamera3dConfigFactory actual public constructor(
             val result = Camera3dConfigFactory.getRestorConfig()
             return (result as io.openmobilemaps.mapscore.shared.map.Camera3dConfig).asKmp()
         }
+
+        actual fun getGlobeConfig(closestZoom: Float): KMCamera3dConfig {
+            val result = Camera3dConfigFactory.getGlobeConfig(closestZoom)
+            return (result as io.openmobilemaps.mapscore.shared.map.Camera3dConfig).asKmp()
+        }
     }
 }
 

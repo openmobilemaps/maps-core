@@ -5,6 +5,7 @@
 #include "Marshal.hpp"
 #include "NativeLoaderStatus.h"
 #include "NativeTextureHolderInterface.h"
+#include "NativeTextureLoaderResultFutureInterface.h"
 
 namespace djinni_generated {
 
@@ -18,19 +19,21 @@ auto NativeTextureLoaderResult::fromCpp(JNIEnv* jniEnv, const CppType& c) -> ::d
                                                            ::djinni::get(::djinni::Optional<std::optional, ::djinni_generated::NativeTextureHolderInterface>::fromCpp(jniEnv, c.data)),
                                                            ::djinni::get(::djinni::Optional<std::optional, ::djinni::String>::fromCpp(jniEnv, c.etag)),
                                                            ::djinni::get(::djinni_generated::NativeLoaderStatus::fromCpp(jniEnv, c.status)),
-                                                           ::djinni::get(::djinni::Optional<std::optional, ::djinni::String>::fromCpp(jniEnv, c.errorCode)))};
+                                                           ::djinni::get(::djinni::Optional<std::optional, ::djinni::String>::fromCpp(jniEnv, c.errorCode)),
+                                                           ::djinni::get(::djinni::Optional<std::optional, ::djinni_generated::NativeTextureLoaderResultFutureInterface>::fromCpp(jniEnv, c.refresh)))};
     ::djinni::jniExceptionCheck(jniEnv);
     return r;
 }
 
 auto NativeTextureLoaderResult::toCpp(JNIEnv* jniEnv, JniType j) -> CppType {
-    ::djinni::JniLocalScope jscope(jniEnv, 5);
+    ::djinni::JniLocalScope jscope(jniEnv, 6);
     assert(j != nullptr);
     const auto& data = ::djinni::JniClass<NativeTextureLoaderResult>::get();
     return {::djinni::Optional<std::optional, ::djinni_generated::NativeTextureHolderInterface>::toCpp(jniEnv, jniEnv->GetObjectField(j, data.field_data)),
             ::djinni::Optional<std::optional, ::djinni::String>::toCpp(jniEnv, (jstring)jniEnv->GetObjectField(j, data.field_etag)),
             ::djinni_generated::NativeLoaderStatus::toCpp(jniEnv, jniEnv->GetObjectField(j, data.field_status)),
-            ::djinni::Optional<std::optional, ::djinni::String>::toCpp(jniEnv, (jstring)jniEnv->GetObjectField(j, data.field_errorCode))};
+            ::djinni::Optional<std::optional, ::djinni::String>::toCpp(jniEnv, (jstring)jniEnv->GetObjectField(j, data.field_errorCode)),
+            ::djinni::Optional<std::optional, ::djinni_generated::NativeTextureLoaderResultFutureInterface>::toCpp(jniEnv, jniEnv->GetObjectField(j, data.field_refresh))};
 }
 
 } // namespace djinni_generated

@@ -13,3 +13,5 @@ public protocol MapLayer {
 
 extension MCTiled2dMapRasterLayerInterface: MapLayer {}
 extension MCTiled2dMapVectorLayerInterface: MapLayer {}
+
+extension MCLayerGroupInterface: MapLayer {}

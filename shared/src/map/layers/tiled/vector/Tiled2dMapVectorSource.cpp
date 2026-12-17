@@ -13,6 +13,7 @@
 #include "PerformanceLogger.h"
 #include "Tiled2dMapVectorLayer.h"
 #include "Tiled2dMapVectorTileInfo.h"
+#include "DataLoaderResultFutureInterface.h"
 #include "vtzero/vector_tile.hpp"
 
 Tiled2dMapVectorSource::Tiled2dMapVectorSource(const MapConfig &mapConfig,
@@ -26,14 +27,17 @@ Tiled2dMapVectorSource::Tiled2dMapVectorSource(const MapConfig &mapConfig,
                                                const std::string &sourceName,
                                                float screenDensityPpi,
                                                std::string layerName)
-        : Tiled2dMapSource<std::shared_ptr<DataLoaderResult>, Tiled2dMapVectorTileInfo::FeatureMap>(mapConfig, layerConfig, conversionHelper, scheduler, screenDensityPpi, tileLoaders.size(), layerName),
-loaders(tileLoaders), layersToDecode(layersToDecode), listener(listener), sourceName(sourceName), stringTable(stringTable) {}
+    : Tiled2dMapSource<std::shared_ptr<DataLoaderResult>, Tiled2dMapVectorTileInfo::FeatureMap>(mapConfig, layerConfig, conversionHelper, scheduler, screenDensityPpi, tileLoaders.size(), layerName)
+    , loaders(tileLoaders)
+    , layersToDecode(layersToDecode)
+    , listener(listener)
+    , sourceName(sourceName)
+    , stringTable(stringTable)
+{
+    cachedTilePromotionEnabled = true;
+}
 
 ::djinni::Future<std::shared_ptr<DataLoaderResult>> Tiled2dMapVectorSource::loadDataAsync(Tiled2dMapTileInfo tile, size_t loaderIndex) {
-    {
-        std::lock_guard<std::mutex> lock_guard(loadingTilesMutex);
-        loadingTiles.insert(tile);
-    }
     auto const url = layerConfig->getTileUrl(tile.x, tile.y, tile.t, tile.zoomIdentifier);
     auto promise = std::make_shared<::djinni::Promise<std::shared_ptr<DataLoaderResult>>>();
     loaders[loaderIndex]->loadDataAsync(url, std::nullopt).then([promise](::djinni::Future<::DataLoaderResult> result) {
@@ -42,11 +46,25 @@ loaders(tileLoaders), layersToDecode(layersToDecode), listener(listener), source
     return promise->getFuture();
 }
 
-void Tiled2dMapVectorSource::cancelLoad(Tiled2dMapTileInfo tile, size_t loaderIndex) {
-    {
-        std::lock_guard<std::mutex> lock_guard(loadingTilesMutex);
-        loadingTiles.erase(tile);
+djinni::Future<std::shared_ptr<DataLoaderResult>> Tiled2dMapVectorSource::getDataRefreshFuture(std::shared_ptr<DataLoaderResult> loadedData) {
+    auto promise = std::make_shared<djinni::Promise<std::shared_ptr<DataLoaderResult>>>();
+    loadedData->refresh->get().then([promise](djinni::Future<DataLoaderResult> result) {
+        promise->setValue(std::make_shared<DataLoaderResult>(result.get()));
+    });
+    return promise->getFuture();
+}
+
+bool Tiled2dMapVectorSource::isTileAvailableFromCache(Tiled2dMapTileInfo tile) const {
+    auto const url = layerConfig->getTileUrl(tile.x, tile.y, tile.t, tile.zoomIdentifier);
+    for (const auto &loader : loaders) {
+        if (auto hasCached = loader->hasCached(url); hasCached.has_value()) {
+            return *hasCached;
+        }
     }
+    return false;
+}
+
+void Tiled2dMapVectorSource::cancelLoad(Tiled2dMapTileInfo tile, size_t loaderIndex) {
     auto const url = layerConfig->getTileUrl(tile.x, tile.y, tile.t, tile.zoomIdentifier);
     loaders[loaderIndex]->cancel(url);
 }
@@ -94,7 +112,7 @@ static std::shared_ptr<FeatureContext> convertToFeatureContext(const vtzero::fea
     return std::make_shared<FeatureContext>(feature.geometry_type(), std::move(propertiesMap), identifier);
 }
 
-Tiled2dMapVectorTileInfo::FeatureMap Tiled2dMapVectorSource::postLoadingTask(std::shared_ptr<DataLoaderResult> loadedData, Tiled2dMapTileInfo tile) {
+Tiled2dMapVectorTileInfo::FeatureMap Tiled2dMapVectorSource::postLoadingTask(std::shared_ptr<DataLoaderResult> loadedData, Tiled2dMapTileInfo tile, uint64_t requestId, std::stop_token stopToken) {
     PERF_LOG_START(sourceName + "_postLoadingTask");
     auto layerFeatureMap = std::make_shared<std::unordered_map<std::string, std::shared_ptr<std::vector<Tiled2dMapVectorTileInfo::FeatureTuple>>>>();
     
@@ -109,6 +127,7 @@ Tiled2dMapVectorTileInfo::FeatureMap Tiled2dMapVectorSource::postLoadingTask(std
         std::to_string(tile.x) + "/" + std::to_string(tile.y);
         return layerFeatureMap;
     }
+
 
     try {
         vtzero::vector_tile tileData((char*)loadedData->data->buf(), loadedData->data->len());
@@ -125,12 +144,8 @@ Tiled2dMapVectorTileInfo::FeatureMap Tiled2dMapVectorSource::postLoadingTask(std
 
                 internAllLayerKeys(layer, stringTable, layerKeys, internedLayerKeys);
                 while (const auto &feature = layer.next_feature()) {
-
-                    {
-                        std::lock_guard<std::mutex> lock_guard(loadingTilesMutex);
-                        if (loadingTiles.find(tile) == loadingTiles.end()) {
-                            return std::make_shared<std::unordered_map<std::string, std::shared_ptr<std::vector<Tiled2dMapVectorTileInfo::FeatureTuple>>>>();
-                        }
+                    if (stopToken.stop_requested()) {
+                        return nullptr;
                     }
 
                     auto const featureContext = convertToFeatureContext(feature, layer, internedLayerKeys);
@@ -140,11 +155,8 @@ Tiled2dMapVectorTileInfo::FeatureMap Tiled2dMapVectorSource::postLoadingTask(std
                         vtzero::decode_geometry(feature.geometry(), *geometryHandler);
                         size_t polygonCount = geometryHandler->beginTriangulatePolygons();
                         for (size_t i = 0; i < polygonCount; i++) {
-                            {
-                                std::lock_guard<std::mutex> lock_guard(loadingTilesMutex);
-                                if (loadingTiles.find(tile) == loadingTiles.end()) {
-                                    return std::make_shared<std::unordered_map<std::string, std::shared_ptr<std::vector<Tiled2dMapVectorTileInfo::FeatureTuple>>>>();
-                                }
+                            if (stopToken.stop_requested()) {
+                                return nullptr;
                             }
                             geometryHandler->triangulatePolygons(i, earcutter);
                         }
@@ -173,16 +185,15 @@ Tiled2dMapVectorTileInfo::FeatureMap Tiled2dMapVectorSource::postLoadingTask(std
     }
     PERF_LOG_START(sourceName + "_postLoadingTask");
 
-    {
-        std::lock_guard<std::mutex> lock_guard(loadingTilesMutex);
-        loadingTiles.erase(tile);
-    }
-
     return layerFeatureMap;
 }
 
 void Tiled2dMapVectorSource::notifyTilesUpdates() {
-    listener.message(MFN(&Tiled2dMapVectorSourceListener::onTilesUpdated), sourceName, getCurrentTiles());
+    // Several vector sources notify the same listener mailbox. Replace each source's pending
+    // snapshot independently so another source's update is never dropped.
+    listener.message(MailboxDuplicationStrategy::replaceNewest,
+                     MFN(&Tiled2dMapVectorSourceListener::onTilesUpdated).withDuplicationKey(const_hash(sourceName)),
+                     sourceName, getCurrentTiles());
 }
 
 VectorSet<Tiled2dMapVectorTileInfo> Tiled2dMapVectorSource::getCurrentTiles() {

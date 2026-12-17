@@ -48,6 +48,12 @@ public:
 
 
     /**
+     * Flushes any pending partial updates (e.g. glyph atlas regions) from the texture holder
+     * to the currently attached GL texture. Call before texture() if the holder may have
+     * received updates since it was attached.
+     */
+    void syncToGraphics() const;
+    /**
      * @returns the texture "name" returned by textureHolder->attachToGraphics()
      * @pre isAttached();
      */

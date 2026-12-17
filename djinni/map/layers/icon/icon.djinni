@@ -35,7 +35,7 @@ icon_type = enum {
     fixed;
 }
 
-icon_layer_callback_interface = interface +c +j +o {
+icon_layer_callback_interface = interface +c +j +o +w {
     on_click_confirmed(icons: list<icon_info_interface>) : bool;
     on_long_press(icons: list<icon_info_interface>) : bool;
 }

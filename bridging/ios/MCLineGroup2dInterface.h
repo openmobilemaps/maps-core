@@ -5,14 +5,30 @@
 #import "MCVec3D.h"
 #import <Foundation/Foundation.h>
 @protocol MCGraphicsObjectInterface;
+@protocol MCIndexedGeometryInterface;
 
 
 @protocol MCLineGroup2dInterface
+
+- (nullable id<MCIndexedGeometryInterface>)getGeometry;
+
+- (void)setGeometry:(nullable id<MCIndexedGeometryInterface>)geometry;
 
 - (void)setLines:(nonnull MCOwnedBytes *)lines
          indices:(nonnull MCOwnedBytes *)indices
           origin:(nonnull MCVec3D *)origin
             is3d:(BOOL)is3d;
+
+/** Enables terrain depth testing and perspective width for geometry already displaced on the CPU. */
+- (void)setTerrainDraped:(BOOL)draped;
+
+/**
+ * Drapes the object onto the terrain height field bound by the rendering context (3d only): its
+ * vertices are lifted by the field height minus heightOffset (render system units). Disabled
+ * objects stay on the sphere.
+ */
+- (void)setTerrainDisplacement:(BOOL)enabled
+                  heightOffset:(float)heightOffset;
 
 - (nullable id<MCGraphicsObjectInterface>)asGraphicsObject;
 

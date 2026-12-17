@@ -10,6 +10,7 @@ data class LineStyle(
     val blur: Float,
     val widthType: io.openmobilemaps.mapscore.shared.map.layers.SizeType,
     val width: Float,
+    val gapWidth: Float,
     val dashArray: ArrayList<Float>,
     val dashFade: Float,
     val dashAnimationSpeed: Float,

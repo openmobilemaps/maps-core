@@ -24,6 +24,11 @@ struct NativeRenderTargetInterface : ::djinni::JsInterface<::RenderTargetInterfa
     static em::val cppProxyMethods();
 
     static em::val asGlRenderTargetInterface(const CppType& self);
+    static void setCached(const CppType& self, bool w_cached);
+    static void invalidate(const CppType& self);
+    static bool needsRender(const CppType& self);
+    static void didRender(const CppType& self);
+    static em::val getTexture(const CppType& self, const em::val& w_size);
 
 };
 

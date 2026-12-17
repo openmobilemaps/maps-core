@@ -18,7 +18,9 @@
 #include "Quad2dD.h"
 #include "SymbolAlignment.h"
 #include "Vec2DHelper.h"
+#include <cstdint>
 #include <optional>
+#include <utility>
 
 struct BreakResult {
     BreakResult(int index, bool keepLetter) : index(index), keepLetter(keepLetter) {};
@@ -52,6 +54,8 @@ class TextHelper {
     }
 
     static std::vector<std::string> splitWstring(const std::string &word);
+
+    static std::vector<std::pair<std::string, uint32_t>> splitUtf8(const std::string &text);
 
     static std::vector<BreakResult> bestBreakIndices(std::vector<std::string> &letters, int64_t maxCharacterWidth);
 

@@ -6,7 +6,9 @@ import type { SchedulerInterface } from "@djinni/maps-core/map/scheduling/task_s
 import type { CameraInterface, ComputePassInterface, RenderPassInterface, RenderTargetInterface, RenderingContextInterface } from "@djinni/maps-core/graphics/core"
 import type { Coord, CoordinateConversionHelperInterface, MapCoordinateSystem, RectCoord } from "@djinni/maps-core/map/coordinates/coordinate_system"
 import type { GraphicsObjectFactoryInterface, MaskingObjectInterface } from "@djinni/maps-core/graphics/objects/graphicsobjects"
+import type { TerrainSourceInterface } from "@djinni/maps-core/map/terrain/terrain_source"
 import type { ErrorManager, PerformanceLoggerInterface } from "@djinni/maps-core/map/map_helpers"
+import type { NetworkMonitorInterface } from "@djinni/maps-core/map/network/network_monitor"
 import type { MapCameraListenerInterface } from "@djinni/maps-core/map/camera/camera"
 import type { TouchHandlerInterface } from "@djinni/maps-core/map/controls/touch_handler"
 import type { ShaderFactoryInterface } from "@djinni/maps-core/graphics/shader/shader"
@@ -16,9 +18,20 @@ export interface MapInterface {
     getGraphicsObjectFactory(): GraphicsObjectFactoryInterface;
     getShaderFactory(): ShaderFactoryInterface;
     getScheduler(): SchedulerInterface;
+    /**
+     * Shared with all layers. Reconnection retries attached layers using force_reload.
+     * Null disables automatic reconnect handling; normal request retries continue.
+     */
+    setNetworkMonitor(monitor: NetworkMonitorInterface | undefined): void;
+    getNetworkMonitor(): NetworkMonitorInterface | undefined;
     getRenderingContext(): RenderingContextInterface;
     getMapConfig(): MapConfig;
     getCoordinateConverterHelper(): CoordinateConversionHelperInterface;
+    /**
+     * An explicit source overrides style terrain. Clearing it restores the selected style terrain.
+     * Non-null sources require a 3D map. Attachment and replacement run on the graphics thread.
+     */
+    setTerrainSource(source: TerrainSourceInterface | undefined): void;
     setCamera(camera: MapCameraInterface): void;
     getCamera(): MapCameraInterface;
     setTouchHandler(touchHandler: TouchHandlerInterface): void;
@@ -27,6 +40,12 @@ export interface MapInterface {
     getPerformanceLoggers(): Array<PerformanceLoggerInterface>;
     getLayers(): Array<LayerInterface>;
     getLayersIndexed(): Array<IndexedLayerInterface>;
+    /**
+     * Observe readiness of all attached layers, including explicit map terrain.
+     * Reports the initial state and changes after normal preparation, on the rendering thread.
+     * Does not keep the map rendering while loading. Null disables readiness checks.
+     */
+    setReadyStateListener(listener: MapReadyCallbackInterface | undefined): void;
     addLayer(layer: LayerInterface): void;
     insertLayerAt(layer: LayerInterface, atIndex: number): void;
     insertLayerAbove(layer: LayerInterface, above: LayerInterface): void;
@@ -181,15 +200,64 @@ export enum MapCamera3dMode {
 export interface MapCamera3dInterface {
     getCameraConfig(): Camera3dConfig;
     setCameraConfig(config: Camera3dConfig, durationSeconds: number | undefined, targetZoom: number | undefined, targetCoordinate: Coord | undefined): void;
+    /**
+     * Overrides the orbit lens with a vertical field of view in degrees, in [1, 120].
+     * Camera distance adapts to preserve zoom scale. The angle remains fixed across viewport
+     * aspect ratios and zoom levels; the legacy distant-globe lens policy is bypassed.
+     * Absent restores the default lens policy. Non-finite and out-of-range values are ignored.
+     * Survives camera-config changes. Pose and custom projection matrices retain their own optics.
+     */
+    setVerticalFieldOfView(degrees: number | undefined): void;
+    getVerticalFieldOfView(): number | undefined;
+    /**
+     * Limits the orbit camera pitch in degrees (0 = top-down, 90 = horizontal).
+     * Equal limits fix the pitch and implicitly disable the tilt gesture.
+     * No limits by default: camera-config pitch is preserved and tilt gestures are disabled.
+     * Pass two absent values to clear limits. A single absent bound, non-finite, reversed
+     * or out-of-range limits are ignored. Explicit limits survive camera-config changes.
+     * Pose cameras and custom view matrices are controlled externally and are not constrained.
+     */
+    setPitchLimits(minPitchDegrees: number | undefined, maxPitchDegrees: number | undefined): void;
+    getMinPitch(): number | undefined;
+    getMaxPitch(): number | undefined;
+    /** The effective orbit pitch after applying the limits, independent of pose/custom camera state. */
+    getPitch(): number;
+    /**
+     * Sets a constant pitch within the configured limits, preserving the surface point
+     * at the viewport center. Missing terrain uses the ellipsoid; sky has no anchor.
+     * Does not change pose cameras, custom view matrices, or frozen cameras.
+     */
+    setPitch(pitchDegrees: number): void;
+    /** True when pitch limits allow tilt and the camera is not frozen, pose or custom-view controlled. */
+    isTiltGestureEnabled(): boolean;
+    /**
+     * Applies a vertical gesture delta in logical points using shared sensitivity (0.2 degrees/point).
+     * Positive deltas decrease pitch. Preserves the terrain anchor and notifies interaction listeners.
+     * Disabled tilt and zero or non-finite deltas are ignored.
+     */
+    applyTiltGesture(deltaPoints: number): void;
     getCameraMode(): MapCamera3dMode;
     setCameraMode(mode: MapCamera3dMode): void;
     isPoseCameraActive(): boolean;
-    setPoseCamera(position: Coord, yawDegrees: number, pitchDegrees: number, rollDegrees: number, verticalFovDegrees: number, nearPlaneMeters: number, farPlaneMeters: number): void;
+    /** Near/far depth range is derived automatically from the camera and terrain envelope. */
+    setPoseCamera(position: Coord, yawDegrees: number, pitchDegrees: number, rollDegrees: number, verticalFovDegrees: number): void;
+    /**
+     * Atomically updates the pose and an already MapSDK-compatible 4x4 projection matrix.
+     * The matrix must use the active backend's clip-space depth convention.
+     * Projection supplies calibrated optics; its depth row is replaced automatically.
+     */
+    setPoseCameraWithProjection(position: Coord, yawDegrees: number, pitchDegrees: number, rollDegrees: number, verticalFovDegrees: number, projectionMatrix: Array<number>): void;
     clearPoseCamera(): void;
+    /**
+     * the pose position last passed to set_pose_camera, adjusted (if a terrain elevation
+     * provider is set) so it never sits below the terrain surface; nullopt outside pose mode
+     */
+    getPoseCameraPosition(): Coord | undefined;
     setCustomViewMatrix(viewMatrix: Array<number>): void;
     clearCustomViewMatrix(): void;
     setCustomProjectionMatrix(projectionMatrix: Array<number>): void;
     clearCustomProjectionMatrix(): void;
+    asMapCameraInterface(): MapCameraInterface;
 }
 
 export interface /*record*/ CameraInterpolation {
@@ -219,10 +287,27 @@ export interface Camera3dConfigFactory {
 export interface Camera3dConfigFactory_statics {
     getBasicConfig(): Camera3dConfig;
     getRestorConfig(): Camera3dConfig;
+    /** closestZoom must be greater than 0 and less than the 46M peak zoom. */
+    getGlobeConfig(closestZoom: number): Camera3dConfig;
+}
+
+/**
+ * An ordered, isolated 2D or 3D layer group supporting transparent content.
+ * Normal source-over blending only across group boundaries.
+ * Cached groups retain one color image per render-pass index until a child invalidates, the camera changes, or
+ * the map is explicitly invalidated. Shared depth and cross-index stencil dependencies require direct rendering.
+ */
+export interface LayerGroupInterface {
+    asLayerInterface(): LayerInterface;
+    invalidate(): void;
+}
+export interface LayerGroupInterface_statics {
+    create(layers: Array<LayerInterface>, cached: boolean): LayerGroupInterface;
 }
 
 export interface Core_statics {
     MapInterface: MapInterface_statics;
     MapCameraInterface: MapCameraInterface_statics;
     Camera3dConfigFactory: Camera3dConfigFactory_statics;
+    LayerGroupInterface: LayerGroupInterface_statics;
 }

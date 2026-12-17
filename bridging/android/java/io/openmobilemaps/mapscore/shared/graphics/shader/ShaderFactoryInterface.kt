@@ -36,6 +36,11 @@ abstract class ShaderFactoryInterface {
 
     abstract fun createPolygonGroupShader(isStriped: Boolean, unitSphere: Boolean): PolygonGroupShaderInterface
 
+    /** Extruded polygons use height/base style slots and write depth. Mode is fixed at creation. */
+    abstract fun createPolygonExtrusionGroupShader(unitSphere: Boolean): PolygonGroupShaderInterface
+
+    abstract fun createPolygonExtrusionPatternGroupShader(unitSphere: Boolean): PolygonGroupShaderInterface
+
     abstract fun createPolygonPatternGroupShader(fadeInPattern: Boolean, unitSphere: Boolean): PolygonPatternGroupShaderInterface
 
     abstract fun createTextShader(): TextShaderInterface
@@ -50,11 +55,31 @@ abstract class ShaderFactoryInterface {
 
     abstract fun createQuadTessellatedShader(): RasterShaderInterface
 
+    abstract fun createQuadTessellatedDisplacedShader(): RasterShaderInterface
+
+    /**
+     * Solid colour on displaced tessellated quads (the vertex stage of
+     * create_quad_tessellated_displaced_shader). Fragments are pushed away from the camera by the
+     * draped depth tolerance so that layers draped on the same surface win the depth test; used for
+     * the terrain-following background of a vector style.
+     */
+    abstract fun createQuadTessellatedDisplacedColorShader(): ColorShaderInterface
+
+    abstract fun createRasterSamplingVisualizationShader(): RasterShaderInterface
+
+    abstract fun createUnitSphereRasterSamplingVisualizationShader(): RasterShaderInterface
+
+    abstract fun createQuadTessellatedSamplingVisualizationShader(): RasterShaderInterface
+
+    abstract fun createQuadTessellatedDisplacedSamplingVisualizationShader(): RasterShaderInterface
+
     abstract fun createStretchShader(): StretchShaderInterface
 
     abstract fun createStretchInstancedShader(unitSphere: Boolean): StretchInstancedShaderInterface
 
     abstract fun createIcosahedronColorShader(): ColorShaderInterface
+
+    abstract fun createMeshLitShader(): MeshLitShaderInterface
 
     abstract fun createSphereEffectShader(): SphereEffectShaderInterface
 
@@ -63,6 +88,12 @@ abstract class ShaderFactoryInterface {
     abstract fun createSkySphereLocalShader(): SkySphereShaderInterface
 
     abstract fun createElevationInterpolationShader(): ElevationInterpolationShaderInterface
+
+    /**
+     * Blits raster-dem tiles into the shared float height field (see TerrainHeightField). Null when
+     * the backend has no float render targets; draped objects then stay on the sphere.
+     */
+    abstract fun createTerrainHeightFieldBlitShader(): TerrainHeightFieldBlitShaderInterface?
 
     public class CppProxy : ShaderFactoryInterface {
         private val nativeRef: Long
@@ -163,6 +194,18 @@ abstract class ShaderFactoryInterface {
         }
         private external fun native_createPolygonGroupShader(_nativeRef: Long, isStriped: Boolean, unitSphere: Boolean): PolygonGroupShaderInterface
 
+        override fun createPolygonExtrusionGroupShader(unitSphere: Boolean): PolygonGroupShaderInterface {
+            assert(!this.destroyed.get()) { error("trying to use a destroyed object") }
+            return native_createPolygonExtrusionGroupShader(this.nativeRef, unitSphere)
+        }
+        private external fun native_createPolygonExtrusionGroupShader(_nativeRef: Long, unitSphere: Boolean): PolygonGroupShaderInterface
+
+        override fun createPolygonExtrusionPatternGroupShader(unitSphere: Boolean): PolygonGroupShaderInterface {
+            assert(!this.destroyed.get()) { error("trying to use a destroyed object") }
+            return native_createPolygonExtrusionPatternGroupShader(this.nativeRef, unitSphere)
+        }
+        private external fun native_createPolygonExtrusionPatternGroupShader(_nativeRef: Long, unitSphere: Boolean): PolygonGroupShaderInterface
+
         override fun createPolygonPatternGroupShader(fadeInPattern: Boolean, unitSphere: Boolean): PolygonPatternGroupShaderInterface {
             assert(!this.destroyed.get()) { error("trying to use a destroyed object") }
             return native_createPolygonPatternGroupShader(this.nativeRef, fadeInPattern, unitSphere)
@@ -205,6 +248,42 @@ abstract class ShaderFactoryInterface {
         }
         private external fun native_createQuadTessellatedShader(_nativeRef: Long): RasterShaderInterface
 
+        override fun createQuadTessellatedDisplacedShader(): RasterShaderInterface {
+            assert(!this.destroyed.get()) { error("trying to use a destroyed object") }
+            return native_createQuadTessellatedDisplacedShader(this.nativeRef)
+        }
+        private external fun native_createQuadTessellatedDisplacedShader(_nativeRef: Long): RasterShaderInterface
+
+        override fun createQuadTessellatedDisplacedColorShader(): ColorShaderInterface {
+            assert(!this.destroyed.get()) { error("trying to use a destroyed object") }
+            return native_createQuadTessellatedDisplacedColorShader(this.nativeRef)
+        }
+        private external fun native_createQuadTessellatedDisplacedColorShader(_nativeRef: Long): ColorShaderInterface
+
+        override fun createRasterSamplingVisualizationShader(): RasterShaderInterface {
+            assert(!this.destroyed.get()) { error("trying to use a destroyed object") }
+            return native_createRasterSamplingVisualizationShader(this.nativeRef)
+        }
+        private external fun native_createRasterSamplingVisualizationShader(_nativeRef: Long): RasterShaderInterface
+
+        override fun createUnitSphereRasterSamplingVisualizationShader(): RasterShaderInterface {
+            assert(!this.destroyed.get()) { error("trying to use a destroyed object") }
+            return native_createUnitSphereRasterSamplingVisualizationShader(this.nativeRef)
+        }
+        private external fun native_createUnitSphereRasterSamplingVisualizationShader(_nativeRef: Long): RasterShaderInterface
+
+        override fun createQuadTessellatedSamplingVisualizationShader(): RasterShaderInterface {
+            assert(!this.destroyed.get()) { error("trying to use a destroyed object") }
+            return native_createQuadTessellatedSamplingVisualizationShader(this.nativeRef)
+        }
+        private external fun native_createQuadTessellatedSamplingVisualizationShader(_nativeRef: Long): RasterShaderInterface
+
+        override fun createQuadTessellatedDisplacedSamplingVisualizationShader(): RasterShaderInterface {
+            assert(!this.destroyed.get()) { error("trying to use a destroyed object") }
+            return native_createQuadTessellatedDisplacedSamplingVisualizationShader(this.nativeRef)
+        }
+        private external fun native_createQuadTessellatedDisplacedSamplingVisualizationShader(_nativeRef: Long): RasterShaderInterface
+
         override fun createStretchShader(): StretchShaderInterface {
             assert(!this.destroyed.get()) { error("trying to use a destroyed object") }
             return native_createStretchShader(this.nativeRef)
@@ -222,6 +301,12 @@ abstract class ShaderFactoryInterface {
             return native_createIcosahedronColorShader(this.nativeRef)
         }
         private external fun native_createIcosahedronColorShader(_nativeRef: Long): ColorShaderInterface
+
+        override fun createMeshLitShader(): MeshLitShaderInterface {
+            assert(!this.destroyed.get()) { error("trying to use a destroyed object") }
+            return native_createMeshLitShader(this.nativeRef)
+        }
+        private external fun native_createMeshLitShader(_nativeRef: Long): MeshLitShaderInterface
 
         override fun createSphereEffectShader(): SphereEffectShaderInterface {
             assert(!this.destroyed.get()) { error("trying to use a destroyed object") }
@@ -246,5 +331,11 @@ abstract class ShaderFactoryInterface {
             return native_createElevationInterpolationShader(this.nativeRef)
         }
         private external fun native_createElevationInterpolationShader(_nativeRef: Long): ElevationInterpolationShaderInterface
+
+        override fun createTerrainHeightFieldBlitShader(): TerrainHeightFieldBlitShaderInterface? {
+            assert(!this.destroyed.get()) { error("trying to use a destroyed object") }
+            return native_createTerrainHeightFieldBlitShader(this.nativeRef)
+        }
+        private external fun native_createTerrainHeightFieldBlitShader(_nativeRef: Long): TerrainHeightFieldBlitShaderInterface?
     }
 }

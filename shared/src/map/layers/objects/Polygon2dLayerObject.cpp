@@ -16,18 +16,19 @@
 #include "CoordinatesUtil.h"
 #include "TrigonometryLUT.h"
 #include <cmath>
-#include "TessellationSettings.h"
 
 Polygon2dLayerObject::Polygon2dLayerObject(const std::shared_ptr<CoordinateConversionHelperInterface> &conversionHelper,
                                            const std::shared_ptr<Polygon2dInterface> &polygon,
                                            const std::shared_ptr<ColorShaderInterface> &shader,
-                                           bool is3D)
+                                           bool is3D,
+                                           bool hardwareTessellationSupported)
         : conversionHelper(conversionHelper),
           shader(shader),
           polygon(polygon),
           graphicsObject(polygon->asGraphicsObject()),
           renderConfig(std::make_shared<RenderConfig>(graphicsObject, 0)),
-          is3D(is3D) {}
+          is3D(is3D),
+          hardwareTessellationSupported(hardwareTessellationSupported) {}
 
 std::vector<std::shared_ptr<RenderConfigInterface>> Polygon2dLayerObject::getRenderConfig() { return {renderConfig}; }
 
@@ -97,13 +98,11 @@ void Polygon2dLayerObject::setPolygons(const std::vector<PolygonCoord> &polygons
     double ry = is3D ? 1.0 * cos(avgY) : avgY;
     double rz = is3D ? -1.0 * sin(avgY) * sin(avgX) : 0.0;
 
-#if !HARDWARE_TESSELLATION_SUPPORTED
-    if (is3D) {
+    if (is3D && !hardwareTessellationSupported) {
         auto bboxSize = bbox.getMax() - bbox.getMin();
         double threshold = std::max(std::max(bboxSize.x, bboxSize.y), bboxSize.z) / std::pow(2, SUBDIVISION_FACTOR_3D_DEFAULT);
         PolygonHelper::subdivision(vecVertices, indices, threshold);
     }
-#endif
     
     for (const auto& v : vecVertices) {
         
@@ -125,25 +124,21 @@ void Polygon2dLayerObject::setPolygons(const std::vector<PolygonCoord> &polygons
         vertices.push_back(0.0f);
     #endif
     
-    #if HARDWARE_TESSELLATION_SUPPORTED
-        if(is3D) {
+        if(is3D && hardwareTessellationSupported) {
             // Frame Coord
             vertices.push_back(v.x);
             vertices.push_back(v.y);
         }
-    #endif
     }
 
     auto attr = SharedBytes((int64_t)vertices.data(), (int32_t)vertices.size(), (int32_t)sizeof(float));
     auto ind = SharedBytes((int64_t)indices.data(), (int32_t)indices.size(), (int32_t)sizeof(uint16_t));
     polygon->setVertices(attr, ind, Vec3D(rx, ry, rz), is3D);
     
-#if HARDWARE_TESSELLATION_SUPPORTED
-    if(is3D) {
+    if(is3D && hardwareTessellationSupported) {
         int32_t subdivisionFactor = SUBDIVISION_FACTOR_3D_DEFAULT;
         polygon->setSubdivisionFactor(subdivisionFactor);
     }
-#endif
 }
 
 void Polygon2dLayerObject::setColor(const Color &color) {

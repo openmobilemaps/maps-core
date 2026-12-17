@@ -16,6 +16,7 @@ auto NativeLineStyle::toCpp(const JsType& j) -> CppType {
             ::djinni::F32::Boxed::toCpp(j["blur"]),
             ::djinni_generated::NativeSizeType::Boxed::toCpp(j["widthType"]),
             ::djinni::F32::Boxed::toCpp(j["width"]),
+            ::djinni::F32::Boxed::toCpp(j["gapWidth"]),
             ::djinni::List<::djinni::F32>::Boxed::toCpp(j["dashArray"]),
             ::djinni::F32::Boxed::toCpp(j["dashFade"]),
             ::djinni::F32::Boxed::toCpp(j["dashAnimationSpeed"]),
@@ -33,6 +34,7 @@ auto NativeLineStyle::fromCpp(const CppType& c) -> JsType {
     js.set("blur", ::djinni::F32::Boxed::fromCpp(c.blur));
     js.set("widthType", ::djinni_generated::NativeSizeType::Boxed::fromCpp(c.widthType));
     js.set("width", ::djinni::F32::Boxed::fromCpp(c.width));
+    js.set("gapWidth", ::djinni::F32::Boxed::fromCpp(c.gapWidth));
     js.set("dashArray", ::djinni::List<::djinni::F32>::Boxed::fromCpp(c.dashArray));
     js.set("dashFade", ::djinni::F32::Boxed::fromCpp(c.dashFade));
     js.set("dashAnimationSpeed", ::djinni::F32::Boxed::fromCpp(c.dashAnimationSpeed));

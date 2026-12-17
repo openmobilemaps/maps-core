@@ -15,10 +15,12 @@
 #include "Color.h"
 #include "Coord.h"
 #include "RenderConfig.h"
+#include "SizeType.h"
 
 class Circle2dLayerObject : public LayerObjectInterface {
 public:
-    Circle2dLayerObject(const std::shared_ptr<MapInterface> &mapInterface);
+    Circle2dLayerObject(const std::shared_ptr<MapInterface> &mapInterface,
+                        SizeType radiusType = SizeType::MAP_UNIT);
 
     virtual void update() override {};
 
@@ -38,6 +40,7 @@ public:
 
 private:
     const bool is3d;
+    const SizeType radiusType;
     std::weak_ptr<MapInterface> mapInterface;
     std::shared_ptr<CoordinateConversionHelperInterface> conversionHelper;
     std::shared_ptr<ColorCircleShaderInterface> shader;

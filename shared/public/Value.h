@@ -19,9 +19,14 @@
 #include <map>
 #include <vector>
 #include <tuple>
+#include <type_traits>
+#include <typeindex>
 #include <vtzero/vector_tile.hpp>
 #include <cmath>
 #include <variant>
+#include <limits>
+#include <cctype>
+#include <algorithm>
 #include "HashedTuple.h"
 #include "Vec2F.h"
 #include "Anchor.h"
@@ -135,9 +140,7 @@ public:
         , geomType(geomType)
         , identifier(identifier)
         , hasCustomId(true)
-    {
-        initialize();
-    }
+    {}
 
     FeatureContext(vtzero::GeomType geomType,
                    mapType propertiesMap,
@@ -149,8 +152,6 @@ public:
         std::hash_combine(hash, std::hash<std::string>{}(stringIdentifier));
         identifier = hash;
         hasCustomId = true;
-
-        initialize();
     }
 
     // Convenience construction from vtzero::feature.
@@ -175,34 +176,53 @@ public:
             }
             identifier = hash;
         }
-
-        initialize();
     };
 
-    void initialize() {
-        propertiesMap.push_back(std::make_pair(ValueKeys::IDENTIFIER_KEY, int64_t(identifier)));
-
+    // identifier and $type are derived from the identifier/geomType members instead of being
+    // materialised as propertiesMap entries, saving two ~40-byte entries per feature.
+    static const char *typeStringForGeomType(vtzero::GeomType geomType) {
         switch (geomType) {
-            case vtzero::GeomType::LINESTRING: {
-                propertiesMap.push_back(std::make_pair(ValueKeys::TYPE_KEY, "LineString"));
-                break;
-            }
-            case vtzero::GeomType::POINT: {
-                propertiesMap.push_back(std::make_pair(ValueKeys::TYPE_KEY, "Point"));
-                break;
-            }
-            case vtzero::GeomType::POLYGON: {
-                propertiesMap.push_back(std::make_pair(ValueKeys::TYPE_KEY, "Polygon"));
-                break;
-            }
-            case vtzero::GeomType::UNKNOWN: {
-                propertiesMap.push_back(std::make_pair(ValueKeys::TYPE_KEY, "Unknown"));
-                break;
-            }
+            case vtzero::GeomType::LINESTRING: return "LineString";
+            case vtzero::GeomType::POINT: return "Point";
+            case vtzero::GeomType::POLYGON: return "Polygon";
+            case vtzero::GeomType::UNKNOWN: return "Unknown";
         }
+        return "Unknown";
+    }
+
+    // vtzero::GeomType has exactly 4 possible values (0-3, see vtzero/types.hpp), so there are
+    // only 4 possible $type strings in the whole process -- build each exactly once instead of
+    // constructing a fresh ValueVariant on every lookup, and let getValue() return a reference
+    // straight into this table. Function-local statics are thread-safe to initialize (C++11
+    // "magic statics"), and never mutated afterwards, so concurrent reads need no locking.
+    static const ValueVariant &typeValueForGeomType(vtzero::GeomType geomType) {
+        static const ValueVariant values[] = {
+            ValueVariant(std::string(typeStringForGeomType(vtzero::GeomType::UNKNOWN))),
+            ValueVariant(std::string(typeStringForGeomType(vtzero::GeomType::POINT))),
+            ValueVariant(std::string(typeStringForGeomType(vtzero::GeomType::LINESTRING))),
+            ValueVariant(std::string(typeStringForGeomType(vtzero::GeomType::POLYGON))),
+        };
+        const auto index = static_cast<size_t>(geomType);
+        return index < (sizeof(values) / sizeof(values[0])) ? values[index] : values[0];
+    }
+
+    // IDENTIFIER_KEY is the one synthetic key getValue() genuinely can't serve by reference --
+    // unlike $type, identifiers aren't drawn from a small fixed set, so there's nothing shared to
+    // reference. Callers that may see it special-case it at the call site (mirroring how ZOOM is
+    // already special-cased in GetPropertyValue::evaluate) via getIdentifierValue() instead of
+    // going through getValue(). Cheap either way: a fresh int64_t wrap, no heap allocation.
+    ValueVariant getIdentifierValue() const {
+        if (!hasCustomId) {
+            return ValueVariant(std::monostate{});
+        }
+        return int64_t(identifier);
     }
 
     bool contains(InternedString key) const {
+        if (key == ValueKeys::IDENTIFIER_KEY || key == ValueKeys::TYPE_KEY) {
+            return true;
+        }
+
         for(const auto& p : propertiesMap) {
             if(p.first == key) {
                 return true;
@@ -212,19 +232,34 @@ public:
         return false;
     }
 
-    ValueVariant getValue(InternedString key) const {
+    const ValueVariant &getValue(InternedString key) const {
+        if (key == ValueKeys::TYPE_KEY) {
+            return typeValueForGeomType(geomType);
+        }
+
         for(const auto& p : propertiesMap) {
             if(p.first == key) {
-                return std::move(p.second);
+                return p.second;
             }
         }
 
-        return std::monostate();
+        static const ValueVariant emptyValue = std::monostate();
+        return emptyValue;
+    }
+
+    ValueVariant firstStringProperty(const std::vector<InternedString> &keys) const {
+        for (const auto key : keys) {
+            const auto *text = std::get_if<std::string>(&getValue(key));
+            if (text && !text->empty()) return *text;
+        }
+        return std::monostate{};
     }
 
     VectorLayerFeatureInfo getFeatureInfo(const StringInterner &stringTable) const {
         std::string identifier = std::to_string(this->identifier);
         std::unordered_map<std::string, VectorLayerFeatureInfoValue> properties;
+        properties.insert({ValueKeys::IDENTIFIER_KEY_STR, VectorLayerFeatureInfoValue(std::nullopt, std::nullopt, int64_t(this->identifier), std::nullopt, std::nullopt, std::nullopt, std::nullopt)});
+        properties.insert({ValueKeys::TYPE_KEY_STR, VectorLayerFeatureInfoValue(std::string(typeStringForGeomType(geomType)), std::nullopt, std::nullopt, std::nullopt, std::nullopt, std::nullopt, std::nullopt)});
         for(const auto &[key, val]: propertiesMap) {
             properties.insert({
                 stringTable.get(key),
@@ -275,10 +310,14 @@ public:
 // as long as the evaluation context is used.
 class EvaluationContext {
 public:
+    double lineProgress = 0.0;
     const std::optional<double> zoomLevel;
     const double dpFactor;
     const FeatureContext* const feature;
     const Tiled2dMapVectorStateManager* const featureStateManager;
+
+    EvaluationContext(const EvaluationContext &context, const Tiled2dMapVectorStateManager *state)
+        : lineProgress(context.lineProgress), zoomLevel(context.zoomLevel), dpFactor(context.dpFactor), feature(context.feature), featureStateManager(state) {}
 
     EvaluationContext(const double zoomLevel,
                       const double dpFactor,
@@ -301,6 +340,7 @@ public:
     VectorSet<InternedString> usedKeys;
     VectorSet<InternedString> featureStateKeys;
     VectorSet<InternedString> globalStateKeys;
+    VectorSet<std::string> propertyPrefixes;
 
     UsedKeysCollection() {};
 
@@ -317,6 +357,7 @@ public:
         usedKeys.insertSet(other.usedKeys);
         featureStateKeys.insertSet(other.featureStateKeys);
         globalStateKeys.insertSet(other.globalStateKeys);
+        propertyPrefixes.insertSet(other.propertyPrefixes);
     };
 
     bool isStateDependant() const {
@@ -328,19 +369,19 @@ public:
     }
 
     bool empty() const {
-        return usedKeys.empty() && featureStateKeys.empty() && globalStateKeys.empty();
+        return usedKeys.empty() && propertyPrefixes.empty() && featureStateKeys.empty() && globalStateKeys.empty();
     }
 
     bool onlyGlobalStateDependant() {
-        return usedKeys.empty() && featureStateKeys.empty() && !globalStateKeys.empty();
+        return usedKeys.empty() && propertyPrefixes.empty() && featureStateKeys.empty() && !globalStateKeys.empty();
     }
 
     size_t size() const {
-        return usedKeys.size() + featureStateKeys.size() + globalStateKeys.size();
+        return usedKeys.size() + propertyPrefixes.size() + featureStateKeys.size() + globalStateKeys.size();
     }
 
     bool covers(const UsedKeysCollection &other) {
-        return usedKeys.covers(other.usedKeys) &&
+        return usedKeys.covers(other.usedKeys) && propertyPrefixes.covers(other.propertyPrefixes) &&
                featureStateKeys.covers(other.featureStateKeys) &&
                globalStateKeys.covers(other.globalStateKeys);
     }
@@ -352,6 +393,29 @@ public:
                 if (containsUsedKey(propertyKey)) {
                     std::hash_combine(hash, std::hash<FeatureContext::valueType>{}(propertyValue));
                 }
+            }
+            // Tile style groups must remain distinct when a later cascade selects a different suffix.
+            for (const auto &prefix : propertyPrefixes) {
+                if (prefix.empty() || !context.featureStateManager) {
+                    for (const auto &[key, value] : context.feature->propertiesMap) {
+                        std::hash_combine(hash, key.id());
+                        std::hash_combine(hash, std::hash<ValueVariant>{}(value));
+                    }
+                    continue;
+                }
+                context.featureStateManager->getStringInterner().visitPrefixedProperties(
+                    context.feature->propertiesMap, prefix, [&](InternedString key, const ValueVariant &value) {
+                        std::hash_combine(hash, key.id());
+                        std::hash_combine(hash, std::hash<ValueVariant>{}(value));
+                    });
+            }
+            // identifier is not an entry in propertiesMap (see FeatureContext::getValue); $type
+            // is handled by getValue() itself via its shared per-geomType table
+            if (containsUsedKey(ValueKeys::IDENTIFIER_KEY)) {
+                std::hash_combine(hash, std::hash<FeatureContext::valueType>{}(context.feature->getIdentifierValue()));
+            }
+            if (containsUsedKey(ValueKeys::TYPE_KEY)) {
+                std::hash_combine(hash, std::hash<FeatureContext::valueType>{}(context.feature->getValue(ValueKeys::TYPE_KEY)));
             }
         }
 
@@ -386,51 +450,50 @@ public:
 
     virtual UsedKeysCollection getUsedKeys() const { return UsedKeysCollection(); };
 
-    virtual ValueVariant evaluate(const EvaluationContext &context) const = 0;
+    ValueVariant evaluate(const EvaluationContext &context) const {
+        return evaluate(context, typeid(ValueVariant));
+    }
+
+    // Forward expectedType to result branches. Operands use their own expected type.
+    virtual ValueVariant evaluate(const EvaluationContext &context, std::type_index expectedType) const = 0;
 
     virtual bool isEqual(const std::shared_ptr<Value> &other) const = 0;
 
     template<typename T>
-    T evaluateOr(const EvaluationContext &context, const T &alternative) const {
-        auto const &value = evaluate(context);
-        if (std::holds_alternative<T>(value)) {
-            return std::get<T>(value);
+    std::optional<T> evaluate(const EvaluationContext &context) const {
+        auto value = evaluate(context, typeid(T));
+        if (auto result = std::get_if<T>(&value)) {
+            return std::move(*result);
         }
-        
-        if constexpr (std::is_same<T, std::string>::value) {
-            if (std::holds_alternative<std::vector<FormattedStringEntry>>(value)) {
-                std::string concatenated = "";
-                for (auto &s: std::get<std::vector<FormattedStringEntry>>(value)) {
-                    concatenated += s.text;
+
+        if constexpr (std::is_same_v<T, std::string>) {
+            if (auto entries = std::get_if<std::vector<FormattedStringEntry>>(&value)) {
+                std::string concatenated;
+                for (const auto &entry : *entries) {
+                    concatenated += entry.text;
                 }
                 return concatenated;
             }
-        }
-
-        // if a color is requested and we got a string we try to convert the string to a color
-        if constexpr (std::is_same<T, Color>::value) {
-            if (std::holds_alternative<std::string>(value)) {
-                if (auto color = ColorUtil::fromString(std::get<std::string>(value))) {
-                    return *color;
-                }
+        } else if constexpr (std::is_same_v<T, Color>) {
+            if (auto string = std::get_if<std::string>(&value)) {
+                return ColorUtil::fromString(*string);
+            }
+        } else if constexpr (std::is_same_v<T, double>) {
+            if (auto integer = std::get_if<int64_t>(&value)) {
+                return static_cast<double>(*integer);
+            }
+        } else if constexpr (std::is_same_v<T, int64_t>) {
+            if (auto number = std::get_if<double>(&value)) {
+                return static_cast<int64_t>(*number);
             }
         }
 
-        // convert int to double
-        if constexpr (std::is_same<T, double>::value) {
-            if (std::holds_alternative<int64_t>(value)) {
-                return (double)std::get<int64_t>(value);
-            }
-        }
+        return std::nullopt;
+    }
 
-        // convert double to int
-        if constexpr (std::is_same<T, int64_t>::value) {
-            if (std::holds_alternative<double>(value)) {
-                return (int64_t)std::get<double>(value);
-            }
-        }
-
-        return alternative;
+    template<typename T>
+    T evaluateOr(const EvaluationContext &context, const T &alternative) const {
+        return evaluate<T>(context).value_or(alternative);
     }
 
     virtual void evaluateZoomRange(ZoomRange& zoomRange) {
@@ -474,6 +537,12 @@ public:
             return BlendMode::MULTIPLY;
         } else  if (value == "normal") {
             return BlendMode::NORMAL;
+        } else if (value == "screen") {
+            return BlendMode::SCREEN;
+        } else if (value == "darken") {
+            return BlendMode::DARKEN;
+        } else if (value == "lighten") {
+            return BlendMode::LIGHTEN;
         }
         return std::nullopt;
     }
@@ -717,9 +786,13 @@ public:
         return UsedKeysCollection({ key });
     }
 
-    ValueVariant evaluate(const EvaluationContext &context) const override {
+    using Value::evaluate;
+    ValueVariant evaluate(const EvaluationContext &context, std::type_index) const override {
         if (key == ValueKeys::ZOOM) {
-            return context.zoomLevel ? *context.zoomLevel : ValueVariant{};
+            return context.zoomLevel ? *context.zoomLevel : ValueVariant(std::monostate{});
+        }
+        if (key == ValueKeys::IDENTIFIER_KEY) {
+            return context.feature->getIdentifierValue();
         }
 
         return context.feature->getValue(key);
@@ -769,8 +842,11 @@ public:
         return UsedKeysCollection({ key });
     }
 
-    ValueVariant evaluate(const EvaluationContext &context) const override {
-        const auto lookupResult = context.feature->getValue(key);
+    using Value::evaluate;
+    ValueVariant evaluate(const EvaluationContext &context, std::type_index) const override {
+        const auto lookupResult = key == ValueKeys::IDENTIFIER_KEY
+            ? context.feature->getIdentifierValue()
+            : context.feature->getValue(key);
         if(!std::holds_alternative<std::monostate>(lookupResult)) {
             return lookupResult;
         }
@@ -802,7 +878,8 @@ public:
         return UsedKeysCollection({}, {key}, {});
     }
 
-    ValueVariant evaluate(const EvaluationContext &context) const override {
+    using Value::evaluate;
+    ValueVariant evaluate(const EvaluationContext &context, std::type_index) const override {
         if (!context.featureStateManager) {
             return std::monostate();
         }
@@ -826,9 +903,40 @@ private:
     InternedString key;
 };
 
+class CachedGetFirstValue : public Value {
+public:
+    explicit CachedGetFirstValue(PrefixedPropertyKeys lookup) : lookup(std::move(lookup)) {}
+
+    std::unique_ptr<Value> clone() override { return std::make_unique<CachedGetFirstValue>(lookup); }
+
+    UsedKeysCollection getUsedKeys() const override {
+        UsedKeysCollection keys({}, {}, {lookup.suffixesStateKey});
+        keys.propertyPrefixes.insert(lookup.prefix);
+        if (std::string_view(ValueKeys::TYPE_KEY_STR).starts_with(lookup.prefix)) keys.usedKeys.insert(ValueKeys::TYPE_KEY);
+        return keys;
+    }
+
+    using Value::evaluate;
+    ValueVariant evaluate(const EvaluationContext &context, std::type_index) const override {
+        if (!context.feature || !context.featureStateManager) return std::monostate{};
+        const auto keys = context.featureStateManager->getPrefixedKeys(lookup);
+        return context.feature->firstStringProperty(*keys);
+    }
+
+    bool isEqual(const std::shared_ptr<Value> &other) const override {
+        const auto value = std::dynamic_pointer_cast<CachedGetFirstValue>(other);
+        return value && lookup == value->lookup;
+    }
+
+private:
+    PrefixedPropertyKeys lookup;
+};
+
 class GlobalStateValue : public Value {
 public:
     GlobalStateValue(InternedString key) : key(key) {};
+
+    InternedString getKey() const { return key; }
 
     std::unique_ptr<Value> clone() override {
         return std::make_unique<GlobalStateValue>(key);
@@ -838,7 +946,8 @@ public:
         return UsedKeysCollection({}, {}, {key});
     }
 
-    ValueVariant evaluate(const EvaluationContext &context) const override {
+    using Value::evaluate;
+    ValueVariant evaluate(const EvaluationContext &context, std::type_index) const override {
         if (context.featureStateManager) {
             return context.featureStateManager->getGlobalState(key);
         }
@@ -870,7 +979,8 @@ public:
         return value->getUsedKeys();
     }
 
-    ValueVariant evaluate(const EvaluationContext &context) const override {
+    using Value::evaluate;
+    ValueVariant evaluate(const EvaluationContext &context, std::type_index) const override {
         return std::visit(valueVariantToStringVisitor, value->evaluate(context));
     };
 
@@ -898,9 +1008,12 @@ public:
           return UsedKeysCollection();
     }
 
-    ValueVariant evaluate(const EvaluationContext &context) const override {
+    using Value::evaluate;
+    ValueVariant evaluate(const EvaluationContext &context, std::type_index) const override {
           return value;
     }
+
+    const ValueVariant &getStaticValue() const { return value; }
 
     bool isStaticNumber() {
         return std::holds_alternative<double>(value) ||
@@ -958,14 +1071,17 @@ public:
         return usedKeys;
     }
 
-    ValueVariant evaluate(const EvaluationContext &context) const override {
-        std::stringstream ss;
-        for(size_t i = 0; i < toStringExprs.size(); ++i) {
-            ss << parts[i];
-            ss << toStringExprs[i].evaluateOr(context, std::string());
+    using Value::evaluate;
+    ValueVariant evaluate(const EvaluationContext &context, std::type_index) const override {
+        if (toStringExprs.size() == 1 && parts.front().empty() && parts.back().empty()) {
+            return toStringExprs.front().evaluate(context);
         }
-        ss << parts[parts.size()-1];
-        return ss.str();
+        std::string result = parts.front();
+        for (size_t i = 0; i < toStringExprs.size(); ++i) {
+            result += toStringExprs[i].evaluateOr(context, std::string{});
+            result += parts[i + 1];
+        }
+        return result;
     }
 
     bool isEqual(const std::shared_ptr<Value> &other) const override {
@@ -981,6 +1097,17 @@ private:
     std::vector<ToStringValue> toStringExprs;
 };
 
+class LineProgressValue : public Value {
+public:
+    std::unique_ptr<Value> clone() override { return std::make_unique<LineProgressValue>(); }
+    UsedKeysCollection getUsedKeys() const override { return {}; }
+    using Value::evaluate;
+    ValueVariant evaluate(const EvaluationContext &context, std::type_index) const override { return context.lineProgress; }
+    bool isEqual(const std::shared_ptr<Value> &other) const override {
+        return std::dynamic_pointer_cast<LineProgressValue>(other) != nullptr;
+    }
+};
+
 class ZoomValue: public Value {
     std::unique_ptr<Value> clone() override {
         return std::make_unique<ZoomValue>();
@@ -990,8 +1117,9 @@ class ZoomValue: public Value {
           return UsedKeysCollection({ ValueKeys::ZOOM });
     }
 
-    ValueVariant evaluate(const EvaluationContext &context) const override {
-        return context.zoomLevel ? *context.zoomLevel : ValueVariant{};
+    using Value::evaluate;
+    ValueVariant evaluate(const EvaluationContext &context, std::type_index) const override {
+        return context.zoomLevel ? *context.zoomLevel : ValueVariant(std::monostate{});
     };
 
     bool isEqual(const std::shared_ptr<Value> &other) const override {
@@ -1015,7 +1143,8 @@ public:
         return UsedKeysCollection({ key });
     }
 
-    ValueVariant evaluate(const EvaluationContext &context) const override {
+    using Value::evaluate;
+    ValueVariant evaluate(const EvaluationContext &context, std::type_index) const override {
         return context.feature->contains(key);
     };
 
@@ -1041,7 +1170,8 @@ public:
         return UsedKeysCollection({ key });
     }
 
-    ValueVariant evaluate(const EvaluationContext &context) const override {
+    using Value::evaluate;
+    ValueVariant evaluate(const EvaluationContext &context, std::type_index) const override {
         return !context.feature->contains(key);
     };
 
@@ -1066,7 +1196,8 @@ public:
 
     UsedKeysCollection getUsedKeys() const override { return value->getUsedKeys(); }
 
-    ValueVariant evaluate(const EvaluationContext &context) const override {
+    using Value::evaluate;
+    ValueVariant evaluate(const EvaluationContext &context, std::type_index) const override {
         return std::visit(overloaded {
             [](const std::string &val){
                 return 0.0;
@@ -1115,6 +1246,84 @@ private:
 };
 
 
+inline std::optional<Color> tryConvertToColor(const ValueVariant &v) {
+    return std::visit(overloaded {
+        [](const Color &val) -> std::optional<Color> { return val; },
+        [](const std::string &val) -> std::optional<Color> { return ColorUtil::fromString(val); },
+        [](const std::vector<float> &val) -> std::optional<Color> {
+            if (val.size() == 3) { return ColorUtil::c((int) val[0], (int) val[1], (int) val[2], 1.0f); }
+            if (val.size() == 4) { return ColorUtil::c((int) val[0], (int) val[1], (int) val[2], val[3]); }
+            return std::nullopt;
+        },
+        [](const auto &val) -> std::optional<Color> { return std::nullopt; }
+    }, v);
+}
+
+// Keep the original expressions for untyped evaluation. Only all-literal color ramps use this table.
+inline std::vector<Color> prepareLiteralColorStops(const std::vector<std::pair<double, std::shared_ptr<Value>>> &steps) {
+    std::vector<Color> colors;
+    for (const auto &step : steps) {
+        const auto *literal = dynamic_cast<const StaticValue *>(step.second.get());
+        if (!literal) {
+            return {};
+        }
+        const auto &value = literal->getStaticValue();
+        if (const auto *color = std::get_if<Color>(&value)) {
+            colors.push_back(*color);
+        } else if (const auto *text = std::get_if<std::string>(&value)) {
+            auto parsed = ColorUtil::fromString(*text);
+            if (!parsed) {
+                return {};
+            }
+            colors.push_back(*parsed);
+        } else {
+            return {};
+        }
+    }
+    return colors;
+}
+
+inline Color interpolateColor(double factor, const Color &base, const Color &top) {
+    return Color(base.r + (top.r - base.r) * factor,
+                 base.g + (top.g - base.g) * factor,
+                 base.b + (top.b - base.b) * factor,
+                 base.a + (top.a - base.a) * factor);
+}
+
+inline std::optional<Color> interpolateColor(double factor, const ValueVariant &base, const ValueVariant &top,
+                                            std::type_index expectedType) {
+    const bool hasColor = std::holds_alternative<Color>(base) || std::holds_alternative<Color>(top);
+    const bool hasColorString = expectedType == typeid(Color) &&
+        (std::holds_alternative<std::string>(base) || std::holds_alternative<std::string>(top));
+    if (!hasColor && !hasColorString) {
+        return std::nullopt;
+    }
+    const auto baseColor = tryConvertToColor(base);
+    if (!baseColor) {
+        return std::nullopt;
+    }
+    const auto topColor = tryConvertToColor(top);
+    if (!topColor) {
+        return std::nullopt;
+    }
+    return interpolateColor(factor, *baseColor, *topColor);
+}
+
+// Coerces a needle to its string form for a string-haystack search: string passthrough,
+// bool/number stringified (matching valueVariantToStringVisitor). Anything else (array/object/
+// Color/etc.) has no defined string search form, so ok is set false. Shared by IndexOfValue and
+// InFilter/NotInFilter's string-haystack branch.
+inline std::string stringifyForSearch(const ValueVariant &v, bool &ok) {
+    ok = true;
+    return std::visit(overloaded {
+        [](const std::string &val) { return val; },
+        [](double val) { return valueVariantToStringVisitor(val); },
+        [](int64_t val) { return valueVariantToStringVisitor(val); },
+        [](bool val) { return valueVariantToStringVisitor(val); },
+        [&](const auto &val) { ok = false; return std::string(""); }
+    }, v);
+}
+
 class ExponentialInterpolation {
 public:
     static double interpolationFactor(const double &base, const double &rangeFactor, const double &x, const double &a) {
@@ -1139,8 +1348,14 @@ public:
 
 class InterpolatedValue : public Value {
 public:
+    // compareValue defaults to zoom for backward compatibility with call sites that don't
+    // interpolate over a property (e.g. InterpolatedTransposedMatchValue's internal helpers).
     InterpolatedValue(double interpolationBase, const std::vector<std::pair<double, std::shared_ptr<Value>>> &steps)
-    : interpolationBase(interpolationBase), steps(steps) {
+    : InterpolatedValue(interpolationBase, std::make_shared<ZoomValue>(), steps) {}
+
+    InterpolatedValue(double interpolationBase, const std::shared_ptr<Value> &compareValue, const std::vector<std::pair<double, std::shared_ptr<Value>>> &steps)
+    : interpolationBase(interpolationBase), compareValue(compareValue),
+      isZoomAxis(std::dynamic_pointer_cast<ZoomValue>(compareValue) != nullptr), steps(steps), literalColors(prepareLiteralColorStops(steps)) {
         precomputeRanges();
         checkSpecialCase();
     }
@@ -1158,11 +1373,11 @@ public:
                 clonedSteps.emplace_back(step, value->clone());
             }
         }
-        return std::make_unique<InterpolatedValue>(interpolationBase, std::move(clonedSteps));
+        return std::make_unique<InterpolatedValue>(interpolationBase, compareValue->clone(), std::move(clonedSteps));
     }
 
     UsedKeysCollection getUsedKeys() const override {
-        UsedKeysCollection usedKeys = UsedKeysCollection({ ValueKeys::ZOOM });
+        UsedKeysCollection usedKeys = compareValue->getUsedKeys();
         for (auto const &step: steps) {
             auto const stepKeys = step.second->getUsedKeys();
             usedKeys.includeOther(stepKeys);
@@ -1170,19 +1385,43 @@ public:
         return usedKeys;
     }
 
-    ValueVariant evaluate(const EvaluationContext &context) const override {
-        if(!context.zoomLevel) {
-            return ValueVariant{};
+    // Only the zoom axis has well-defined min/max bounds worth reporting to ZoomRange -- a
+    // property-driven interpolate's step values (e.g. 0..100) aren't zoom levels.
+    bool isZoomBased() const {
+        return isZoomAxis;
+    }
+
+    using Value::evaluate;
+    ValueVariant evaluate(const EvaluationContext &context, std::type_index expectedType) const override {
+        double inputValue;
+        // Zoom is by far the most common axis and is evaluated per feature per frame during
+        // rendering -- read context.zoomLevel directly rather than going through a virtual
+        // compareValue->evaluate() call + ValueVariant unwrap for it.
+        if (isZoomAxis) {
+            if (!context.zoomLevel) {
+                return ValueVariant(std::monostate{});
+            }
+            inputValue = *context.zoomLevel;
+        } else {
+            auto const compareVal = compareValue->evaluate(context);
+            if (std::holds_alternative<double>(compareVal)) {
+                inputValue = std::get<double>(compareVal);
+            } else if (std::holds_alternative<int64_t>(compareVal)) {
+                inputValue = (double) std::get<int64_t>(compareVal);
+            } else {
+                return ValueVariant(std::monostate{});
+            }
         }
+
         if(isFast) {
             int maxStepInd = (int)fastSteps.size() - 1;
             for (int i = 0; i < maxStepInd; i++) {
                 const auto &nextStep = fastSteps[i + 1];
                 double nS = nextStep.first;
 
-                if (nS >= *context.zoomLevel) {
+                if (nS >= inputValue) {
                     const auto &prevStep = fastSteps[i];
-                    auto f = ExponentialInterpolation::interpolationFactor(interpolationBase, rangeFactors[i], *context.zoomLevel, prevStep.first);
+                    auto f = ExponentialInterpolation::interpolationFactor(interpolationBase, rangeFactors[i], inputValue, prevStep.first);
                     return prevStep.second + (nextStep.second - prevStep.second) * f;
                 }
             }
@@ -1195,42 +1434,62 @@ public:
             const auto &nextStep = steps[i + 1];
             double nS = nextStep.first;
 
-            if (nS >= *context.zoomLevel) {
+            if (nS >= inputValue) {
                 const auto &prevStep = steps[i];
                 double pS = prevStep.first;
-                const ValueVariant &pV = prevStep.second->evaluate(context);
-                const ValueVariant &nV = nextStep.second->evaluate(context);
-                return interpolate(ExponentialInterpolation::interpolationFactor(interpolationBase, rangeFactors[i], *context.zoomLevel, pS), pV, nV);
+                const auto factor = ExponentialInterpolation::interpolationFactor(interpolationBase, rangeFactors[i], inputValue, pS);
+                if (!literalColors.empty() && expectedType == typeid(Color)) {
+                    return interpolateColor(factor, literalColors[i], literalColors[i + 1]);
+                }
+                const ValueVariant &pV = prevStep.second->evaluate(context, expectedType);
+                const ValueVariant &nV = nextStep.second->evaluate(context, expectedType);
+                return interpolate(factor, pV, nV, expectedType);
             }
         }
 
-        return steps[maxStepInd].second->evaluate(context);
+        if (!literalColors.empty() && expectedType == typeid(Color)) {
+            return literalColors[maxStepInd];
+        }
+        return steps[maxStepInd].second->evaluate(context, expectedType);
     }
 
     virtual void evaluateZoomRange(ZoomRange& zoomRange) override {
+        compareValue->evaluateZoomRange(zoomRange);
+
+        bool const isZoomAxis = isZoomBased();
         double min = std::numeric_limits<double>::infinity();
         double max = -std::numeric_limits<double>::infinity();
 
         if(isFast) {
-            for(const auto& s : fastSteps) {
-                min = std::min(s.first, min);
-                max = std::max(s.first, max);
+            if (isZoomAxis) {
+                for(const auto& s : fastSteps) {
+                    min = std::min(s.first, min);
+                    max = std::max(s.first, max);
+                }
             }
         } else {
             for(const auto& s : steps) {
                 s.second->evaluateZoomRange(zoomRange);
 
-                min = std::min(s.first, min);
-                max = std::max(s.first, max);
+                if (isZoomAxis) {
+                    min = std::min(s.first, min);
+                    max = std::max(s.first, max);
+                }
             }
         }
 
-        zoomRange.merge(min, max);
+        if (isZoomAxis) {
+            zoomRange.merge(min, max);
+        }
     }
 
     bool isEqual(const std::shared_ptr<Value> &other) const override {
         if (auto casted = std::dynamic_pointer_cast<InterpolatedValue>(other)) {
             if (casted->interpolationBase != interpolationBase) {
+                return false;
+            }
+
+            if (!compareValue->isEqual(casted->compareValue)) {
                 return false;
             }
 
@@ -1273,7 +1532,8 @@ public:
         return false;
     }
 
-    ValueVariant interpolate(const double &interpolationFactor, const ValueVariant &yBase, const ValueVariant &yTop) const {
+    ValueVariant interpolate(const double &interpolationFactor, const ValueVariant &yBase, const ValueVariant &yTop,
+                             std::type_index expectedType = typeid(ValueVariant)) const {
 
         auto yBaseIndex = yBase.index();
         auto yTopIndex = yTop.index();
@@ -1318,13 +1578,8 @@ public:
             return result;
         }
 
-        if (yBaseIndex == 4 && yBaseIndex == yTopIndex) {
-            const Color &yBaseC = std::get<4>(yBase);
-            const Color &yTopC = std::get<4>(yTop);
-            return Color(yBaseC.r + (yTopC.r - yBaseC.r) * interpolationFactor,
-                         yBaseC.g + (yTopC.g - yBaseC.g) * interpolationFactor,
-                         yBaseC.b + (yTopC.b - yBaseC.b) * interpolationFactor,
-                         yBaseC.a + (yTopC.a - yBaseC.a) * interpolationFactor);
+        if (auto color = interpolateColor(interpolationFactor, yBase, yTop, expectedType)) {
+            return *color;
         }
 
         if (interpolationFactor < 0.5) {
@@ -1372,7 +1627,10 @@ public:
 
 private:
     double interpolationBase;
+    std::shared_ptr<Value> compareValue;
+    const bool isZoomAxis;
     std::vector<std::pair<double, std::shared_ptr<Value>>> steps;
+    const std::vector<Color> literalColors;
     std::vector<std::pair<double, double>> fastSteps;
     std::vector<double> rangeFactors;
     bool isFast;
@@ -1381,21 +1639,25 @@ private:
 class BezierInterpolatedValue : public Value {
 public:
     BezierInterpolatedValue(double x1, double y1, double x2, double y2, const std::vector<std::pair<double, std::shared_ptr<Value>>> &steps)
-            : bezier(x1, y1, x2, y2), steps(steps) {}
+            : BezierInterpolatedValue(UnitBezier(x1, y1, x2, y2), std::make_shared<ZoomValue>(), steps) {}
 
     BezierInterpolatedValue(const UnitBezier &bezier, const std::vector<std::pair<double, std::shared_ptr<Value>>> &steps)
-            : bezier(bezier), steps(steps) {}
+            : BezierInterpolatedValue(bezier, std::make_shared<ZoomValue>(), steps) {}
+
+    BezierInterpolatedValue(const UnitBezier &bezier, const std::shared_ptr<Value> &compareValue, const std::vector<std::pair<double, std::shared_ptr<Value>>> &steps)
+            : bezier(bezier), compareValue(compareValue),
+              isZoomAxis(std::dynamic_pointer_cast<ZoomValue>(compareValue) != nullptr), steps(steps), literalColors(prepareLiteralColorStops(steps)) {}
 
     std::unique_ptr<Value> clone() override {
         std::vector<std::pair<double, std::shared_ptr<Value>>> clonedSteps;
         for (const auto &[step, value] : steps) {
             clonedSteps.emplace_back(step, value->clone());
         }
-        return std::make_unique<BezierInterpolatedValue>(bezier, std::move(clonedSteps));
+        return std::make_unique<BezierInterpolatedValue>(bezier, compareValue->clone(), std::move(clonedSteps));
     }
 
     UsedKeysCollection getUsedKeys() const override {
-        UsedKeysCollection usedKeys = UsedKeysCollection({ValueKeys::ZOOM });
+        UsedKeysCollection usedKeys = compareValue->getUsedKeys();
         for (auto const &step: steps) {
             auto const stepKeys = step.second->getUsedKeys();
             usedKeys.includeOther(stepKeys);
@@ -1403,46 +1665,81 @@ public:
         return usedKeys;
     }
 
-    ValueVariant evaluate(const EvaluationContext &context) const override {
-        if(!context.zoomLevel) {
-            return ValueVariant{};
+    bool isZoomBased() const {
+        return isZoomAxis;
+    }
+
+    using Value::evaluate;
+    ValueVariant evaluate(const EvaluationContext &context, std::type_index expectedType) const override {
+        double inputValue;
+        if (isZoomAxis) {
+            if (!context.zoomLevel) {
+                return ValueVariant(std::monostate{});
+            }
+            inputValue = *context.zoomLevel;
+        } else {
+            auto const compareVal = compareValue->evaluate(context);
+            if (std::holds_alternative<double>(compareVal)) {
+                inputValue = std::get<double>(compareVal);
+            } else if (std::holds_alternative<int64_t>(compareVal)) {
+                inputValue = (double) std::get<int64_t>(compareVal);
+            } else {
+                return ValueVariant(std::monostate{});
+            }
         }
+
         int maxStepInd = (int)steps.size() - 1;
         for (int i = 0; i < maxStepInd; i++) {
             const auto &nextStep = steps[i + 1];
             double nS = nextStep.first;
-            if (nS >= *context.zoomLevel) {
+            if (nS >= inputValue) {
                 const auto &prevStep = steps[i];
                 double pS = prevStep.first;
-                ValueVariant pV = prevStep.second->evaluate(context);
-                ValueVariant nV = nextStep.second->evaluate(context);
-
-                auto factor = bezier.solve(1.0 - (nS - *context.zoomLevel) / (nS - pS), 1e-6);
-                return interpolate(factor, pV, nV);
+                const auto factor = bezier.solve(1.0 - (nS - inputValue) / (nS - pS), 1e-6);
+                if (!literalColors.empty() && expectedType == typeid(Color)) {
+                    return interpolateColor(factor, literalColors[i], literalColors[i + 1]);
+                }
+                ValueVariant pV = prevStep.second->evaluate(context, expectedType);
+                ValueVariant nV = nextStep.second->evaluate(context, expectedType);
+                return interpolate(factor, pV, nV, expectedType);
             }
         }
 
-        int index = (steps.size() > 0 && *context.zoomLevel <= steps[0].first) ? 0 : maxStepInd;
-        return steps[index].second->evaluate(context);
+        int index = (steps.size() > 0 && inputValue <= steps[0].first) ? 0 : maxStepInd;
+        if (!literalColors.empty() && expectedType == typeid(Color)) {
+            return literalColors[index];
+        }
+        return steps[index].second->evaluate(context, expectedType);
     }
 
     virtual void evaluateZoomRange(ZoomRange& zoomRange) override {
+        compareValue->evaluateZoomRange(zoomRange);
+
+        bool const isZoomAxis = isZoomBased();
         double min = std::numeric_limits<double>::infinity();
         double max = -std::numeric_limits<double>::infinity();
 
         for(const auto& s : steps) {
             s.second->evaluateZoomRange(zoomRange);
 
-            min = std::min(s.first, min);
-            max = std::max(s.first, max);
+            if (isZoomAxis) {
+                min = std::min(s.first, min);
+                max = std::max(s.first, max);
+            }
         }
 
-        zoomRange.merge(min, max);
+        if (isZoomAxis) {
+            zoomRange.merge(min, max);
+        }
     }
 
     bool isEqual(const std::shared_ptr<Value> &other) const override {
         if (auto casted = std::dynamic_pointer_cast<BezierInterpolatedValue>(other)) {
             if (casted->bezier != bezier) {
+                return false;
+            }
+
+            if (!compareValue->isEqual(casted->compareValue)) {
                 return false;
             }
 
@@ -1465,32 +1762,34 @@ public:
         return false;
     }
 
-    ValueVariant interpolate(const double &interpolationFactor, const ValueVariant &yBase, const ValueVariant &yTop) const {
+    ValueVariant interpolate(const double &interpolationFactor, const ValueVariant &yBase, const ValueVariant &yTop,
+                             std::type_index expectedType = typeid(ValueVariant)) const {
 
         if (std::holds_alternative<int64_t>(yBase) && std::holds_alternative<int64_t>(yTop)) {
             return std::get<int64_t>(yBase) + (std::get<int64_t>(yTop) - std::get<int64_t>(yBase)) * interpolationFactor;
         }
 
-        if (std::holds_alternative<double>(yBase) && std::holds_alternative<double>(yTop)) {
-            return std::get<double>(yBase) + (std::get<double>(yTop) - std::get<double>(yBase)) * interpolationFactor;
+        if ((std::holds_alternative<double>(yBase) || std::holds_alternative<int64_t>(yBase)) &&
+            (std::holds_alternative<double>(yTop) || std::holds_alternative<int64_t>(yTop))) {
+            double base = std::holds_alternative<double>(yBase) ? std::get<double>(yBase) : (double) std::get<int64_t>(yBase);
+            double top = std::holds_alternative<double>(yTop) ? std::get<double>(yTop) : (double) std::get<int64_t>(yTop);
+            return base + (top - base) * interpolationFactor;
         }
 
-        if (std::holds_alternative<Color>(yBase) && std::holds_alternative<Color>(yTop)) {
-            Color yBaseC = std::get<Color>(yBase);
-            Color yTopC = std::get<Color>(yTop);
-            return Color(yBaseC.r + (yTopC.r - yBaseC.r) * interpolationFactor,
-                         yBaseC.g + (yTopC.g - yBaseC.g) * interpolationFactor,
-                         yBaseC.b + (yTopC.b - yBaseC.b) * interpolationFactor,
-                         yBaseC.a + (yTopC.a - yBaseC.a) * interpolationFactor);
+        if (auto color = interpolateColor(interpolationFactor, yBase, yTop, expectedType)) {
+            return *color;
         }
-        assert(false);
-        return 0;
+
+        return interpolationFactor < 0.5 ? yBase : yTop;
     }
 
 
 private:
     const UnitBezier bezier;
+    const std::shared_ptr<Value> compareValue;
+    const bool isZoomAxis;
     const std::vector<std::pair<double, std::shared_ptr<Value>>> steps;
+    const std::vector<Color> literalColors;
 };
 
 enum class PropertyCompareType {
@@ -1570,7 +1869,24 @@ class StepValue : public Value {
 public:
     StepValue(const std::shared_ptr<Value> compareValue,
               const std::vector<std::pair<std::shared_ptr<Value>, std::shared_ptr<Value>>> stops,
-              std::shared_ptr<Value> defaultValue) : compareValue(compareValue), stops(stops), defaultValue(defaultValue) {}
+              std::shared_ptr<Value> defaultValue) : compareValue(compareValue), stops(stops), defaultValue(defaultValue) {
+        if (dynamic_cast<const ZoomValue *>(compareValue.get())) {
+            zoomThresholds.reserve(stops.size());
+            for (const auto &stop : stops) {
+                auto *literal = dynamic_cast<StaticValue *>(stop.first.get());
+                if (!literal || !literal->isStaticNumber()) {
+                    zoomThresholds.clear();
+                    break;
+                }
+                const double threshold = literal->getStaticDouble();
+                if (std::isnan(threshold) || (!zoomThresholds.empty() && threshold < zoomThresholds.back())) {
+                    zoomThresholds.clear();
+                    break;
+                }
+                zoomThresholds.push_back(threshold);
+            }
+        }
+    }
 
     std::unique_ptr<Value> clone() override {
         std::vector<std::pair<std::shared_ptr<Value>, std::shared_ptr<Value>>> clonedStops;
@@ -1596,19 +1912,26 @@ public:
         return usedKeys;
     }
 
-    ValueVariant evaluate(const EvaluationContext &context) const override {
+    using Value::evaluate;
+    ValueVariant evaluate(const EvaluationContext &context, std::type_index expectedType) const override {
+        if (!zoomThresholds.empty() && context.zoomLevel) {
+            const auto next = std::upper_bound(zoomThresholds.begin(), zoomThresholds.end(), *context.zoomLevel);
+            const auto index = next - zoomThresholds.begin();
+            const auto &output = index == 0 ? defaultValue : stops[index - 1].second;
+            return output->evaluate(context, expectedType);
+        }
         const auto &compareValue_ = compareValue->evaluate(context);
 
         for (auto it = stops.begin(); it != stops.end(); it++) {
             if (ValueVariantCompareHelper::compare((*it).first->evaluate(context), compareValue_, PropertyCompareType::GREATER)) {
                 if (it != stops.begin()) {
-                    return (*std::prev(it)).second->evaluate(context);
+                    return (*std::prev(it)).second->evaluate(context, expectedType);
                 } else {
-                    return defaultValue->evaluate(context);
+                    return defaultValue->evaluate(context, expectedType);
                 }
             }
         }
-        return (*stops.rbegin()).second->evaluate(context);
+        return (*stops.rbegin()).second->evaluate(context, expectedType);
     }
     
     bool isEqual(const std::shared_ptr<Value>& other) const override {
@@ -1659,6 +1982,7 @@ public:
     }
 
 private:
+    std::vector<double> zoomThresholds;
     const std::shared_ptr<Value> compareValue;
     std::vector<std::pair<std::shared_ptr<Value>, std::shared_ptr<Value>>> stops;
     std::shared_ptr<Value> defaultValue;
@@ -1694,13 +2018,14 @@ public:
         return usedKeys;
     }
 
-    ValueVariant evaluate(const EvaluationContext &context) const override {
+    using Value::evaluate;
+    ValueVariant evaluate(const EvaluationContext &context, std::type_index expectedType) const override {
         for (auto const &[condition, value]: cases) {
             if (condition && condition->evaluateOr(context, false)) {
-                return value->evaluate(context);
+                return value->evaluate(context, expectedType);
             }
         }
-        return defaultValue->evaluate(context);
+        return defaultValue->evaluate(context, expectedType);
     }
 
     bool isEqual(const std::shared_ptr<Value>& other) const override {
@@ -1752,70 +2077,70 @@ private:
 
 
 class ToNumberValue: public Value {
-    const std::shared_ptr<Value> value;
+    const std::vector<std::shared_ptr<Value>> candidates;
+
+    // std::nullopt means the value could not be interpreted as a number at all (try the next
+    // fallback candidate); monostate (null/missing property) is a defined, always-successful
+    // conversion to 0, distinct from a genuinely unconvertible type.
+    static std::optional<double> tryConvert(const ValueVariant &v) {
+        return std::visit(overloaded {
+            [](const std::string &val) -> std::optional<double> {
+                try {
+                    size_t pos = 0;
+                    double d = std::stod(val, &pos);
+                    if (pos != val.size()) { return std::nullopt; }
+                    return d;
+                } catch (...) {
+                    return std::nullopt;
+                }
+            },
+            [](double val) -> std::optional<double> { return val; },
+            [](int64_t val) -> std::optional<double> { return (double) val; },
+            [](bool val) -> std::optional<double> { return val ? 1.0 : 0.0; },
+            [](const std::monostate &) -> std::optional<double> { return 0.0; },
+            [](const auto &) -> std::optional<double> { return std::nullopt; }
+        }, v);
+    }
 
 public:
-    ToNumberValue(const std::shared_ptr<Value> value): value(value) {}
+    ToNumberValue(const std::shared_ptr<Value> value): candidates({value}) {}
+    ToNumberValue(const std::vector<std::shared_ptr<Value>> &candidates): candidates(candidates) {}
 
     std::unique_ptr<Value> clone() override {
-        return std::make_unique<ToNumberValue>(value->clone());
+        std::vector<std::shared_ptr<Value>> cloned;
+        for (const auto &c: candidates) { cloned.push_back(c->clone()); }
+        return std::make_unique<ToNumberValue>(cloned);
     }
 
     UsedKeysCollection getUsedKeys() const override {
-        return value->getUsedKeys();
+        UsedKeysCollection usedKeys;
+        for (const auto &c: candidates) { usedKeys.includeOther(c->getUsedKeys()); }
+        return usedKeys;
     }
 
-    ValueVariant evaluate(const EvaluationContext &context) const override {
-        return std::visit(overloaded {
-            [](const std::string &val){
-                try {
-                    return std::stod(val);
-                } catch (const std::invalid_argument&) {
-                    return 0.0;
-                } catch (const std::out_of_range&) {
-                    return 0.0;
-                }
-            },
-            [](double val){
-                return val;
-            },
-            [](int64_t val){
-                return (double)val;
-            },
-            [](bool val){
-                return val ? 1.0 : 0.0;
-            },
-            [](const Color &val){
-                return 0.0;
-            },
-            [](const std::vector<float> &val){
-                return 0.0;
-            },
-            [](const std::vector<std::string> &val){
-                return 0.0;
-            },
-            [](const std::vector<FormattedStringEntry> &val){
-                return 0.0;
-            },
-            [](const std::monostate &val) {
-                return 0.0;
+    using Value::evaluate;
+    ValueVariant evaluate(const EvaluationContext &context, std::type_index) const override {
+        for (const auto &c: candidates) {
+            if (auto converted = tryConvert(c->evaluate(context))) {
+                return *converted;
             }
-        }, value->evaluate(context));
+        }
+        return 0.0;
     };
 
     bool isEqual(const std::shared_ptr<Value>& other) const override {
         if (auto casted = std::dynamic_pointer_cast<ToNumberValue>(other)) {
-            // Compare the value member
-            if (value && casted->value && !value->isEqual(casted->value)) {
-                return false;
+            if (candidates.size() != casted->candidates.size()) { return false; }
+            for (size_t i = 0; i < candidates.size(); i++) {
+                if (!candidates[i]->isEqual(casted->candidates[i])) { return false; }
             }
-            return true; // All members are equal
+            return true;
         }
-        return false; // Not the same type or nullptr
+        return false;
     }
 
     virtual void evaluateZoomRange(ZoomRange& zoomRange) override {
-        value->evaluateZoomRange(zoomRange);
+        for (const auto &c: candidates) { c->evaluateZoomRange(zoomRange); }
     }
 };
 
@@ -1833,7 +2158,8 @@ public:
         return value->getUsedKeys();
     }
 
-    ValueVariant evaluate(const EvaluationContext &context) const override {
+    using Value::evaluate;
+    ValueVariant evaluate(const EvaluationContext &context, std::type_index) const override {
         return std::visit(overloaded {
                 [](const std::string &val){
                     return !val.empty();
@@ -1906,7 +2232,8 @@ public:
         return usedKeys;
     }
 
-    ValueVariant evaluate(const EvaluationContext &context) const override {
+    using Value::evaluate;
+    ValueVariant evaluate(const EvaluationContext &context, std::type_index) const override {
         for (const auto &value: values) {
             auto variant = value->evaluate(context);
             if (std::holds_alternative<bool>(variant)) {
@@ -1955,6 +2282,24 @@ class MatchValue: public Value {
     std::vector<std::pair<ValueVariant, std::shared_ptr<Value>>> valueMapping;
     const std::shared_ptr<Value> defaultValue;
 
+    using StringIndex = std::unordered_map<std::string, size_t>;
+    std::shared_ptr<const StringIndex> stringIndex;
+
+    void indexStringLabels() {
+        // Small matches are cheaper to scan. Mixed labels retain ValueVariant comparison semantics.
+        if (valueMapping.size() < 16 || !std::all_of(valueMapping.begin(), valueMapping.end(), [](const auto &entry) {
+            return std::holds_alternative<std::string>(entry.first);
+        })) {
+            return;
+        }
+        auto index = std::make_shared<StringIndex>();
+        index->reserve(valueMapping.size());
+        for (size_t i = 0; i < valueMapping.size(); ++i) {
+            index->try_emplace(std::get<std::string>(valueMapping[i].first), i);
+        }
+        stringIndex = std::move(index);
+    }
+
 public:
     MatchValue(const std::shared_ptr<Value> compareValue,
                const std::map<std::set<ValueVariant>, std::shared_ptr<Value>> mapping,
@@ -1964,12 +2309,15 @@ public:
                 valueMapping.emplace_back(std::make_pair(key, value));
             }
         }
+        indexStringLabels();
     }
 
     MatchValue(const std::shared_ptr<Value> compareValue,
                const std::vector<std::pair<ValueVariant, std::shared_ptr<Value>>> &mapping,
                const std::shared_ptr<Value> defaultValue)
-            : compareValue(compareValue), valueMapping(mapping), defaultValue(defaultValue) {}
+            : compareValue(compareValue), valueMapping(mapping), defaultValue(defaultValue) {
+        indexStringLabels();
+    }
 
 
     std::unique_ptr<Value> clone() override {
@@ -1997,16 +2345,26 @@ public:
         return usedKeys;
     }
 
-    ValueVariant evaluate(const EvaluationContext &context) const override {
+    using Value::evaluate;
+    ValueVariant evaluate(const EvaluationContext &context, std::type_index expectedType) const override {
         const auto &value = compareValue->evaluate(context);
 
+        if (stringIndex) {
+            if (const auto *label = std::get_if<std::string>(&value)) {
+                auto it = stringIndex->find(*label);
+                if (it != stringIndex->end()) {
+                    return valueMapping[it->second].second->evaluate(context, expectedType);
+                }
+            }
+            return defaultValue->evaluate(context, expectedType);
+        }
         for(const auto& i : valueMapping) {
             if(i.first == value) {
-                return i.second->evaluate(context);
+                return i.second->evaluate(context, expectedType);
             }
         }
 
-        return defaultValue->evaluate(context);
+        return defaultValue->evaluate(context, expectedType);
     };
 
     bool isEqual(const std::shared_ptr<Value>& other) const override {
@@ -2253,20 +2611,23 @@ public:
         return usedKeys;
     }
 
-    ValueVariant evaluate(const EvaluationContext &context) const override {
+    using Value::evaluate;
+    ValueVariant evaluate(const EvaluationContext &context, std::type_index expectedType) const override {
         if (!context.zoomLevel || !context.feature) {
-            return ValueVariant{};
+            return ValueVariant(std::monostate{});
         }
 
-        const ValueVariant propertyValue = context.feature->getValue(propertyKey);
+        const ValueVariant propertyValue = propertyKey == ValueKeys::IDENTIFIER_KEY
+            ? context.feature->getIdentifierValue()
+            : context.feature->getValue(propertyKey);
 
         for (const auto &[key, interpolator] : branchInterpolators) {
             if (key == propertyValue) {
-                return interpolator->evaluate(context);
+                return interpolator->evaluate(context, expectedType);
             }
         }
 
-        return defaultInterpolator->evaluate(context);
+        return defaultInterpolator->evaluate(context, expectedType);
     }
 
     void evaluateZoomRange(ZoomRange& zoomRange) override {
@@ -2494,20 +2855,23 @@ public:
         return usedKeys;
     }
 
-    ValueVariant evaluate(const EvaluationContext &context) const override {
+    using Value::evaluate;
+    ValueVariant evaluate(const EvaluationContext &context, std::type_index expectedType) const override {
         if (!context.zoomLevel || !context.feature) {
-            return ValueVariant{};
+            return ValueVariant(std::monostate{});
         }
 
-        const ValueVariant propertyValue = context.feature->getValue(propertyKey);
+        const ValueVariant propertyValue = propertyKey == ValueKeys::IDENTIFIER_KEY
+            ? context.feature->getIdentifierValue()
+            : context.feature->getValue(propertyKey);
 
         for (const auto &[key, stepper] : branchSteppers) {
             if (key == propertyValue) {
-                return stepper->evaluate(context);
+                return stepper->evaluate(context, expectedType);
             }
         }
 
-        return defaultStepper->evaluate(context);
+        return defaultStepper->evaluate(context, expectedType);
     }
 
     void evaluateZoomRange(ZoomRange& zoomRange) override {
@@ -2583,18 +2947,21 @@ public:
         return UsedKeysCollection({ key });
     }
 
-    ValueVariant evaluate(const EvaluationContext &context) const override {
-        const auto &p = context.feature->getValue(key);
+    using Value::evaluate;
+    ValueVariant evaluate(const EvaluationContext &context, std::type_index expectedType) const override {
+        const auto p = key == ValueKeys::IDENTIFIER_KEY
+            ? context.feature->getIdentifierValue()
+            : context.feature->getValue(key);
 
         if(!std::holds_alternative<std::monostate>(p)) {
             for(const auto& m : valueMapping) {
                 if(m.first == p && m.second) {
-                    return m.second->evaluate(context);
+                    return m.second->evaluate(context, expectedType);
                 }
             }
         }
 
-        return defaultValue->evaluate(context);
+        return defaultValue->evaluate(context, expectedType);
     };
 
     bool isEqual(const std::shared_ptr<Value>& other) const override {
@@ -2684,7 +3051,8 @@ public:
         return usedKeys;
     }
 
-    ValueVariant evaluate(const EvaluationContext &context) const override {
+    using Value::evaluate;
+    ValueVariant evaluate(const EvaluationContext &context, std::type_index) const override {
         switch (logOpType) {
             case LogOpType::AND:
                 return lhs->evaluateOr(context, false) && rhs && rhs->evaluateOr(context, false);
@@ -2757,7 +3125,8 @@ public:
         return usedKeys;
     }
 
-    ValueVariant evaluate(const EvaluationContext &context) const override {
+    using Value::evaluate;
+    ValueVariant evaluate(const EvaluationContext &context, std::type_index) const override {
         for (auto const &value: values) {
             if (!value->evaluateOr(context, false)) {
                 return false;
@@ -2816,7 +3185,8 @@ public:
         return usedKeys;
     }
 
-    ValueVariant evaluate(const EvaluationContext &context) const override {
+    using Value::evaluate;
+    ValueVariant evaluate(const EvaluationContext &context, std::type_index) const override {
         for (auto const &value: values) {
             if (value->evaluateOr(context, false)) {
                 return true;
@@ -2877,7 +3247,8 @@ public:
         return usedKeys;
     }
 
- ValueVariant evaluate(const EvaluationContext &context) const override {
+ using Value::evaluate;
+ ValueVariant evaluate(const EvaluationContext &context, std::type_index) const override {
      auto const &lhsValue = lhs->evaluate(context);
      auto const &rhsValue = rhs->evaluate(context);
 
@@ -2885,9 +3256,9 @@ public:
      if (std::holds_alternative<std::monostate>(lhsValue) || std::holds_alternative<std::monostate>(rhsValue)) {
          switch (type) {
              case PropertyCompareType::EQUAL:
-                 return lhs == rhs;
+                 return lhsValue == rhsValue;
              case PropertyCompareType::NOTEQUAL:
-                 return lhs != rhs;
+                 return lhsValue != rhsValue;
              case PropertyCompareType::LESS:
                  return std::monostate();
              case PropertyCompareType::LESSEQUAL:
@@ -2971,42 +3342,43 @@ public:
         return usedKeys;
     }
 
-    ValueVariant evaluate(const EvaluationContext &context) const override {
+    using Value::evaluate;
+    ValueVariant evaluate(const EvaluationContext &context, std::type_index) const override {
         auto const &value = key->evaluate(context);
         if (values.count(value) != 0) {
             return true;
         }
 
         if (dynamicValues) {
-            bool isString = std::holds_alternative<std::string>(value);
-            bool isDouble = std::holds_alternative<double>(value);
-            bool isInt = std::holds_alternative<int64_t>(value);
-            if (!isString && !isDouble && !isInt) {
-                return false;
-            }
-
             auto const &dynamicVariants = dynamicValues->evaluate(context);
 
-            if (isString && std::holds_alternative<std::vector<std::string>>(dynamicVariants)) {
-                const auto& stringValue = std::get<std::string>(value);
-                const auto& strings = std::get<std::vector<std::string>>(dynamicVariants);
-                for (auto const &string: strings) {
-                    if (string == stringValue) {
-                        return true;
+            if (std::holds_alternative<std::vector<std::string>>(dynamicVariants)) {
+                if (std::holds_alternative<std::string>(value)) {
+                    const auto& stringValue = std::get<std::string>(value);
+                    const auto& strings = std::get<std::vector<std::string>>(dynamicVariants);
+                    for (auto const &string: strings) {
+                        if (string == stringValue) {
+                            return true;
+                        }
                     }
                 }
-            } else if ((isDouble || isInt) && std::holds_alternative<std::vector<float>>(dynamicVariants)) {
-                double doubleValue;
-                if (isDouble) {
-                    doubleValue = std::get<double>(value);
-                } else {
-                    doubleValue = std::get<int64_t>(value);
+            } else if (std::holds_alternative<std::string>(dynamicVariants)) {
+                // needle is coerced to a string (bool/number stringified) for the substring search
+                bool ok = false;
+                auto const needleStr = stringifyForSearch(value, ok);
+                if (ok && std::get<std::string>(dynamicVariants).find(needleStr) != std::string::npos) {
+                    return true;
                 }
+            } else if (std::holds_alternative<std::vector<float>>(dynamicVariants)) {
+                if (std::holds_alternative<double>(value) || std::holds_alternative<int64_t>(value)) {
+                    double const doubleValue = std::holds_alternative<double>(value)
+                            ? std::get<double>(value) : (double) std::get<int64_t>(value);
 
-                const auto& floats = std::get<std::vector<float>>(dynamicVariants);
-                for (auto const &f: floats) {
-                    if (f == doubleValue) {
-                        return true;
+                    const auto& floats = std::get<std::vector<float>>(dynamicVariants);
+                    for (auto const &f: floats) {
+                        if (f == doubleValue) {
+                            return true;
+                        }
                     }
                 }
             }
@@ -3065,42 +3437,43 @@ public:
         return usedKeys;
     }
 
-    ValueVariant evaluate(const EvaluationContext &context) const override {
+    using Value::evaluate;
+    ValueVariant evaluate(const EvaluationContext &context, std::type_index) const override {
         auto const &value = key->evaluate(context);
         if (values.count(value) != 0) {
             return false;
         }
 
         if (dynamicValues) {
-            bool isString = std::holds_alternative<std::string>(value);
-            bool isDouble = std::holds_alternative<double>(value);
-            bool isInt = std::holds_alternative<int64_t>(value);
-            if (!isString && !isDouble && !isInt) {
-                return true;
-            }
-
             auto const dynamicVariants = dynamicValues->evaluate(context);
 
-            if (isString && std::holds_alternative<std::vector<std::string>>(dynamicVariants)) {
-                const auto &stringValue = std::get<std::string>(value);
-                const auto &strings = std::get<std::vector<std::string>>(dynamicVariants);
-                for (auto const &string: strings) {
-                    if (string == stringValue) {
-                        return false;
+            if (std::holds_alternative<std::vector<std::string>>(dynamicVariants)) {
+                if (std::holds_alternative<std::string>(value)) {
+                    const auto &stringValue = std::get<std::string>(value);
+                    const auto &strings = std::get<std::vector<std::string>>(dynamicVariants);
+                    for (auto const &string: strings) {
+                        if (string == stringValue) {
+                            return false;
+                        }
                     }
                 }
-            } else if ((isDouble || isInt) && std::holds_alternative<std::vector<float>>(dynamicVariants)) {
-                double doubleValue;
-                if (isDouble) {
-                    doubleValue = std::get<double>(value);
-                } else {
-                    doubleValue = std::get<int64_t>(value);
+            } else if (std::holds_alternative<std::string>(dynamicVariants)) {
+                // needle is coerced to a string (bool/number stringified) for the substring search
+                bool ok = false;
+                auto const needleStr = stringifyForSearch(value, ok);
+                if (ok && std::get<std::string>(dynamicVariants).find(needleStr) != std::string::npos) {
+                    return false;
                 }
+            } else if (std::holds_alternative<std::vector<float>>(dynamicVariants)) {
+                if (std::holds_alternative<double>(value) || std::holds_alternative<int64_t>(value)) {
+                    double const doubleValue = std::holds_alternative<double>(value)
+                            ? std::get<double>(value) : (double) std::get<int64_t>(value);
 
-                const auto& floats = std::get<std::vector<float>>(dynamicVariants);
-                for (auto const &f: floats) {
-                    if (f == doubleValue) {
-                        return false;
+                    const auto& floats = std::get<std::vector<float>>(dynamicVariants);
+                    for (auto const &f: floats) {
+                        if (f == doubleValue) {
+                            return false;
+                        }
                     }
                 }
             }
@@ -3162,11 +3535,12 @@ public:
         return usedKeys;
     }
 
-    ValueVariant evaluate(const EvaluationContext &context) const override {
+    using Value::evaluate;
+    ValueVariant evaluate(const EvaluationContext &context, std::type_index) const override {
         std::vector<FormattedStringEntry> result;
-        for (auto const &wrapper: values) {
-            auto const evaluatedValue = ToStringValue(wrapper.value).evaluateOr(context, std::string());
-            result.push_back({evaluatedValue, wrapper.scale});
+        result.reserve(values.size());
+        for (const auto &wrapper : values) {
+            result.emplace_back(std::visit(valueVariantToStringVisitor, wrapper.value->evaluate(context)), wrapper.scale);
         }
         return result;
     };
@@ -3219,7 +3593,8 @@ public:
         return value->getUsedKeys();
     }
 
-    ValueVariant evaluate(const EvaluationContext &context) const override {
+    using Value::evaluate;
+    ValueVariant evaluate(const EvaluationContext &context, std::type_index) const override {
         auto valueVariant = value->evaluate(context);
 
         std::optional<double> numberValue = std::nullopt;
@@ -3302,7 +3677,21 @@ enum class MathOperation {
     MULTIPLY,
     DIVIDE,
     MODULO,
-    POWER
+    POWER,
+    ABS,
+    ACOS,
+    ASIN,
+    ATAN,
+    CEIL,
+    COS,
+    FLOOR,
+    LN,
+    LOG2,
+    LOG10,
+    ROUND,
+    SIN,
+    SQRT,
+    TAN
 };
 
 class MathValue: public Value {
@@ -3329,7 +3718,8 @@ public:
         return usedKeys;
     }
 
-    ValueVariant evaluate(const EvaluationContext &context) const override {
+    using Value::evaluate;
+    ValueVariant evaluate(const EvaluationContext &context, std::type_index) const override {
 
         auto const lhsValue = lhs->evaluateOr(context, (double) 0.0);
         auto const rhsValue = rhs ? rhs->evaluateOr(context, (double) 0.0) : 0;
@@ -3347,6 +3737,34 @@ public:
                 return std::fmod(lhsValue, rhsValue);
             case MathOperation::POWER:
                 return std::pow(lhsValue,  rhsValue);
+            case MathOperation::ABS:
+                return std::abs(lhsValue);
+            case MathOperation::ACOS:
+                return std::acos(lhsValue);
+            case MathOperation::ASIN:
+                return std::asin(lhsValue);
+            case MathOperation::ATAN:
+                return std::atan(lhsValue);
+            case MathOperation::CEIL:
+                return std::ceil(lhsValue);
+            case MathOperation::COS:
+                return std::cos(lhsValue);
+            case MathOperation::FLOOR:
+                return std::floor(lhsValue);
+            case MathOperation::LN:
+                return std::log(lhsValue);
+            case MathOperation::LOG2:
+                return std::log2(lhsValue);
+            case MathOperation::LOG10:
+                return std::log10(lhsValue);
+            case MathOperation::ROUND:
+                return std::round(lhsValue);
+            case MathOperation::SIN:
+                return std::sin(lhsValue);
+            case MathOperation::SQRT:
+                return std::sqrt(lhsValue);
+            case MathOperation::TAN:
+                return std::tan(lhsValue);
             default:
 #if __cplusplus >= 202302L
                 std::unreachable();
@@ -3403,7 +3821,8 @@ public:
         return value->getUsedKeys();
     }
 
-    ValueVariant evaluate(const EvaluationContext &context) const override {
+    using Value::evaluate;
+    ValueVariant evaluate(const EvaluationContext &context, std::type_index) const override {
         return std::visit(overloaded {
             [](const std::string &val){
                 return (int64_t) val.size();
@@ -3477,9 +3896,10 @@ public:
     }
 
 
-    ValueVariant evaluate(const EvaluationContext &context) const override {
+    using Value::evaluate;
+    ValueVariant evaluate(const EvaluationContext &context, std::type_index expectedType) const override {
         for (const auto &value: values) {
-            auto result = value->evaluate(context);
+            auto result = value->evaluate(context, expectedType);
             if (!std::holds_alternative<std::monostate>(result)) {
                 return result;
             }
@@ -3515,6 +3935,642 @@ public:
     }
 };
 
+enum class MinMaxOperation {
+    MIN,
+    MAX
+};
+
+class MinMaxValue : public Value {
+private:
+    const std::vector<std::shared_ptr<Value>> values;
+    const MinMaxOperation operation;
+public:
+    MinMaxValue(const std::vector<std::shared_ptr<Value>> &values, const MinMaxOperation operation): values(values), operation(operation) {}
+
+    std::unique_ptr<Value> clone() override {
+        std::vector<std::shared_ptr<Value>> clonedValues;
+        for (const auto &value: values) {
+            clonedValues.push_back(value->clone());
+        }
+        return std::make_unique<MinMaxValue>(clonedValues, operation);
+    }
+
+    UsedKeysCollection getUsedKeys() const override {
+        UsedKeysCollection usedKeys;
+        for (const auto &value: values) {
+            usedKeys.includeOther(value->getUsedKeys());
+        }
+        return usedKeys;
+    }
+
+    using Value::evaluate;
+    ValueVariant evaluate(const EvaluationContext &context, std::type_index) const override {
+        double result = operation == MinMaxOperation::MIN ? std::numeric_limits<double>::infinity()
+                                                            : -std::numeric_limits<double>::infinity();
+        for (const auto &value: values) {
+            auto const v = value->evaluateOr(context, 0.0);
+            result = operation == MinMaxOperation::MIN ? std::fmin(result, v) : std::fmax(result, v);
+        }
+        return result;
+    };
+
+    bool isEqual(const std::shared_ptr<Value>& other) const override {
+        if (auto casted = std::dynamic_pointer_cast<MinMaxValue>(other)) {
+            if (operation != casted->operation) {
+                return false;
+            }
+            for (const auto &value: values) {
+                bool found = false;
+                for (auto const &castedValue: casted->values) {
+                    if (value && castedValue && value->isEqual(castedValue)) {
+                        found = true;
+                        break;
+                    }
+                }
+                if (!found) {
+                    return false;
+                }
+            }
+            return true;
+        }
+        return false;
+    }
+
+    virtual void evaluateZoomRange(ZoomRange& zoomRange) override {
+        for(const auto& s : values) {
+            s->evaluateZoomRange(zoomRange);
+        }
+    }
+};
+
+class CaseTransformValue : public Value {
+private:
+    const std::shared_ptr<Value> value;
+    const bool upper;
+public:
+    CaseTransformValue(const std::shared_ptr<Value> value, const bool upper): value(value), upper(upper) {}
+
+    std::unique_ptr<Value> clone() override {
+        return std::make_unique<CaseTransformValue>(value->clone(), upper);
+    }
+
+    UsedKeysCollection getUsedKeys() const override {
+        return value->getUsedKeys();
+    }
+
+    using Value::evaluate;
+    ValueVariant evaluate(const EvaluationContext &context, std::type_index) const override {
+        auto str = value->evaluateOr(context, std::string(""));
+        std::transform(str.begin(), str.end(), str.begin(), [this](unsigned char c) {
+            return upper ? std::toupper(c) : std::tolower(c);
+        });
+        return str;
+    };
+
+    bool isEqual(const std::shared_ptr<Value>& other) const override {
+        if (auto casted = std::dynamic_pointer_cast<CaseTransformValue>(other)) {
+            if (upper != casted->upper) { return false; }
+            return value && casted->value && value->isEqual(casted->value);
+        }
+        return false;
+    }
+
+    virtual void evaluateZoomRange(ZoomRange& zoomRange) override {
+        value->evaluateZoomRange(zoomRange);
+    }
+};
+
+class SplitValue : public Value {
+private:
+    const std::shared_ptr<Value> value;
+    const std::shared_ptr<Value> separator;
+public:
+    SplitValue(const std::shared_ptr<Value> value, const std::shared_ptr<Value> separator): value(value), separator(separator) {}
+
+    std::unique_ptr<Value> clone() override {
+        return std::make_unique<SplitValue>(value->clone(), separator->clone());
+    }
+
+    UsedKeysCollection getUsedKeys() const override {
+        UsedKeysCollection usedKeys;
+        usedKeys.includeOther(value->getUsedKeys());
+        usedKeys.includeOther(separator->getUsedKeys());
+        return usedKeys;
+    }
+
+    using Value::evaluate;
+    ValueVariant evaluate(const EvaluationContext &context, std::type_index) const override {
+        auto const str = value->evaluateOr(context, std::string(""));
+        auto const sep = separator->evaluateOr(context, std::string(""));
+
+        std::vector<std::string> result;
+        if (sep.empty()) {
+            for (char c : str) {
+                result.push_back(std::string(1, c));
+            }
+            return result;
+        }
+
+        size_t pos = 0;
+        while (true) {
+            auto next = str.find(sep, pos);
+            if (next == std::string::npos) {
+                result.push_back(str.substr(pos));
+                break;
+            }
+            result.push_back(str.substr(pos, next - pos));
+            pos = next + sep.size();
+        }
+        return result;
+    };
+
+    bool isEqual(const std::shared_ptr<Value>& other) const override {
+        if (auto casted = std::dynamic_pointer_cast<SplitValue>(other)) {
+            return value && casted->value && value->isEqual(casted->value) &&
+                   separator && casted->separator && separator->isEqual(casted->separator);
+        }
+        return false;
+    }
+
+    virtual void evaluateZoomRange(ZoomRange& zoomRange) override {
+        value->evaluateZoomRange(zoomRange);
+        separator->evaluateZoomRange(zoomRange);
+    }
+};
+
+class JoinValue : public Value {
+private:
+    const std::shared_ptr<Value> value;
+    const std::shared_ptr<Value> separator;
+public:
+    JoinValue(const std::shared_ptr<Value> value, const std::shared_ptr<Value> separator): value(value), separator(separator) {}
+
+    std::unique_ptr<Value> clone() override {
+        return std::make_unique<JoinValue>(value->clone(), separator->clone());
+    }
+
+    UsedKeysCollection getUsedKeys() const override {
+        UsedKeysCollection usedKeys;
+        usedKeys.includeOther(value->getUsedKeys());
+        usedKeys.includeOther(separator->getUsedKeys());
+        return usedKeys;
+    }
+
+    using Value::evaluate;
+    ValueVariant evaluate(const EvaluationContext &context, std::type_index) const override {
+        auto const items = value->evaluateOr(context, std::vector<std::string>{});
+        auto const sep = separator->evaluateOr(context, std::string(""));
+
+        std::string result;
+        for (size_t i = 0; i < items.size(); i++) {
+            if (i != 0) { result += sep; }
+            result += items[i];
+        }
+        return result;
+    };
+
+    bool isEqual(const std::shared_ptr<Value>& other) const override {
+        if (auto casted = std::dynamic_pointer_cast<JoinValue>(other)) {
+            return value && casted->value && value->isEqual(casted->value) &&
+                   separator && casted->separator && separator->isEqual(casted->separator);
+        }
+        return false;
+    }
+
+    virtual void evaluateZoomRange(ZoomRange& zoomRange) override {
+        value->evaluateZoomRange(zoomRange);
+        separator->evaluateZoomRange(zoomRange);
+    }
+};
+
+class SliceValue : public Value {
+private:
+    const std::shared_ptr<Value> value;
+    const std::shared_ptr<Value> from;
+    const std::shared_ptr<Value> to;
+
+    static int64_t normalizeIndex(int64_t idx, int64_t length) {
+        if (idx < 0) { idx += length; }
+        return std::clamp<int64_t>(idx, 0, length);
+    }
+public:
+    SliceValue(const std::shared_ptr<Value> value, const std::shared_ptr<Value> from, const std::shared_ptr<Value> to): value(value), from(from), to(to) {}
+
+    std::unique_ptr<Value> clone() override {
+        return std::make_unique<SliceValue>(value->clone(), from->clone(), to ? to->clone() : nullptr);
+    }
+
+    UsedKeysCollection getUsedKeys() const override {
+        UsedKeysCollection usedKeys;
+        usedKeys.includeOther(value->getUsedKeys());
+        usedKeys.includeOther(from->getUsedKeys());
+        if (to) { usedKeys.includeOther(to->getUsedKeys()); }
+        return usedKeys;
+    }
+
+    using Value::evaluate;
+    ValueVariant evaluate(const EvaluationContext &context, std::type_index) const override {
+        auto const evaluated = value->evaluate(context);
+        auto const fromIdx = (int64_t) from->evaluateOr(context, 0.0);
+
+        return std::visit(overloaded {
+            [&](const std::string &val) -> ValueVariant {
+                int64_t length = (int64_t) val.size();
+                int64_t f = normalizeIndex(fromIdx, length);
+                int64_t t = to ? normalizeIndex((int64_t) to->evaluateOr(context, 0.0), length) : length;
+                if (f >= t) { return std::string(""); }
+                return val.substr(f, t - f);
+            },
+            [&](const std::vector<float> &val) -> ValueVariant {
+                int64_t length = (int64_t) val.size();
+                int64_t f = normalizeIndex(fromIdx, length);
+                int64_t t = to ? normalizeIndex((int64_t) to->evaluateOr(context, 0.0), length) : length;
+                if (f >= t) { return std::vector<float>{}; }
+                return std::vector<float>(val.begin() + f, val.begin() + t);
+            },
+            [&](const std::vector<std::string> &val) -> ValueVariant {
+                int64_t length = (int64_t) val.size();
+                int64_t f = normalizeIndex(fromIdx, length);
+                int64_t t = to ? normalizeIndex((int64_t) to->evaluateOr(context, 0.0), length) : length;
+                if (f >= t) { return std::vector<std::string>{}; }
+                return std::vector<std::string>(val.begin() + f, val.begin() + t);
+            },
+            [](const auto &val) -> ValueVariant {
+                return std::monostate();
+            }
+        }, evaluated);
+    };
+
+    bool isEqual(const std::shared_ptr<Value>& other) const override {
+        if (auto casted = std::dynamic_pointer_cast<SliceValue>(other)) {
+            if (!(value && casted->value && value->isEqual(casted->value))) { return false; }
+            if (!(from && casted->from && from->isEqual(casted->from))) { return false; }
+            if (to && casted->to) { return to->isEqual(casted->to); }
+            return to == nullptr && casted->to == nullptr;
+        }
+        return false;
+    }
+
+    virtual void evaluateZoomRange(ZoomRange& zoomRange) override {
+        value->evaluateZoomRange(zoomRange);
+        from->evaluateZoomRange(zoomRange);
+        if (to) { to->evaluateZoomRange(zoomRange); }
+    }
+};
+
+class AtValue : public Value {
+private:
+    const std::shared_ptr<Value> index;
+    const std::shared_ptr<Value> array;
+public:
+    AtValue(const std::shared_ptr<Value> index, const std::shared_ptr<Value> array): index(index), array(array) {}
+
+    std::unique_ptr<Value> clone() override {
+        return std::make_unique<AtValue>(index->clone(), array->clone());
+    }
+
+    UsedKeysCollection getUsedKeys() const override {
+        UsedKeysCollection usedKeys;
+        usedKeys.includeOther(index->getUsedKeys());
+        usedKeys.includeOther(array->getUsedKeys());
+        return usedKeys;
+    }
+
+    using Value::evaluate;
+    ValueVariant evaluate(const EvaluationContext &context, std::type_index) const override {
+        auto const idxValue = index->evaluate(context);
+        double idxDouble;
+        if (std::holds_alternative<int64_t>(idxValue)) {
+            idxDouble = (double) std::get<int64_t>(idxValue);
+        } else if (std::holds_alternative<double>(idxValue)) {
+            idxDouble = std::get<double>(idxValue);
+        } else {
+            return std::monostate();
+        }
+        // non-integer index -> invalid, matches upstream's "must be an integer" rejection
+        if (idxDouble != std::floor(idxDouble)) {
+            return std::monostate();
+        }
+        int64_t idx = (int64_t) idxDouble;
+
+        return std::visit(overloaded {
+            [&](const std::vector<float> &val) -> ValueVariant {
+                if (idx < 0 || idx >= (int64_t) val.size()) { return std::monostate(); }
+                return (double) val[idx];
+            },
+            [&](const std::vector<std::string> &val) -> ValueVariant {
+                if (idx < 0 || idx >= (int64_t) val.size()) { return std::monostate(); }
+                return val[idx];
+            },
+            [](const auto &val) -> ValueVariant {
+                return std::monostate();
+            }
+        }, array->evaluate(context));
+    };
+
+    bool isEqual(const std::shared_ptr<Value>& other) const override {
+        if (auto casted = std::dynamic_pointer_cast<AtValue>(other)) {
+            return index && casted->index && index->isEqual(casted->index) &&
+                   array && casted->array && array->isEqual(casted->array);
+        }
+        return false;
+    }
+
+    virtual void evaluateZoomRange(ZoomRange& zoomRange) override {
+        index->evaluateZoomRange(zoomRange);
+        array->evaluateZoomRange(zoomRange);
+    }
+};
+
+class IndexOfValue : public Value {
+private:
+    const std::shared_ptr<Value> needle;
+    const std::shared_ptr<Value> haystack;
+    const std::shared_ptr<Value> fromIndex;
+public:
+    IndexOfValue(const std::shared_ptr<Value> needle, const std::shared_ptr<Value> haystack, const std::shared_ptr<Value> fromIndex)
+        : needle(needle), haystack(haystack), fromIndex(fromIndex) {}
+
+    std::unique_ptr<Value> clone() override {
+        return std::make_unique<IndexOfValue>(needle->clone(), haystack->clone(), fromIndex ? fromIndex->clone() : nullptr);
+    }
+
+    UsedKeysCollection getUsedKeys() const override {
+        UsedKeysCollection usedKeys;
+        usedKeys.includeOther(needle->getUsedKeys());
+        usedKeys.includeOther(haystack->getUsedKeys());
+        if (fromIndex) { usedKeys.includeOther(fromIndex->getUsedKeys()); }
+        return usedKeys;
+    }
+
+    using Value::evaluate;
+    ValueVariant evaluate(const EvaluationContext &context, std::type_index) const override {
+        auto const needleValue = needle->evaluate(context);
+        int64_t from = fromIndex ? std::max<int64_t>(0, (int64_t) fromIndex->evaluateOr(context, 0.0)) : 0;
+
+        return std::visit(overloaded {
+            [&](const std::string &val) -> ValueVariant {
+                bool ok = false;
+                auto needleStr = stringifyForSearch(needleValue, ok);
+                if (!ok || from > (int64_t) val.size()) { return (int64_t) -1; }
+                auto pos = val.find(needleStr, from);
+                return pos == std::string::npos ? (int64_t) -1 : (int64_t) pos;
+            },
+            [&](const std::vector<float> &val) -> ValueVariant {
+                double needleNum;
+                if (std::holds_alternative<int64_t>(needleValue)) {
+                    needleNum = (double) std::get<int64_t>(needleValue);
+                } else if (std::holds_alternative<double>(needleValue)) {
+                    needleNum = std::get<double>(needleValue);
+                } else {
+                    return (int64_t) -1;
+                }
+                for (int64_t i = from; i < (int64_t) val.size(); i++) {
+                    if (val[i] == needleNum) { return i; }
+                }
+                return (int64_t) -1;
+            },
+            [&](const std::vector<std::string> &val) -> ValueVariant {
+                if (!std::holds_alternative<std::string>(needleValue)) { return (int64_t) -1; }
+                auto const &needleStr = std::get<std::string>(needleValue);
+                for (int64_t i = from; i < (int64_t) val.size(); i++) {
+                    if (val[i] == needleStr) { return i; }
+                }
+                return (int64_t) -1;
+            },
+            [](const auto &val) -> ValueVariant {
+                return (int64_t) -1;
+            }
+        }, haystack->evaluate(context));
+    };
+
+    bool isEqual(const std::shared_ptr<Value>& other) const override {
+        if (auto casted = std::dynamic_pointer_cast<IndexOfValue>(other)) {
+            return needle && casted->needle && needle->isEqual(casted->needle) &&
+                   haystack && casted->haystack && haystack->isEqual(casted->haystack);
+        }
+        return false;
+    }
+
+    virtual void evaluateZoomRange(ZoomRange& zoomRange) override {
+        needle->evaluateZoomRange(zoomRange);
+        haystack->evaluateZoomRange(zoomRange);
+        if (fromIndex) { fromIndex->evaluateZoomRange(zoomRange); }
+    }
+};
+
+// Runtime type-assertion helper shared by number/string/array: returns the first candidate
+// whose evaluated ValueVariant matches `matches`, else std::monostate() (upstream errors instead —
+// maps-core's convention is to degrade silently rather than surface typed error messages).
+class TypeAssertValue : public Value {
+private:
+    const std::vector<std::shared_ptr<Value>> candidates;
+    const std::function<bool(const ValueVariant&)> matches;
+    const std::string debugName;
+public:
+    TypeAssertValue(const std::vector<std::shared_ptr<Value>> &candidates, std::function<bool(const ValueVariant&)> matches, std::string debugName)
+        : candidates(candidates), matches(std::move(matches)), debugName(std::move(debugName)) {}
+
+    std::unique_ptr<Value> clone() override {
+        std::vector<std::shared_ptr<Value>> cloned;
+        for (const auto &c: candidates) { cloned.push_back(c->clone()); }
+        return std::make_unique<TypeAssertValue>(cloned, matches, debugName);
+    }
+
+    UsedKeysCollection getUsedKeys() const override {
+        UsedKeysCollection usedKeys;
+        for (const auto &c: candidates) { usedKeys.includeOther(c->getUsedKeys()); }
+        return usedKeys;
+    }
+
+    using Value::evaluate;
+    ValueVariant evaluate(const EvaluationContext &context, std::type_index) const override {
+        for (const auto &c: candidates) {
+            auto v = c->evaluate(context);
+            if (matches(v)) { return v; }
+        }
+        return std::monostate();
+    };
+
+    bool isEqual(const std::shared_ptr<Value>& other) const override {
+        if (auto casted = std::dynamic_pointer_cast<TypeAssertValue>(other)) {
+            if (debugName != casted->debugName || candidates.size() != casted->candidates.size()) { return false; }
+            for (size_t i = 0; i < candidates.size(); i++) {
+                if (!candidates[i]->isEqual(casted->candidates[i])) { return false; }
+            }
+            return true;
+        }
+        return false;
+    }
+
+    virtual void evaluateZoomRange(ZoomRange& zoomRange) override {
+        for (const auto &c: candidates) { c->evaluateZoomRange(zoomRange); }
+    }
+};
+
+class RgbaValue : public Value {
+private:
+    const std::shared_ptr<Value> r, g, b, a;
+public:
+    RgbaValue(const std::shared_ptr<Value> r, const std::shared_ptr<Value> g, const std::shared_ptr<Value> b, const std::shared_ptr<Value> a)
+        : r(r), g(g), b(b), a(a) {}
+
+    std::unique_ptr<Value> clone() override {
+        return std::make_unique<RgbaValue>(r->clone(), g->clone(), b->clone(), a ? a->clone() : nullptr);
+    }
+
+    UsedKeysCollection getUsedKeys() const override {
+        UsedKeysCollection usedKeys;
+        usedKeys.includeOther(r->getUsedKeys());
+        usedKeys.includeOther(g->getUsedKeys());
+        usedKeys.includeOther(b->getUsedKeys());
+        if (a) { usedKeys.includeOther(a->getUsedKeys()); }
+        return usedKeys;
+    }
+
+    using Value::evaluate;
+    ValueVariant evaluate(const EvaluationContext &context, std::type_index) const override {
+        // maps-core convention: clamp instead of erroring on out-of-range channels (unlike upstream)
+        double rv = std::clamp(r->evaluateOr(context, 0.0), 0.0, 255.0);
+        double gv = std::clamp(g->evaluateOr(context, 0.0), 0.0, 255.0);
+        double bv = std::clamp(b->evaluateOr(context, 0.0), 0.0, 255.0);
+        double av = a ? std::clamp(a->evaluateOr(context, 1.0), 0.0, 1.0) : 1.0;
+        return ColorUtil::c((int) rv, (int) gv, (int) bv, (float) av);
+    };
+
+    bool isEqual(const std::shared_ptr<Value>& other) const override {
+        if (auto casted = std::dynamic_pointer_cast<RgbaValue>(other)) {
+            return r->isEqual(casted->r) && g->isEqual(casted->g) && b->isEqual(casted->b) &&
+                   ((a == nullptr && casted->a == nullptr) || (a && casted->a && a->isEqual(casted->a)));
+        }
+        return false;
+    }
+
+    virtual void evaluateZoomRange(ZoomRange& zoomRange) override {
+        r->evaluateZoomRange(zoomRange);
+        g->evaluateZoomRange(zoomRange);
+        b->evaluateZoomRange(zoomRange);
+        if (a) { a->evaluateZoomRange(zoomRange); }
+    }
+};
+
+class ToRgbaValue : public Value {
+private:
+    const std::shared_ptr<Value> value;
+public:
+    ToRgbaValue(const std::shared_ptr<Value> value): value(value) {}
+
+    std::unique_ptr<Value> clone() override {
+        return std::make_unique<ToRgbaValue>(value->clone());
+    }
+
+    UsedKeysCollection getUsedKeys() const override {
+        return value->getUsedKeys();
+    }
+
+    using Value::evaluate;
+    ValueVariant evaluate(const EvaluationContext &context, std::type_index) const override {
+        const auto color = tryConvertToColor(value->evaluate(context, typeid(Color))).value_or(Color(0, 0, 0, 0));
+        return std::vector<float>{ color.r * 255.0f, color.g * 255.0f, color.b * 255.0f, color.a };
+    };
+
+    bool isEqual(const std::shared_ptr<Value>& other) const override {
+        if (auto casted = std::dynamic_pointer_cast<ToRgbaValue>(other)) {
+            return value->isEqual(casted->value);
+        }
+        return false;
+    }
+
+    virtual void evaluateZoomRange(ZoomRange& zoomRange) override {
+        value->evaluateZoomRange(zoomRange);
+    }
+};
+
+class ToColorValue : public Value {
+private:
+    const std::vector<std::shared_ptr<Value>> candidates;
+public:
+    ToColorValue(const std::vector<std::shared_ptr<Value>> &candidates): candidates(candidates) {}
+
+    std::unique_ptr<Value> clone() override {
+        std::vector<std::shared_ptr<Value>> cloned;
+        for (const auto &c: candidates) { cloned.push_back(c->clone()); }
+        return std::make_unique<ToColorValue>(cloned);
+    }
+
+    UsedKeysCollection getUsedKeys() const override {
+        UsedKeysCollection usedKeys;
+        for (const auto &c: candidates) { usedKeys.includeOther(c->getUsedKeys()); }
+        return usedKeys;
+    }
+
+    using Value::evaluate;
+    ValueVariant evaluate(const EvaluationContext &context, std::type_index) const override {
+        for (const auto &c: candidates) {
+            if (auto color = tryConvertToColor(c->evaluate(context, typeid(Color)))) {
+                return *color;
+            }
+        }
+        return std::monostate();
+    };
+
+    bool isEqual(const std::shared_ptr<Value>& other) const override {
+        if (auto casted = std::dynamic_pointer_cast<ToColorValue>(other)) {
+            if (candidates.size() != casted->candidates.size()) { return false; }
+            for (size_t i = 0; i < candidates.size(); i++) {
+                if (!candidates[i]->isEqual(casted->candidates[i])) { return false; }
+            }
+            return true;
+        }
+        return false;
+    }
+
+    virtual void evaluateZoomRange(ZoomRange& zoomRange) override {
+        for (const auto &c: candidates) { c->evaluateZoomRange(zoomRange); }
+    }
+};
+
+class TypeOfValue : public Value {
+private:
+    const std::shared_ptr<Value> value;
+public:
+    TypeOfValue(const std::shared_ptr<Value> value): value(value) {}
+
+    std::unique_ptr<Value> clone() override {
+        return std::make_unique<TypeOfValue>(value->clone());
+    }
+
+    UsedKeysCollection getUsedKeys() const override {
+        return value->getUsedKeys();
+    }
+
+    using Value::evaluate;
+    ValueVariant evaluate(const EvaluationContext &context, std::type_index) const override {
+        return std::visit(overloaded {
+            [](const std::string &val) { return std::string("string"); },
+            [](double val) { return std::string("number"); },
+            [](int64_t val) { return std::string("number"); },
+            [](bool val) { return std::string("boolean"); },
+            [](const Color &val) { return std::string("color"); },
+            [](const std::vector<float> &val) { return std::string("array<number, " + std::to_string(val.size()) + ">"); },
+            [](const std::vector<std::string> &val) { return std::string("array<string, " + std::to_string(val.size()) + ">"); },
+            [](const std::vector<FormattedStringEntry> &val) { return std::string("formatted"); },
+            [](const std::monostate &val) { return std::string("null"); }
+        }, value->evaluate(context));
+    };
+
+    bool isEqual(const std::shared_ptr<Value>& other) const override {
+        if (auto casted = std::dynamic_pointer_cast<TypeOfValue>(other)) {
+            return value->isEqual(casted->value);
+        }
+        return false;
+    }
+
+    virtual void evaluateZoomRange(ZoomRange& zoomRange) override {
+        value->evaluateZoomRange(zoomRange);
+    }
+};
+
 class ArrayValue : public Value {
 private:
     const std::vector<std::shared_ptr<Value>> values;
@@ -3538,7 +4594,8 @@ public:
         return usedKeys;
     }
 
-    ValueVariant evaluate(const EvaluationContext &context) const override {
+    using Value::evaluate;
+    ValueVariant evaluate(const EvaluationContext &context, std::type_index) const override {
         std::vector<std::string> stringValues;
         std::vector<float> floatValues;
 
@@ -3591,4 +4648,3 @@ public:
         }
     }
 };
-

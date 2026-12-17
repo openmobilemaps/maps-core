@@ -47,8 +47,8 @@ public struct Vertex3DTexture: Equatable {
     ///   - textureU: The texture U-coordinate mapping
     ///   - textureV: The texture V-coordinate mapping
     public init(x: Float, y: Float, z: Float, textureU: Float, textureV: Float) {
-        position = SIMD3([x, y, z])
-        textureCoordinate = SIMD2([textureU, textureV])
+        position = SIMD3(x, y, z)
+        textureCoordinate = SIMD2(textureU, textureV)
     }
 
     public init(position: MCVec3D, textureU: Float, textureV: Float) {

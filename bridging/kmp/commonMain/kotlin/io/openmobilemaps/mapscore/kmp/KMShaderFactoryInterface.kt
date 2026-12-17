@@ -33,6 +33,10 @@ expect interface KMShaderFactoryInterface {
 
     fun createPolygonGroupShader(isStriped: Boolean, unitSphere: Boolean): KMPolygonGroupShaderInterface
 
+    fun createPolygonExtrusionGroupShader(unitSphere: Boolean): KMPolygonGroupShaderInterface
+
+    fun createPolygonExtrusionPatternGroupShader(unitSphere: Boolean): KMPolygonGroupShaderInterface
+
     fun createPolygonPatternGroupShader(fadeInPattern: Boolean, unitSphere: Boolean): KMPolygonPatternGroupShaderInterface
 
     fun createTextShader(): KMTextShaderInterface
@@ -47,11 +51,25 @@ expect interface KMShaderFactoryInterface {
 
     fun createQuadTessellatedShader(): KMRasterShaderInterface
 
+    fun createQuadTessellatedDisplacedShader(): KMRasterShaderInterface
+
+    fun createQuadTessellatedDisplacedColorShader(): KMColorShaderInterface
+
+    fun createRasterSamplingVisualizationShader(): KMRasterShaderInterface
+
+    fun createUnitSphereRasterSamplingVisualizationShader(): KMRasterShaderInterface
+
+    fun createQuadTessellatedSamplingVisualizationShader(): KMRasterShaderInterface
+
+    fun createQuadTessellatedDisplacedSamplingVisualizationShader(): KMRasterShaderInterface
+
     fun createStretchShader(): KMStretchShaderInterface
 
     fun createStretchInstancedShader(unitSphere: Boolean): KMStretchInstancedShaderInterface
 
     fun createIcosahedronColorShader(): KMColorShaderInterface
+
+    fun createMeshLitShader(): KMMeshLitShaderInterface
 
     fun createSphereEffectShader(): KMSphereEffectShaderInterface
 
@@ -60,4 +78,6 @@ expect interface KMShaderFactoryInterface {
     fun createSkySphereLocalShader(): KMSkySphereShaderInterface
 
     fun createElevationInterpolationShader(): KMElevationInterpolationShaderInterface
+
+    fun createTerrainHeightFieldBlitShader(): KMTerrainHeightFieldBlitShaderInterface?
 }

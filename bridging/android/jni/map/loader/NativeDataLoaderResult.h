@@ -25,11 +25,12 @@ private:
     friend ::djinni::JniClass<NativeDataLoaderResult>;
 
     const ::djinni::GlobalRef<jclass> clazz { ::djinni::jniFindClass("io/openmobilemaps/mapscore/shared/map/loader/DataLoaderResult") };
-    const jmethodID jconstructor { ::djinni::jniGetMethodID(clazz.get(), "<init>", "(Ljava/nio/ByteBuffer;Ljava/lang/String;Lio/openmobilemaps/mapscore/shared/map/loader/LoaderStatus;Ljava/lang/String;)V") };
+    const jmethodID jconstructor { ::djinni::jniGetMethodID(clazz.get(), "<init>", "(Ljava/nio/ByteBuffer;Ljava/lang/String;Lio/openmobilemaps/mapscore/shared/map/loader/LoaderStatus;Ljava/lang/String;Lio/openmobilemaps/mapscore/shared/map/loader/DataLoaderResultFutureInterface;)V") };
     const jfieldID field_data { ::djinni::jniGetFieldID(clazz.get(), "data", "Ljava/nio/ByteBuffer;") };
     const jfieldID field_etag { ::djinni::jniGetFieldID(clazz.get(), "etag", "Ljava/lang/String;") };
     const jfieldID field_status { ::djinni::jniGetFieldID(clazz.get(), "status", "Lio/openmobilemaps/mapscore/shared/map/loader/LoaderStatus;") };
     const jfieldID field_errorCode { ::djinni::jniGetFieldID(clazz.get(), "errorCode", "Ljava/lang/String;") };
+    const jfieldID field_refresh { ::djinni::jniGetFieldID(clazz.get(), "refresh", "Lio/openmobilemaps/mapscore/shared/map/loader/DataLoaderResultFutureInterface;") };
 };
 
 } // namespace djinni_generated

@@ -7,19 +7,23 @@ actual class KMTouchEvent actual public constructor(
     pointers: List<io.openmobilemaps.mapscore.kmp.KMVec2F>,
     scrollDelta: Float,
     touchAction: KMTouchAction,
+    directTouchScale: Float?,
 ) {
     actual val pointers: List<io.openmobilemaps.mapscore.kmp.KMVec2F> = pointers
     actual val scrollDelta: Float = scrollDelta
     actual val touchAction: KMTouchAction = touchAction
+    actual val directTouchScale: Float? = directTouchScale
 }
 
 public fun KMTouchEvent.asPlatform(): io.openmobilemaps.mapscore.shared.map.controls.TouchEvent = io.openmobilemaps.mapscore.shared.map.controls.TouchEvent(
     pointers = ArrayList(pointers.map { it.asPlatform() }),
     scrollDelta = scrollDelta,
     touchAction = touchAction.asPlatform(),
+    directTouchScale = directTouchScale?.let { it },
 )
 public fun io.openmobilemaps.mapscore.shared.map.controls.TouchEvent.asKmp(): KMTouchEvent = KMTouchEvent(
     pointers = ArrayList(this.pointers.map { (it as io.openmobilemaps.mapscore.shared.graphics.common.Vec2F).asKmp() }),
     scrollDelta = this.scrollDelta,
     touchAction = (this.touchAction as io.openmobilemaps.mapscore.shared.map.controls.TouchAction).asKmp(),
+    directTouchScale = this.directTouchScale?.let { it },
 )

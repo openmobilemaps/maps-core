@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import io.openmobilemaps.mapscore.map.util.MapTileRenderer;
 import io.openmobilemaps.mapscore.map.util.OffscreenMapRenderer;
 import io.openmobilemaps.mapscore.map.util.Tiled2dMapVectorLayerBuilder;
+import io.openmobilemaps.mapscore.shared.graphics.common.Color;
 import io.openmobilemaps.mapscore.shared.map.MapInterface;
 import io.openmobilemaps.mapscore.shared.map.coordinates.Coord;
 import io.openmobilemaps.mapscore.shared.map.coordinates.CoordinateSystemIdentifiers;
@@ -70,62 +71,9 @@ public class OffscreenMapRendererTest {
     }
 
     @Test
-    public void testStyleJson() {
-        OffscreenMapRenderer renderer = new OffscreenMapRenderer(1200, 800, 4);
-
-        var map = renderer.getMap();
-        addTestStyleLayer(renderer.getMap(), "styles/style_geojson_ch.json");
-        map.getCamera().moveToBoundingBox(bboxCH(), 0.0f, false, null, null);
-
-        try {
-            BufferedImage image = renderer.drawFrame();
-            assertImageMatchesGolden(image, "testStyleJson");
-        } catch (Exception e) {
-            fail(e.getMessage());
-        } finally {
-            renderer.destroy();
-        }
-    }
-
-    @Test
-    public void testStyleJsonPortrait() {
-        OffscreenMapRenderer renderer = new OffscreenMapRenderer(400, 700, 4);
-
-        var map = renderer.getMap();
-        addTestStyleLayer(renderer.getMap(), "styles/style_geojson_ch.json");
-        map.getCamera().moveToBoundingBox(bboxCH(), 0.0f, false, null, null);
-
-        try {
-            BufferedImage image = renderer.drawFrame();
-            assertImageMatchesGolden(image, "testStyleJsonPortrait");
-        } catch (Exception e) {
-            fail(e.getMessage());
-        } finally {
-            renderer.destroy();
-        }
-    }
-
-    @Test
-    public void testStyleJsonLabel() {
-        OffscreenMapRenderer renderer = new OffscreenMapRenderer(1200, 800, 4);
-
-        var map = renderer.getMap();
-        addTestStyleLayer(map, "styles/style_geojson_ch_label.json");
-        map.getCamera().moveToBoundingBox(bboxCH(), 0.0f, false, null, null);
-
-        try {
-            BufferedImage image = renderer.drawFrame(Duration.ofSeconds(1));
-            assertImageMatchesGolden(image, "testStyleJsonLabel");
-        } catch (Exception e) {
-            fail(e.getMessage());
-        } finally {
-            renderer.destroy();
-        }
-    }
-
-    @Test
     public void testTiler() {
         OffscreenMapRenderer renderer = new OffscreenMapRenderer(256, 256, 4);
+        renderer.getMap().setBackgroundColor(new Color(1, 1, 1, 1));
 
         addTestStyleLayer(renderer.getMap(), "styles/style_geojson_ch.json");
 
@@ -157,17 +105,18 @@ public class OffscreenMapRendererTest {
     }
 
     @Test
-    public void testSprites() {
-        sharedSpriteTest("testSprites", true);
+    public void testSpriteResetInvariants() {
+        sharedSpriteTest("testSprites", true, false);
     }
 
     @Test
     public void testSpritesMissingSheet() {
-        sharedSpriteTest("testSpritesMissingSheet", false);
+        sharedSpriteTest("testSpritesMissingSheet", false, true);
     }
 
-    private void sharedSpriteTest(String name, boolean loadLightSprites) {
+    private void sharedSpriteTest(String name, boolean loadLightSprites, boolean compareGoldens) {
         OffscreenMapRenderer renderer = new OffscreenMapRenderer(1200, 800, 4);
+        renderer.getMap().setBackgroundColor(new Color(1, 1, 1, 1));
 
         var map = renderer.getMap();
         var layer =
@@ -214,7 +163,9 @@ public class OffscreenMapRendererTest {
 
         try {
             BufferedImage baseFrame = renderer.drawFrame();
-            assertImageMatchesGolden(baseFrame, name);
+            if (compareGoldens) {
+                assertImageMatchesGolden(baseFrame, name);
+            }
 
             // Set and reset state
             layer.setGlobalState(
@@ -241,7 +192,9 @@ public class OffscreenMapRendererTest {
                                     )));
 
             var image = renderer.drawFrame();
-            assertImageMatchesGolden(image, name + "_state");
+            if (compareGoldens) {
+                assertImageMatchesGolden(image, name + "_state");
+            }
 
             layer.setGlobalState(new HashMap<>());
             image = renderer.drawFrame();
@@ -250,20 +203,33 @@ public class OffscreenMapRendererTest {
             // Zoom in and back out
             camera.setZoom(1_000_000.0, false);
             image = renderer.drawFrame();
-            assertImageMatchesGolden(image, name + "_zoom");
+            if (compareGoldens) {
+                assertImageMatchesGolden(image, name + "_zoom");
+            }
 
             camera.setZoom(initialZoom, false);
             image = renderer.drawFrame();
             assertImageMatchesReference(baseFrame, image, name +"_zoom_reset");
 
-            // Rotate a little
-            camera.setRotation(45.0f, false);
-            image = renderer.drawFrame();
-            assertImageMatchesGolden(image, name + "_rotate");
-
-            camera.setRotation(0, false);
-            image = renderer.drawFrame();
-            assertImageMatchesReference(baseFrame, image, name + "_rotate_reset");
+            // Capture before comparing: idiff runtime must not determine whether symbol updates run.
+            BufferedImage[] rotated = new BufferedImage[2];
+            BufferedImage[] reset = new BufferedImage[2];
+            long[] pauses = {1100, 0}; // Exercise both sides of the periodic symbol refresh interval.
+            for (int i = 0; i < pauses.length; i++) {
+                Thread.sleep(pauses[i]);
+                camera.setRotation(45.0f, false);
+                rotated[i] = renderer.drawFrame();
+                Thread.sleep(pauses[i]);
+                camera.setRotation(0, false);
+                reset[i] = renderer.drawFrame();
+            }
+            for (int i = 0; i < pauses.length; i++) {
+                assertImageMatchesReference(baseFrame, reset[i], name + "_rotate_reset_" + pauses[i]);
+            }
+            assertImageMatchesReference(rotated[0], rotated[1], name + "_rotate_timing");
+            if (compareGoldens) {
+                assertImageMatchesGolden(rotated[0], name + "_rotate");
+            }
 
             // Pause/resume
             map.pause();

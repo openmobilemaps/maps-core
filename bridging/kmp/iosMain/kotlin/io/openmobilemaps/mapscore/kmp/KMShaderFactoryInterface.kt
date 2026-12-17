@@ -12,6 +12,7 @@ import swiftPMImport.io.openmobilemaps.mapscore.kmp.MCColorCircleShaderInterface
 import swiftPMImport.io.openmobilemaps.mapscore.kmp.MCColorShaderInterfaceProtocol
 import swiftPMImport.io.openmobilemaps.mapscore.kmp.MCElevationInterpolationShaderInterfaceProtocol
 import swiftPMImport.io.openmobilemaps.mapscore.kmp.MCLineGroupShaderInterfaceProtocol
+import swiftPMImport.io.openmobilemaps.mapscore.kmp.MCMeshLitShaderInterfaceProtocol
 import swiftPMImport.io.openmobilemaps.mapscore.kmp.MCPolygonGroupShaderInterfaceProtocol
 import swiftPMImport.io.openmobilemaps.mapscore.kmp.MCPolygonPatternGroupShaderInterfaceProtocol
 import swiftPMImport.io.openmobilemaps.mapscore.kmp.MCRasterShaderInterfaceProtocol
@@ -20,6 +21,7 @@ import swiftPMImport.io.openmobilemaps.mapscore.kmp.MCSkySphereShaderInterfacePr
 import swiftPMImport.io.openmobilemaps.mapscore.kmp.MCSphereEffectShaderInterfaceProtocol
 import swiftPMImport.io.openmobilemaps.mapscore.kmp.MCStretchInstancedShaderInterfaceProtocol
 import swiftPMImport.io.openmobilemaps.mapscore.kmp.MCStretchShaderInterfaceProtocol
+import swiftPMImport.io.openmobilemaps.mapscore.kmp.MCTerrainHeightFieldBlitShaderInterfaceProtocol
 import swiftPMImport.io.openmobilemaps.mapscore.kmp.MCTextInstancedShaderInterfaceProtocol
 import swiftPMImport.io.openmobilemaps.mapscore.kmp.MCTextShaderInterfaceProtocol
 
@@ -60,6 +62,10 @@ actual interface KMShaderFactoryInterface
 
     actual fun createPolygonGroupShader(isStriped: Boolean, unitSphere: Boolean): KMPolygonGroupShaderInterface
 
+    actual fun createPolygonExtrusionGroupShader(unitSphere: Boolean): KMPolygonGroupShaderInterface
+
+    actual fun createPolygonExtrusionPatternGroupShader(unitSphere: Boolean): KMPolygonGroupShaderInterface
+
     actual fun createPolygonPatternGroupShader(fadeInPattern: Boolean, unitSphere: Boolean): KMPolygonPatternGroupShaderInterface
 
     actual fun createTextShader(): KMTextShaderInterface
@@ -74,11 +80,25 @@ actual interface KMShaderFactoryInterface
 
     actual fun createQuadTessellatedShader(): KMRasterShaderInterface
 
+    actual fun createQuadTessellatedDisplacedShader(): KMRasterShaderInterface
+
+    actual fun createQuadTessellatedDisplacedColorShader(): KMColorShaderInterface
+
+    actual fun createRasterSamplingVisualizationShader(): KMRasterShaderInterface
+
+    actual fun createUnitSphereRasterSamplingVisualizationShader(): KMRasterShaderInterface
+
+    actual fun createQuadTessellatedSamplingVisualizationShader(): KMRasterShaderInterface
+
+    actual fun createQuadTessellatedDisplacedSamplingVisualizationShader(): KMRasterShaderInterface
+
     actual fun createStretchShader(): KMStretchShaderInterface
 
     actual fun createStretchInstancedShader(unitSphere: Boolean): KMStretchInstancedShaderInterface
 
     actual fun createIcosahedronColorShader(): KMColorShaderInterface
+
+    actual fun createMeshLitShader(): KMMeshLitShaderInterface
 
     actual fun createSphereEffectShader(): KMSphereEffectShaderInterface
 
@@ -87,6 +107,8 @@ actual interface KMShaderFactoryInterface
     actual fun createSkySphereLocalShader(): KMSkySphereShaderInterface
 
     actual fun createElevationInterpolationShader(): KMElevationInterpolationShaderInterface
+
+    actual fun createTerrainHeightFieldBlitShader(): KMTerrainHeightFieldBlitShaderInterface?
 }
 
 private class KMShaderFactoryInterfacePlatformWrapper(internal val nativeHandle: MCShaderFactoryInterfaceProtocol) : KMShaderFactoryInterface
@@ -162,6 +184,16 @@ private class KMShaderFactoryInterfacePlatformWrapper(internal val nativeHandle:
         return (result as MCPolygonGroupShaderInterfaceProtocol).asKmp()
     }
 
+    override fun createPolygonExtrusionGroupShader(unitSphere: Boolean): KMPolygonGroupShaderInterface {
+        val result = nativeHandle.createPolygonExtrusionGroupShader(unitSphere)
+        return (result as MCPolygonGroupShaderInterfaceProtocol).asKmp()
+    }
+
+    override fun createPolygonExtrusionPatternGroupShader(unitSphere: Boolean): KMPolygonGroupShaderInterface {
+        val result = nativeHandle.createPolygonExtrusionPatternGroupShader(unitSphere)
+        return (result as MCPolygonGroupShaderInterfaceProtocol).asKmp()
+    }
+
     override fun createPolygonPatternGroupShader(fadeInPattern: Boolean, unitSphere: Boolean): KMPolygonPatternGroupShaderInterface {
         val result = nativeHandle.createPolygonPatternGroupShader(fadeInPattern, unitSphere)
         return (result as MCPolygonPatternGroupShaderInterfaceProtocol).asKmp()
@@ -197,6 +229,36 @@ private class KMShaderFactoryInterfacePlatformWrapper(internal val nativeHandle:
         return (result as MCRasterShaderInterfaceProtocol).asKmp()
     }
 
+    override fun createQuadTessellatedDisplacedShader(): KMRasterShaderInterface {
+        val result = nativeHandle.createQuadTessellatedDisplacedShader()
+        return (result as MCRasterShaderInterfaceProtocol).asKmp()
+    }
+
+    override fun createQuadTessellatedDisplacedColorShader(): KMColorShaderInterface {
+        val result = nativeHandle.createQuadTessellatedDisplacedColorShader()
+        return (result as MCColorShaderInterfaceProtocol).asKmp()
+    }
+
+    override fun createRasterSamplingVisualizationShader(): KMRasterShaderInterface {
+        val result = nativeHandle.createRasterSamplingVisualizationShader()
+        return (result as MCRasterShaderInterfaceProtocol).asKmp()
+    }
+
+    override fun createUnitSphereRasterSamplingVisualizationShader(): KMRasterShaderInterface {
+        val result = nativeHandle.createUnitSphereRasterSamplingVisualizationShader()
+        return (result as MCRasterShaderInterfaceProtocol).asKmp()
+    }
+
+    override fun createQuadTessellatedSamplingVisualizationShader(): KMRasterShaderInterface {
+        val result = nativeHandle.createQuadTessellatedSamplingVisualizationShader()
+        return (result as MCRasterShaderInterfaceProtocol).asKmp()
+    }
+
+    override fun createQuadTessellatedDisplacedSamplingVisualizationShader(): KMRasterShaderInterface {
+        val result = nativeHandle.createQuadTessellatedDisplacedSamplingVisualizationShader()
+        return (result as MCRasterShaderInterfaceProtocol).asKmp()
+    }
+
     override fun createStretchShader(): KMStretchShaderInterface {
         val result = nativeHandle.createStretchShader()
         return (result as MCStretchShaderInterfaceProtocol).asKmp()
@@ -210,6 +272,11 @@ private class KMShaderFactoryInterfacePlatformWrapper(internal val nativeHandle:
     override fun createIcosahedronColorShader(): KMColorShaderInterface {
         val result = nativeHandle.createIcosahedronColorShader()
         return (result as MCColorShaderInterfaceProtocol).asKmp()
+    }
+
+    override fun createMeshLitShader(): KMMeshLitShaderInterface {
+        val result = nativeHandle.createMeshLitShader()
+        return (result as MCMeshLitShaderInterfaceProtocol).asKmp()
     }
 
     override fun createSphereEffectShader(): KMSphereEffectShaderInterface {
@@ -230,6 +297,11 @@ private class KMShaderFactoryInterfacePlatformWrapper(internal val nativeHandle:
     override fun createElevationInterpolationShader(): KMElevationInterpolationShaderInterface {
         val result = nativeHandle.createElevationInterpolationShader()
         return (result as MCElevationInterpolationShaderInterfaceProtocol).asKmp()
+    }
+
+    override fun createTerrainHeightFieldBlitShader(): KMTerrainHeightFieldBlitShaderInterface? {
+        val result = nativeHandle.createTerrainHeightFieldBlitShader()
+        return result?.let { (it as MCTerrainHeightFieldBlitShaderInterfaceProtocol).asKmp() }
     }
 }
 
@@ -306,6 +378,16 @@ private class KMShaderFactoryInterfacePlatformProxy(private val delegate: KMShad
         return result.asPlatform()
     }
 
+    override fun createPolygonExtrusionGroupShader(unitSphere: Boolean): MCPolygonGroupShaderInterfaceProtocol? {
+        val result = delegate.createPolygonExtrusionGroupShader(unitSphere)
+        return result.asPlatform()
+    }
+
+    override fun createPolygonExtrusionPatternGroupShader(unitSphere: Boolean): MCPolygonGroupShaderInterfaceProtocol? {
+        val result = delegate.createPolygonExtrusionPatternGroupShader(unitSphere)
+        return result.asPlatform()
+    }
+
     override fun createPolygonPatternGroupShader(fadeInPattern: Boolean, unitSphere: Boolean): MCPolygonPatternGroupShaderInterfaceProtocol? {
         val result = delegate.createPolygonPatternGroupShader(fadeInPattern, unitSphere)
         return result.asPlatform()
@@ -341,6 +423,36 @@ private class KMShaderFactoryInterfacePlatformProxy(private val delegate: KMShad
         return result.asPlatform()
     }
 
+    override fun createQuadTessellatedDisplacedShader(): MCRasterShaderInterfaceProtocol? {
+        val result = delegate.createQuadTessellatedDisplacedShader()
+        return result.asPlatform()
+    }
+
+    override fun createQuadTessellatedDisplacedColorShader(): MCColorShaderInterfaceProtocol? {
+        val result = delegate.createQuadTessellatedDisplacedColorShader()
+        return result.asPlatform()
+    }
+
+    override fun createRasterSamplingVisualizationShader(): MCRasterShaderInterfaceProtocol? {
+        val result = delegate.createRasterSamplingVisualizationShader()
+        return result.asPlatform()
+    }
+
+    override fun createUnitSphereRasterSamplingVisualizationShader(): MCRasterShaderInterfaceProtocol? {
+        val result = delegate.createUnitSphereRasterSamplingVisualizationShader()
+        return result.asPlatform()
+    }
+
+    override fun createQuadTessellatedSamplingVisualizationShader(): MCRasterShaderInterfaceProtocol? {
+        val result = delegate.createQuadTessellatedSamplingVisualizationShader()
+        return result.asPlatform()
+    }
+
+    override fun createQuadTessellatedDisplacedSamplingVisualizationShader(): MCRasterShaderInterfaceProtocol? {
+        val result = delegate.createQuadTessellatedDisplacedSamplingVisualizationShader()
+        return result.asPlatform()
+    }
+
     override fun createStretchShader(): MCStretchShaderInterfaceProtocol? {
         val result = delegate.createStretchShader()
         return result.asPlatform()
@@ -353,6 +465,11 @@ private class KMShaderFactoryInterfacePlatformProxy(private val delegate: KMShad
 
     override fun createIcosahedronColorShader(): MCColorShaderInterfaceProtocol? {
         val result = delegate.createIcosahedronColorShader()
+        return result.asPlatform()
+    }
+
+    override fun createMeshLitShader(): MCMeshLitShaderInterfaceProtocol? {
+        val result = delegate.createMeshLitShader()
         return result.asPlatform()
     }
 
@@ -374,6 +491,11 @@ private class KMShaderFactoryInterfacePlatformProxy(private val delegate: KMShad
     override fun createElevationInterpolationShader(): MCElevationInterpolationShaderInterfaceProtocol? {
         val result = delegate.createElevationInterpolationShader()
         return result.asPlatform()
+    }
+
+    override fun createTerrainHeightFieldBlitShader(): MCTerrainHeightFieldBlitShaderInterfaceProtocol? {
+        val result = delegate.createTerrainHeightFieldBlitShader()
+        return result?.let { it.asPlatform() }
     }
 }
 

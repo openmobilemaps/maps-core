@@ -13,18 +13,14 @@ public class BufferedImageTextureHolder extends TextureHolderInterface {
     protected int usageCounter;
     protected int textureId;
 
-    /**
-     * Construct a BufferedImageTextureHolder.
-     *
-     * <p>NOTE: this may modify the image by calling {@link BufferedImage#coerceData} to ensure that
-     * we have premultiplied alpha image data.
-     *
-     * @param image Image, may be modified during the constructor
-     */
-    public BufferedImageTextureHolder(@NotNull BufferedImage image) {
-        // premultiply alpha
-        image.coerceData(true);
+    private final boolean premultiplyAlpha;
 
+    public BufferedImageTextureHolder(@NotNull BufferedImage image) {
+        this(image, true);
+    }
+
+    public BufferedImageTextureHolder(@NotNull BufferedImage image, boolean premultiplyAlpha) {
+        this.premultiplyAlpha = premultiplyAlpha;
         this.image = image;
         this.usageCounter = 0;
     }
@@ -53,7 +49,7 @@ public class BufferedImageTextureHolder extends TextureHolderInterface {
     public int attachToGraphics() {
         synchronized (this) {
             if (usageCounter == 0) {
-                textureId = GlTextureHelper.createTexture(image);
+                textureId = GlTextureHelper.createTexture(image, premultiplyAlpha);
             }
             usageCounter++;
         }
@@ -69,5 +65,24 @@ public class BufferedImageTextureHolder extends TextureHolderInterface {
                 textureId = 0;
             }
         }
+    }
+
+    @Override
+    public java.nio.ByteBuffer getRetainedTextureRgbaBytes() { return getTextureRgbaBytes(); }
+
+    @Override
+    public java.nio.ByteBuffer getTextureRgbaBytes() {
+        int w = image.getWidth();
+        int h = image.getHeight();
+        int[] pixels = GlTextureHelper.texturePixels(image, premultiplyAlpha);
+        byte[] bytes = new byte[w * h * 4];
+        for (int i = 0; i < pixels.length; i++) {
+            int argb = pixels[i];
+            bytes[i * 4] = (byte) ((argb >> 16) & 0xFF); // R
+            bytes[i * 4 + 1] = (byte) ((argb >> 8) & 0xFF); // G
+            bytes[i * 4 + 2] = (byte) (argb & 0xFF); // B
+            bytes[i * 4 + 3] = (byte) ((argb >> 24) & 0xFF); // A
+        }
+        return java.nio.ByteBuffer.wrap(bytes);
     }
 }

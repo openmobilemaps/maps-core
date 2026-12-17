@@ -14,10 +14,13 @@
 
 #ifdef __linux__
 #include <sys/prctl.h>
+#include <sys/resource.h>
 #elif defined(__EMSCRIPTEN__)
 #include <emscripten/threading.h>
 #else
 #include <pthread.h>
+#include <pthread/qos.h>
+#include <sys/sysctl.h>
 #endif
 
 void ThreadPoolSchedulerImpl::setCurrentThreadName(const std::string& name) {
@@ -36,6 +39,54 @@ void ThreadPoolSchedulerImpl::setCurrentThreadName(const std::string& name) {
 #endif
 }
 
+void ThreadPoolSchedulerImpl::setCurrentThreadBackgroundPriority() {
+#ifdef __linux__
+    setpriority(PRIO_PROCESS, 0, 10);
+#elif defined(__EMSCRIPTEN__)
+#else
+    pthread_set_qos_class_self_np(QOS_CLASS_UTILITY, 0);
+#endif
+}
+
+void ThreadPoolSchedulerImpl::setCurrentThreadForegroundPriority() {
+#ifdef __linux__
+    setpriority(PRIO_PROCESS, 0, 0);
+#elif defined(__EMSCRIPTEN__)
+#else
+    pthread_set_qos_class_self_np(QOS_CLASS_USER_INITIATED, 0);
+#endif
+}
+
+bool ThreadPoolSchedulerImpl::isLowPowerModeEnabled() {
+#ifdef __linux__
+    return false;
+#elif defined(__EMSCRIPTEN__)
+    return false;
+#else
+    int value = 0;
+    size_t size = sizeof(value);
+    if (sysctlbyname("kern.lowpowermode", &value, &size, nullptr, 0) == 0) {
+        return value != 0;
+    }
+    return false;
+#endif
+}
+
+bool ThreadPoolSchedulerImpl::defaultQueuesEmpty() const {
+    return std::all_of(defaultQueues.begin(), defaultQueues.end(), [](const auto &queue) { return queue.empty(); });
+}
+
+std::shared_ptr<TaskInterface> ThreadPoolSchedulerImpl::popNextDefaultTask() {
+    for (auto &queue : defaultQueues) {
+        if (!queue.empty()) {
+            auto task = std::move(queue.front());
+            queue.pop_front();
+            return task;
+        }
+    }
+    return nullptr;
+}
+
 std::shared_ptr<SchedulerInterface> ThreadPoolScheduler::create() {
     return std::make_shared<ThreadPoolSchedulerImpl>();
 }
@@ -45,8 +96,7 @@ ThreadPoolSchedulerImpl::ThreadPoolSchedulerImpl()
 #ifdef __EMSCRIPTEN__
     unsigned int maxNumThreads = 2;
 #else
-    unsigned int maxNumThreads = std::thread::hardware_concurrency();
-    if (maxNumThreads < DEFAULT_MIN_NUM_THREADS) maxNumThreads = DEFAULT_MIN_NUM_THREADS;
+    unsigned int maxNumThreads = DEFAULT_NUM_THREADS;
 #endif
     threads.reserve(maxNumThreads + 1);
     for (std::size_t i = 0u; i < maxNumThreads; ++i) {
@@ -80,7 +130,7 @@ void ThreadPoolSchedulerImpl::addTaskIgnoringDelay(const std::shared_ptr<TaskInt
         }
     } else {
         std::lock_guard<std::mutex> lock(defaultMutex);
-        defaultQueue.push_back(task);
+        defaultQueues[static_cast<size_t>(config.priority)].push_back(task);
         if (!paused) {
             defaultCv.notify_one();
         }
@@ -96,11 +146,13 @@ void ThreadPoolSchedulerImpl::addTasks(const std::vector<std::shared_ptr<TaskInt
 void ThreadPoolSchedulerImpl::removeTask(const std::string & id) {
     {
         std::lock_guard<std::mutex> lock(defaultMutex);
-        auto it = std::find_if(defaultQueue.begin(), defaultQueue.end(),
-                               [&](const std::shared_ptr<TaskInterface> &task) { return task->getConfig().id == id; });
-        if (it != defaultQueue.end()) {
-            defaultQueue.erase(it);
-            return;
+        for (auto &queue : defaultQueues) {
+            auto it = std::find_if(queue.begin(), queue.end(),
+                                   [&](const std::shared_ptr<TaskInterface> &task) { return task->getConfig().id == id; });
+            if (it != queue.end()) {
+                queue.erase(it);
+                return;
+            }
         }
     }
     if (separateGraphicsQueue) {
@@ -117,7 +169,7 @@ void ThreadPoolSchedulerImpl::removeTask(const std::string & id) {
 void ThreadPoolSchedulerImpl::clear() {
     {
         std::lock_guard<std::mutex> lock(defaultMutex);
-        defaultQueue.clear();
+        for (auto &queue : defaultQueues) queue.clear();
     }
     {
         std::lock_guard<std::mutex> lock(graphicsMutex);
@@ -145,7 +197,7 @@ void ThreadPoolSchedulerImpl::destroy() {
     }
     {
         std::lock_guard<std::mutex> lock(defaultMutex);
-        defaultQueue.clear();
+        for (auto &queue : defaultQueues) queue.clear();
     }
     {
         std::unique_lock<std::mutex> lock(delayedTasksMutex);
@@ -165,12 +217,14 @@ void ThreadPoolSchedulerImpl::destroy() {
 std::thread ThreadPoolSchedulerImpl::makeSchedulerThread(size_t index, TaskPriority priority) {
     return std::thread([this, index, priority] {
         ThreadPoolSchedulerImpl::setCurrentThreadName(std::string{"MapSDK_"} + std::to_string(index) + "_" + std::string(toString(priority)));
+        ThreadPoolSchedulerImpl::setCurrentThreadBackgroundPriority();
+        bool runningAtForegroundPriority = false;
 
         while (true) {
             std::unique_lock<std::mutex> lock(defaultMutex);
-            
-            defaultCv.wait(lock, [this] { return !defaultQueue.empty() || terminated; });
-            
+
+            defaultCv.wait(lock, [this] { return !defaultQueuesEmpty() || terminated; });
+
             if (terminated) {
                 return;
             }
@@ -178,12 +232,18 @@ std::thread ThreadPoolSchedulerImpl::makeSchedulerThread(size_t index, TaskPrior
                 continue;
             }
 
-            // execute tasks as long as there are tasks
-            while(!defaultQueue.empty() && !paused) {
-                auto task = std::move(defaultQueue.front());
-                defaultQueue.pop_front();
+            while (!defaultQueuesEmpty() && !paused) {
+                auto task = popNextDefaultTask();
                 lock.unlock();
-                if (task) task->run();
+                if (task) {
+                    const bool wantsForeground =
+                        task->getConfig().priority == TaskPriority::HIGH && !isLowPowerModeEnabled();
+                    if (wantsForeground != runningAtForegroundPriority) {
+                        wantsForeground ? setCurrentThreadForegroundPriority() : setCurrentThreadBackgroundPriority();
+                        runningAtForegroundPriority = wantsForeground;
+                    }
+                    task->run();
+                }
                 lock.lock();
             }
         }
@@ -215,9 +275,9 @@ bool ThreadPoolSchedulerImpl::runGraphicsTasks() {
                 noTasksLeft = graphicsQueue.empty();
             }
         }
-        auto cwtMs = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count();
-        auto avgMs = cwtMs / (double) i;
-        if (cwtMs >= MAX_TIME_GRAPHICS_TASKS_MS || (cwtMs + avgMs * (i + 1)) >= MAX_TIME_GRAPHICS_TASKS_MS) {
+        const auto elapsedMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+        const auto estimatedNextTaskMs = elapsedMs / i;
+        if (elapsedMs + estimatedNextTaskMs >= MAX_TIME_GRAPHICS_TASKS_MS) {
             {
                 if (terminated) {
                     return false;
@@ -268,3 +328,4 @@ void ThreadPoolSchedulerImpl::setSchedulerGraphicsTaskCallbacks(const /*not-null
     graphicsCallbacks = callbacks;
     separateGraphicsQueue = callbacks != nullptr;
 }
+ 

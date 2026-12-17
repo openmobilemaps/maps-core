@@ -4,11 +4,13 @@
 #pragma once
 
 #include "Coord.h"
+#include "DataRef.hpp"
 #include "FontLoaderInterface.h"
 #include "LayerInterface.h"
 #include "LoaderInterface.h"
+#include "RasterRenderingInterface.h"
 #include "Tiled2dMapReadyStateListener.h"
-#include "Tiled2dMapZoomInfo.h"
+#include "Tiled2dMapZoomInfoOverrides.h"
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -27,7 +29,7 @@ public:
     virtual ~Tiled2dMapVectorLayerInterface() = default;
 
     /** Creator method for a vector layer specified by a url to a style json and the compulsory loader interfaces */
-    static /*not-null*/ std::shared_ptr<Tiled2dMapVectorLayerInterface> createFromStyleJson(const std::string & layerName, const std::string & styleJsonUrl, const std::vector</*not-null*/ std::shared_ptr<::LoaderInterface>> & loaders, const /*not-null*/ std::shared_ptr<::FontLoaderInterface> & fontLoader);
+    static /*nullable*/ std::shared_ptr<Tiled2dMapVectorLayerInterface> createFromStyleJson(const std::string & layerName, const std::string & styleJsonUrl, const std::vector</*not-null*/ std::shared_ptr<::LoaderInterface>> & loaders, const /*nullable*/ std::shared_ptr<::FontLoaderInterface> & fontLoader);
 
     /**
      * Create a vector layer instance by fully providing a combination of properties, specifying the functionality of the layer. Non-optionals
@@ -36,13 +38,17 @@ public:
      * @param    styleJson  Optional string to specify a url to a style json or a style json string itself (see parameter "localStyleJson")
      * @param    localStyleJson  Optional flag to indicate whether parameter "styleJson" is local style json string or the url to a style json. Default is false.
      * @param    loaders Mandatory list of data loaders, which are used in the provided order
-     * @param    fontLoader Mandatory interface to load font data
+     * @param    fontLoader Optional interface to load font data locally, tried before falling back
+     *           to the style's remote `glyphs` URL (if any is set) for a font it can't resolve
      * @param    localDataProvider When provided, the vector layer loads the style json, geojsons and the sprite infos via this interface
-     * @param    customZoomInfo    Optionally specify a custom zoom info
+     * @param    zoomInfoOverrides    Optionally specify a zoom info overrides
      * @param    symbolDelegate Optional texture provider, when layers in the style use the flag "icon-image-custom-provider"
      * @return   the interface to the newly configured layer
      */
-    static /*not-null*/ std::shared_ptr<Tiled2dMapVectorLayerInterface> createExplicitly(const std::string & layerName, const std::optional<std::string> & styleJson, std::optional<bool> localStyleJson, const std::vector</*not-null*/ std::shared_ptr<::LoaderInterface>> & loaders, const /*not-null*/ std::shared_ptr<::FontLoaderInterface> & fontLoader, const /*nullable*/ std::shared_ptr<Tiled2dMapVectorLayerLocalDataProviderInterface> & localDataProvider, const std::optional<::Tiled2dMapZoomInfo> & customZoomInfo, const /*nullable*/ std::shared_ptr<Tiled2dMapVectorLayerSymbolDelegateInterface> & symbolDelegate, const std::optional<std::unordered_map<std::string, std::string>> & sourceUrlParams);
+    static /*nullable*/ std::shared_ptr<Tiled2dMapVectorLayerInterface> createExplicitly(const std::string & layerName, const std::optional<std::string> & styleJson, std::optional<bool> localStyleJson, const std::vector</*not-null*/ std::shared_ptr<::LoaderInterface>> & loaders, const /*nullable*/ std::shared_ptr<::FontLoaderInterface> & fontLoader, const /*nullable*/ std::shared_ptr<Tiled2dMapVectorLayerLocalDataProviderInterface> & localDataProvider, const std::optional<::Tiled2dMapZoomInfoOverrides> & zoomInfoOverrides, const /*nullable*/ std::shared_ptr<Tiled2dMapVectorLayerSymbolDelegateInterface> & symbolDelegate, const std::optional<std::unordered_map<std::string, std::string>> & sourceUrlParams);
+
+    /** Configure a raster style sublayer by its style layer id before attachment. */
+    virtual void setRasterRendering(const std::string & layerIdentifier, const /*nullable*/ std::shared_ptr<::RasterRenderingInterface> & rendering) = 0;
 
     virtual void setSelectionDelegate(const /*nullable*/ std::shared_ptr<Tiled2dMapVectorLayerSelectionCallbackInterface> & selectionDelegate) = 0;
 
@@ -69,6 +75,13 @@ public:
     virtual void reloadDataSource(const std::string & sourceName) = 0;
 
     virtual void reloadLocalDataSource(const std::string & sourceName, const std::string & geoJson) = 0;
+
+    /**
+     * Replace a local source with Geobuf bytes. May be called before the style loads;
+     * the latest local update for each source wins across both formats.
+     * Malformed data leaves the current geometry unchanged.
+     */
+    virtual void reloadLocalGeobufDataSource(const std::string & sourceName, const ::djinni::DataRef & data) = 0;
 
     virtual void performClick(const ::Coord & coord) = 0;
 };

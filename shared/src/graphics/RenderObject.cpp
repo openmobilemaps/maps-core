@@ -22,16 +22,32 @@ RenderObject::RenderObject(const std::shared_ptr<::GraphicsObjectInterface> grap
 
 RenderObject::RenderObject(std::shared_ptr<::GraphicsObjectInterface> graphicsObject, std::vector<float> modelMatrix)
     : graphicsObject(graphicsObject)
-    , setCustomModelMatrix(true)
+    , customModelMatrixSet(true)
     , modelMatrix(modelMatrix) {}
+
+RenderObject::RenderObject(const std::shared_ptr<::GraphicsObjectInterface> graphicsObject,
+                           const std::shared_ptr<std::vector<float>> &vpMatrixRef)
+    : graphicsObject(graphicsObject)
+    , customVpMatrixRef(vpMatrixRef) {}
 
 std::shared_ptr<::GraphicsObjectInterface> RenderObject::getGraphicsObject() { return graphicsObject; }
 
 std::shared_ptr<::MaskingObjectInterface> RenderObject::getMaskingObject() { return maskingObject; }
 
-bool RenderObject::hasCustomModelMatrix() { return setCustomModelMatrix; }
+bool RenderObject::hasCustomModelMatrix() {
+    return customModelMatrixSet.load(std::memory_order_acquire);
+}
 
-std::vector<float> RenderObject::getCustomModelMatrix() { return modelMatrix; }
+std::vector<float> RenderObject::getCustomModelMatrix() {
+    std::lock_guard<std::mutex> lock(modelMatrixMutex);
+    return modelMatrix;
+}
+
+void RenderObject::setCustomModelMatrix(std::vector<float> matrix) {
+    std::lock_guard<std::mutex> lock(modelMatrixMutex);
+    modelMatrix = std::move(matrix);
+    customModelMatrixSet.store(modelMatrix.size() == 16, std::memory_order_release);
+}
 
 bool RenderObject::isScreenSpaceCoords() { return screenSpaceCoords; }
 
@@ -41,4 +57,12 @@ void RenderObject::setHidden(bool _hidden) {
 
 bool RenderObject::isHidden() {
     return hidden;
+}
+
+bool RenderObject::hasCustomVpMatrix() {
+    return customVpMatrixRef != nullptr && customVpMatrixRef->size() == 16;
+}
+
+int64_t RenderObject::getCustomVpMatrixPointer() {
+    return hasCustomVpMatrix() ? reinterpret_cast<int64_t>(customVpMatrixRef->data()) : 0;
 }

@@ -38,7 +38,11 @@ private:
         ::Vec2I getViewportSize() override;
         void setBackgroundColor(const ::Color & color) override;
         void setCulling(::RenderingCullMode mode) override;
-        void setupDrawFrame(int64_t vpMatrix, const ::Vec3D & origin, double screenPixelAsRealMeterFactor) override;
+        void setupDrawFrame(int64_t vpMatrix, const ::Vec3D & origin, double screenPixelAsRealMeterFactor, const ::LogarithmicDepthSettings & logarithmicDepthSettings) override;
+        void prepareDepthTexture() override;
+        bool setDepthTestTarget(const /*nullable*/ std::shared_ptr<::RenderTargetInterface> & target) override;
+        ::djinni::DataRef getDepthSnapshotData() override;
+        ::Vec2I getDepthSnapshotSize() override;
         void preRenderStencilMask() override;
         void postRenderStencilMask() override;
         void clearStencilMask(int32_t clearMask) override;
@@ -47,6 +51,8 @@ private:
         /*not-null*/ std::shared_ptr<::RenderTargetInterface> getCreateOffscreenRenderTarget(const std::string & name) override;
         void deleteOffscreenRenderTarget(const std::string & name) override;
         std::vector</*not-null*/ std::shared_ptr<::RenderTargetInterface>> getOffscreenRenderTargets() override;
+        /*nullable*/ std::shared_ptr<::RenderTargetInterface> getCreateTerrainHeightFieldTarget(const std::string & name, const ::Vec2I & size) override;
+        void setTerrainHeightField(const std::vector</*not-null*/ std::shared_ptr<::TextureHolderInterface>> & textures, const std::vector<::RectD> & windows, float maximumHeight) override;
         /*nullable*/ std::shared_ptr<::OpenGlRenderingContextInterface> asOpenGlRenderingContext() override;
 
     private:
@@ -59,7 +65,11 @@ private:
     const jmethodID method_getViewportSize { ::djinni::jniGetMethodID(clazz.get(), "getViewportSize", "()Lio/openmobilemaps/mapscore/shared/graphics/common/Vec2I;") };
     const jmethodID method_setBackgroundColor { ::djinni::jniGetMethodID(clazz.get(), "setBackgroundColor", "(Lio/openmobilemaps/mapscore/shared/graphics/common/Color;)V") };
     const jmethodID method_setCulling { ::djinni::jniGetMethodID(clazz.get(), "setCulling", "(Lio/openmobilemaps/mapscore/shared/graphics/RenderingCullMode;)V") };
-    const jmethodID method_setupDrawFrame { ::djinni::jniGetMethodID(clazz.get(), "setupDrawFrame", "(JLio/openmobilemaps/mapscore/shared/graphics/common/Vec3D;D)V") };
+    const jmethodID method_setupDrawFrame { ::djinni::jniGetMethodID(clazz.get(), "setupDrawFrame", "(JLio/openmobilemaps/mapscore/shared/graphics/common/Vec3D;DLio/openmobilemaps/mapscore/shared/graphics/LogarithmicDepthSettings;)V") };
+    const jmethodID method_prepareDepthTexture { ::djinni::jniGetMethodID(clazz.get(), "prepareDepthTexture", "()V") };
+    const jmethodID method_setDepthTestTarget { ::djinni::jniGetMethodID(clazz.get(), "setDepthTestTarget", "(Lio/openmobilemaps/mapscore/shared/graphics/RenderTargetInterface;)Z") };
+    const jmethodID method_getDepthSnapshotData { ::djinni::jniGetMethodID(clazz.get(), "getDepthSnapshotData", "()Ljava/nio/ByteBuffer;") };
+    const jmethodID method_getDepthSnapshotSize { ::djinni::jniGetMethodID(clazz.get(), "getDepthSnapshotSize", "()Lio/openmobilemaps/mapscore/shared/graphics/common/Vec2I;") };
     const jmethodID method_preRenderStencilMask { ::djinni::jniGetMethodID(clazz.get(), "preRenderStencilMask", "()V") };
     const jmethodID method_postRenderStencilMask { ::djinni::jniGetMethodID(clazz.get(), "postRenderStencilMask", "()V") };
     const jmethodID method_clearStencilMask { ::djinni::jniGetMethodID(clazz.get(), "clearStencilMask", "(I)V") };
@@ -68,6 +78,8 @@ private:
     const jmethodID method_getCreateOffscreenRenderTarget { ::djinni::jniGetMethodID(clazz.get(), "getCreateOffscreenRenderTarget", "(Ljava/lang/String;)Lio/openmobilemaps/mapscore/shared/graphics/RenderTargetInterface;") };
     const jmethodID method_deleteOffscreenRenderTarget { ::djinni::jniGetMethodID(clazz.get(), "deleteOffscreenRenderTarget", "(Ljava/lang/String;)V") };
     const jmethodID method_getOffscreenRenderTargets { ::djinni::jniGetMethodID(clazz.get(), "getOffscreenRenderTargets", "()Ljava/util/ArrayList;") };
+    const jmethodID method_getCreateTerrainHeightFieldTarget { ::djinni::jniGetMethodID(clazz.get(), "getCreateTerrainHeightFieldTarget", "(Ljava/lang/String;Lio/openmobilemaps/mapscore/shared/graphics/common/Vec2I;)Lio/openmobilemaps/mapscore/shared/graphics/RenderTargetInterface;") };
+    const jmethodID method_setTerrainHeightField { ::djinni::jniGetMethodID(clazz.get(), "setTerrainHeightField", "(Ljava/util/ArrayList;Ljava/util/ArrayList;F)V") };
     const jmethodID method_asOpenGlRenderingContext { ::djinni::jniGetMethodID(clazz.get(), "asOpenGlRenderingContext", "()Lio/openmobilemaps/mapscore/shared/graphics/OpenGlRenderingContextInterface;") };
 };
 

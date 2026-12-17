@@ -26,6 +26,11 @@ struct NativeIconLayerCallbackInterface : ::djinni::JsInterface<::IconLayerCallb
     static bool onClickConfirmed(const CppType& self, const em::val& w_icons);
     static bool onLongPress(const CppType& self, const em::val& w_icons);
 
+    struct JsProxy: ::djinni::JsProxyBase, ::IconLayerCallbackInterface, ::djinni::InstanceTracker<JsProxy> {
+        JsProxy(const em::val& v) : JsProxyBase(v) {}
+        bool onClickConfirmed(const std::vector</*not-null*/ std::shared_ptr<::IconInfoInterface>> & icons) override;
+        bool onLongPress(const std::vector</*not-null*/ std::shared_ptr<::IconInfoInterface>> & icons) override;
+    };
 };
 
 } // namespace djinni_generated

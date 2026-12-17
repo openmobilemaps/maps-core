@@ -60,6 +60,35 @@ em::val NativeTiled2dMapVectorLayerLocalDataProviderInterface::loadGeojson(const
     }
 }
 
+std::optional<std::string> NativeTiled2dMapVectorLayerLocalDataProviderInterface::JsProxy::getStyleJson() {
+    auto ret = callMethod("getStyleJson");
+    checkError(ret);
+    return ::djinni::Optional<std::optional, ::djinni::String>::toCpp(ret);
+}
+
+::djinni::Future<::TextureLoaderResult> NativeTiled2dMapVectorLayerLocalDataProviderInterface::JsProxy::loadSpriteAsync(const std::string & spriteId,const std::string & url,int32_t scale) {
+    auto ret = callMethod("loadSpriteAsync", ::djinni::String::fromCpp(spriteId),
+                                             ::djinni::String::fromCpp(url),
+                                             ::djinni::I32::fromCpp(scale));
+    checkError(ret);
+    return ::djinni::FutureAdaptor<::djinni_generated::NativeTextureLoaderResult>::toCpp(ret);
+}
+
+::djinni::Future<::DataLoaderResult> NativeTiled2dMapVectorLayerLocalDataProviderInterface::JsProxy::loadSpriteJsonAsync(const std::string & spriteId,const std::string & url,int32_t scale) {
+    auto ret = callMethod("loadSpriteJsonAsync", ::djinni::String::fromCpp(spriteId),
+                                                 ::djinni::String::fromCpp(url),
+                                                 ::djinni::I32::fromCpp(scale));
+    checkError(ret);
+    return ::djinni::FutureAdaptor<::djinni_generated::NativeDataLoaderResult>::toCpp(ret);
+}
+
+::djinni::Future<::DataLoaderResult> NativeTiled2dMapVectorLayerLocalDataProviderInterface::JsProxy::loadGeojson(const std::string & sourceName,const std::string & url) {
+    auto ret = callMethod("loadGeojson", ::djinni::String::fromCpp(sourceName),
+                                         ::djinni::String::fromCpp(url));
+    checkError(ret);
+    return ::djinni::FutureAdaptor<::djinni_generated::NativeDataLoaderResult>::toCpp(ret);
+}
+
 EMSCRIPTEN_BINDINGS(_tiled_2d_map_vector_layer_local_data_provider_interface) {
     em::class_<::Tiled2dMapVectorLayerLocalDataProviderInterface>("Tiled2dMapVectorLayerLocalDataProviderInterface")
         .smart_ptr<std::shared_ptr<::Tiled2dMapVectorLayerLocalDataProviderInterface>>("Tiled2dMapVectorLayerLocalDataProviderInterface")

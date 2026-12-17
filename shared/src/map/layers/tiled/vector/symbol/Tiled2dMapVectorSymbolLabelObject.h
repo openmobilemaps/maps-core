@@ -11,6 +11,7 @@
 #pragma once
 
 #include "SymbolLineGeometryCache.h"
+#include "TerrainElevationAccess.h"
 #include "Vec2F.h"
 #include "RectD.h"
 #include "CircleD.h"
@@ -20,7 +21,7 @@
 #include "SymbolInfo.h"
 #include "StretchShaderInterface.h"
 #include "MapInterface.h"
-#include "Tiled2dMapVectorFontProvider.h"
+#include "FontProvider.h"
 #include "CoordinateConversionHelperInterface.h"
 #include "Actor.h"
 #include "BoundingBox.h"
@@ -29,6 +30,8 @@
 #include "Vec2DHelper.h"
 #include "MapCameraInterface.h"
 #include "VectorModificationWrapper.h"
+#include "MapPitchedLabelProjection.h"
+#include <unordered_map>
 
 class SymbolAnimationCoordinator;
 
@@ -41,6 +44,7 @@ public:
                                       const std::string &fullText,
                                       const ::Vec2D &coordinate,
                                       const std::shared_ptr<SymbolLineGeometryCache> &lineGeometryCache,
+                                      const std::unordered_map<std::string, int> &glyphIndex,
                                       const Anchor &textAnchor,
                                       const TextJustify &textJustify,
                                       const std::shared_ptr<FontLoaderResult> fontResult,
@@ -61,9 +65,22 @@ public:
 
     int getCharacterCount();
 
+    float stateAlpha = 1;
+    bool hasStatePresentation = false;
+    void setStateManager(const std::shared_ptr<Tiled2dMapVectorStateManager> &state) {
+        stateManager = state;
+        updateLayerDescription(description);
+    }
+
     void setupProperties(VectorModificationWrapper<float> &textureCoordinates, VectorModificationWrapper<uint16_t> &styleIndices, int &countOffset, const double zoomIdentifier);
 
-    void updateProperties(VectorModificationWrapper<float> &positions, VectorModificationWrapper<float> &referencePositions, VectorModificationWrapper<float> &scales, VectorModificationWrapper<float> &rotations, VectorModificationWrapper<float> &alphas, VectorModificationWrapper<float> &styles, int &countOffset, const double zoomIdentifier, const double scaleFactor, const bool collides, const double rotation, const float alpha, const bool isCoordinateOwner, int64_t now, const Vec2I &viewportSize, const std::vector<float>& vpMatrix, const Vec3D& origin);
+    void updateProperties(VectorModificationWrapper<float> &positions, VectorModificationWrapper<float> &referencePositions, VectorModificationWrapper<float> &scales, VectorModificationWrapper<float> &rotations, VectorModificationWrapper<uint16_t> &styleIndices, VectorModificationWrapper<float> &alphas, VectorModificationWrapper<float> &styles, int &countOffset, const double zoomIdentifier, const double scaleFactor, const bool collides, const double rotation, const float alpha, const bool isCoordinateOwner, int64_t now, const Vec2I &viewportSize, const std::vector<float>& vpMatrix, const Vec3D& origin);
+
+    bool usesMapPitchPointLabel(double zoomIdentifier);
+    bool hasMapPitchGeometry() const { return pointLabelLayoutCache.valid && pointLabelLayoutCache.mapPitch; }
+    std::optional<MapPitchedLabelProjection::Projection> getMapPitchProjection() const {
+        return hasMapPitchGeometry() ? pointMapProjection : std::nullopt;
+    }
 
     std::shared_ptr<FontLoaderResult> getFont() {
         return fontResult;
@@ -72,6 +89,10 @@ public:
     void updateLayerDescription(const std::shared_ptr<SymbolVectorLayerDescription> layerDescription);
 
     void invalidateLayoutCaches();
+
+    // Heights are unit-sphere offsets; NaN means an enabled terrain reader has no data.
+    void setTerrainElevation(const std::shared_ptr<TerrainElevationReader> &reader, double elevation);
+    double sampleElevation(double x, double y) const;
 
     std::optional<CollisionRectD> boundingBoxViewportAligned = std::nullopt;
     std::optional<std::vector<CircleD>> boundingBoxCircles = std::nullopt;
@@ -89,9 +110,9 @@ private:
 
     void setupCameraFor3D(const std::vector<float>& vpMatrix, const Vec3D& origin, const Vec2I& viewportSize);
 
-    void writePosition(const double x, const double y, const size_t offset, VectorModificationWrapper<float> &buffer);
+    void writePosition(const double x, const double y, const size_t offset, VectorModificationWrapper<float> &buffer, const double elevation = 0.0);
 
-    void updatePropertiesPoint(VectorModificationWrapper<float> &positions, VectorModificationWrapper<float> &referencePositions, VectorModificationWrapper<float> &scales, VectorModificationWrapper<float> &rotations, VectorModificationWrapper<float> &alphas, int &countOffset, float alphaFactor, const double zoomIdentifier, const double scaleFactor, const double rotation, const Vec2I &viewportSize);
+    void updatePropertiesPoint(VectorModificationWrapper<float> &positions, VectorModificationWrapper<float> &referencePositions, VectorModificationWrapper<float> &scales, VectorModificationWrapper<float> &rotations, VectorModificationWrapper<uint16_t> &styleIndices, VectorModificationWrapper<float> &alphas, int &countOffset, float alphaFactor, const double zoomIdentifier, const double scaleFactor, const double rotation, const Vec2I &viewportSize, const std::vector<float>& vpMatrix, const Vec3D& origin);
     double updatePropertiesLine(VectorModificationWrapper<float> &positions, VectorModificationWrapper<float> &referencePositions, VectorModificationWrapper<float> &scales, VectorModificationWrapper<float> &rotations, VectorModificationWrapper<float> &alphas, int &countOffset, float alphaFactor, const double zoomIdentifier, const double scaleFactor, const double rotation, const Vec2I &viewportSize);
 
     struct PointLabelLayoutCache {
@@ -100,17 +121,24 @@ private:
         Vec2D textOffset = Vec2D(0.0, 0.0);
         float textPadding = 0;
         Vec2I viewportSize = Vec2I(0, 0);
+        bool mapPitch = false;
+        std::vector<float> vpMatrix;
+        Vec3D origin = Vec3D(0, 0, 0);
         bool valid = false;
 
         bool matches(float angle_, float fontSize_, const Vec2D &textOffset_, float textPadding_,
-                     const Vec2I &viewportSize_, bool is3d) const {
+                     const Vec2I &viewportSize_, bool is3d, bool mapPitch_,
+                     const std::vector<float> &vpMatrix_, const Vec3D &origin_) const {
             return valid && angle == angle_ && fontSize == fontSize_ && textOffset == textOffset_ &&
-                   textPadding == textPadding_ && (!is3d || viewportSize == viewportSize_);
+                   textPadding == textPadding_ && (!is3d || viewportSize == viewportSize_) &&
+                   mapPitch == mapPitch_ && (!mapPitch_ || (vpMatrix == vpMatrix_ &&
+                       origin.x == origin_.x && origin.y == origin_.y && origin.z == origin_.z));
         }
         void invalidate() { valid = false; }
     };
 
     PointLabelLayoutCache pointLabelLayoutCache;
+    std::optional<MapPitchedLabelProjection::Projection> pointMapProjection;
 
     struct LineLabelLayoutCache {
         float fontSize = 0;
@@ -165,6 +193,7 @@ private:
     const double radialOffset;
 
     float spaceAdvance = 0.0f;
+    double unscaledLineAdvance = 0.0;
 
     const double lineHeight;
     const double letterSpacing;
@@ -200,6 +229,7 @@ private:
     FeatureValueEvaluationResult<double> textRotate = 0.0;
     FeatureValueEvaluationResult<double> textPadding = 0.0;
     FeatureValueEvaluationResult<SymbolAlignment> textAlignment = SymbolAlignment::AUTO;
+    FeatureValueEvaluationResult<SymbolAlignment> textPitchAlignment = SymbolAlignment::AUTO;
 
     FeatureValueEvaluationResult<double> textOpacity = 0.0;
     FeatureValueEvaluationResult<Color> textColor = Color(0.0 ,0.0, 0.0, 0.0);
@@ -210,7 +240,7 @@ private:
     std::shared_ptr<SymbolAnimationCoordinator> animationCoordinator;
     static constexpr double collisionDistanceBias = 0.75;
 
-    const std::shared_ptr<Tiled2dMapVectorStateManager> stateManager;
+    std::shared_ptr<Tiled2dMapVectorStateManager> stateManager;
 
     double dpFactor = 1.0;
     bool is3d;
@@ -219,4 +249,7 @@ private:
     double medianLastBaseLine = 0.0;
 
     uint16_t styleIndex = 0;
+
+    std::shared_ptr<TerrainElevationReader> terrainElevationReader;
+    double terrainElevation = 0.0;
 };

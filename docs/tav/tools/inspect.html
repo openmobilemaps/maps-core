@@ -1,0 +1,537 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TAV inspector</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: #eef1f4; --panel: #fff; --panel-2: #f6f8fa;
+    --line: #cdd6de; --ink: #16212c; --ink-mid: #4a5b6b; --ink-soft: #74879a;
+    --signal: #1d6f8b; --bad: #b03a28;
+    /* Hypsometric, and identical in both themes: it encodes data, not chrome. */
+    --d-absent: #d3dce4;
+    --ramp0: #2d6360; --ramp1: #3c8268; --ramp2: #63a061; --ramp3: #a0bd5e;
+    --ramp4: #d8b95a; --ramp5: #e28a44; --ramp6: #dd5a3d;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0a1017; --panel: #111a23; --panel-2: #16212c;
+      --line: #24333f; --ink: #dde6ed; --ink-mid: #9cafbf; --ink-soft: #6d8294;
+      --signal: #63b4cd; --bad: #e07a63; --d-absent: #17222d;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--ink);
+    font: 14px/1.5 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  .mono, .num { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-variant-numeric: tabular-nums; }
+  .wrap { max-width: 1100px; margin: 0 auto; padding: 24px 18px 48px; display: flex; flex-direction: column; gap: 16px; }
+  h1 { font: 600 20px/1.3 ui-monospace, "SF Mono", Menlo, monospace; margin: 0; letter-spacing: -.01em; }
+  .lede { color: var(--ink-mid); margin: 0; max-width: 70ch; }
+  .plate { background: var(--panel); border: 1px solid var(--line); border-radius: 4px; overflow: hidden; }
+  .bar {
+    display: flex; flex-wrap: wrap; gap: 6px; align-items: center;
+    padding: 10px 12px; background: var(--panel-2); border-bottom: 1px solid var(--line);
+  }
+  .bar .spacer { flex: 1 1 auto; }
+  button, label.file {
+    font: 11.5px ui-monospace, "SF Mono", Menlo, monospace; letter-spacing: .04em;
+    color: var(--ink-mid); background: var(--panel); border: 1px solid var(--line);
+    border-radius: 3px; padding: 5px 10px; cursor: pointer;
+  }
+  button:hover, label.file:hover { color: var(--ink); border-color: var(--ink-soft); }
+  button:focus-visible, label.file:focus-within { outline: 2px solid var(--signal); outline-offset: 2px; }
+  input[type=file] { position: absolute; width: 1px; height: 1px; opacity: 0; }
+  #drop { position: relative; }
+  #drop.over::after {
+    content: "drop a .tav file"; position: absolute; inset: 0; display: grid; place-items: center;
+    background: color-mix(in srgb, var(--signal) 18%, transparent);
+    font: 13px ui-monospace, Menlo, monospace; color: var(--ink);
+  }
+  canvas { display: block; width: 100%; height: auto; background: var(--panel-2); cursor: crosshair; touch-action: none; }
+  .readout {
+    position: absolute; left: 10px; bottom: 10px; display: grid; grid-template-columns: auto auto;
+    gap: 0 12px; padding: 8px 11px; border: 1px solid var(--line); border-radius: 3px;
+    background: color-mix(in srgb, var(--panel) 88%, transparent); font-size: 11.5px; pointer-events: none;
+  }
+  .readout dt { color: var(--ink-soft); }
+  .readout dd { margin: 0; text-align: right; }
+  .legend { display: grid; grid-template-columns: repeat(auto-fit, minmax(78px, 1fr)); gap: 10px 8px;
+            padding: 12px; background: var(--panel-2); border-top: 1px solid var(--line); }
+  .sw { display: flex; flex-direction: column; gap: 4px; }
+  .sw i { height: 8px; border-radius: 1px; display: block; }
+  .sw b { font: 11px ui-monospace, Menlo, monospace; font-weight: 400; }
+  .sw span { font: 10.5px ui-monospace, Menlo, monospace; color: var(--ink-soft); }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; }
+  .stat { background: var(--panel); border: 1px solid var(--line); border-radius: 4px; padding: 12px 14px; }
+  .stat .k { font: 10.5px ui-monospace, Menlo, monospace; letter-spacing: .12em; text-transform: uppercase; color: var(--ink-soft); }
+  .stat .v { font: 600 20px ui-monospace, Menlo, monospace; font-variant-numeric: tabular-nums; }
+  .stat .v small { font-size: 12px; font-weight: 400; color: var(--ink-soft); }
+  table { border-collapse: collapse; width: 100%; font-size: 12.5px; }
+  th, td { text-align: right; padding: 5px 9px; border-bottom: 1px solid var(--line);
+           font-family: ui-monospace, Menlo, monospace; font-variant-numeric: tabular-nums; }
+  th { font-size: 10.5px; letter-spacing: .1em; text-transform: uppercase; color: var(--ink-soft); font-weight: 500; }
+  th:first-child, td:first-child { text-align: left; }
+  .scroll { overflow-x: auto; }
+  #err { color: var(--bad); font-family: ui-monospace, Menlo, monospace; font-size: 12.5px; white-space: pre-wrap; }
+  .hide { display: none !important; }
+  footer { color: var(--ink-soft); font-size: 12px; border-top: 1px solid var(--line); padding-top: 12px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>TAV inspector</h1>
+    <p class="lede">
+      Opens a <a href="../SPEC.md">TAV</a> availability file and draws what it says. Everything happens in
+      this page &mdash; no upload, no network. Plain or gzipped.
+    </p>
+  </header>
+
+  <div class="plate">
+    <div class="bar">
+      <label class="file" tabindex="0">Open .tav<input type="file" id="file" accept=".tav,.gz,application/gzip"></label>
+      <button id="sample" type="button">Load example</button>
+      <button id="fit" type="button">Fit</button>
+      <button id="in" type="button" aria-label="Zoom in">+</button>
+      <button id="out" type="button" aria-label="Zoom out">&minus;</button>
+      <span class="spacer"></span>
+      <span class="mono" id="name" style="color:var(--ink-soft);font-size:11.5px"></span>
+    </div>
+    <div id="drop" style="position:relative">
+      <canvas id="map" width="1024" height="1024" aria-label="Availability map"></canvas>
+      <dl class="readout mono hide" id="readout">
+        <dt id="ll-label">lat, lon</dt><dd id="r-ll">&mdash;</dd>
+        <dt id="tile-label">tile</dt><dd id="r-tile">&mdash;</dd>
+        <dt>deepest zoom</dt><dd id="r-depth">&mdash;</dd>
+      </dl>
+    </div>
+    <div class="legend hide" id="legend"></div>
+  </div>
+
+  <p id="err"></p>
+
+  <div class="plate hide" id="header-plate">
+    <div class="bar"><strong class="mono" style="font-size:11.5px;letter-spacing:.1em">HEADER</strong>
+      <span class="spacer"></span><span class="mono" id="header-hex" style="color:var(--ink-soft);font-size:11.5px"></span></div>
+    <div class="scroll">
+      <table>
+        <thead><tr><th>Offset</th><th>Field</th><th>Bytes</th><th>Value</th></tr></thead>
+        <tbody id="header-rows"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="grid hide" id="stats"></div>
+
+  <div class="plate hide" id="levels-plate">
+    <div class="scroll">
+      <table>
+        <thead><tr><th>Zoom</th><th>Tiles</th><th>Of grid</th><th>Coverage</th></tr></thead>
+        <tbody id="levels"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <footer>
+    Drag to pan; zoom with the buttons or &#8984;/Ctrl and scroll. Each pixel is one tile at the grid
+    zoom shown; anything deeper is summarised by the deepest zoom found inside that pixel.
+  </footer>
+</div>
+
+<script>
+(function () {
+  "use strict";
+
+  var MAGIC = [0x54, 0x41, 0x56, 0x31]; // "TAV1"
+  var HEADER_SIZE = 12;
+  var MAX_ZOOM = 30;
+  var ABSENT = 0, LEAF = 1, MIXED = 2;
+  // Generous, so a file covering a handful of cells can still be framed and read.
+  var MAX_SCALE = 4096;
+
+  var css = getComputedStyle(document.documentElement);
+  var el = function (id) { return document.getElementById(id); };
+  var state = null;
+
+  // ---- parsing --------------------------------------------------------
+
+  function parse(bytes) {
+    if (bytes.length < HEADER_SIZE) throw new Error("too short to be a TAV file");
+    for (var i = 0; i < 4; i++) {
+      if (bytes[i] !== MAGIC[i]) throw new Error("not a TAV file: bad magic");
+    }
+    var minZoom = bytes[4], maxZoom = bytes[5];
+    if (bytes[6] !== 0 || bytes[7] !== 0) throw new Error("flags and reserved must be zero");
+    if (maxZoom > MAX_ZOOM || minZoom > maxZoom) throw new Error("implausible zoom range " + minZoom + ".." + maxZoom);
+    var crs = new DataView(bytes.buffer, bytes.byteOffset + 8, 4).getInt32(0, true);
+    if (crs === 0) throw new Error("the file does not say which tile scheme it describes");
+
+    var body = bytes.subarray(HEADER_SIZE), bitCount = body.length * 8, pos = 0;
+    function read(n) {
+      var v = 0;
+      for (var i = 0; i < n; i++) {
+        if (pos >= bitCount) throw new Error("the node stream ends mid-node");
+        v = (v << 1) | ((body[pos >> 3] >> (7 - (pos & 7))) & 1);
+        pos++;
+      }
+      return v;
+    }
+
+    // Flat node array, each node holding the index of the first of its four children.
+    var firstChild = [], depth = [], counts = { mixed: 0, leaf: 0, absent: 0 };
+    var perLevel = {};
+    firstChild.push(-1); depth.push(-1);
+    var stack = [{ slot: 0, level: 0, done: -1, base: -1 }];
+    while (stack.length) {
+      var f = stack[stack.length - 1];
+      if (f.done >= 0) {
+        if (f.done === 4) { stack.pop(); continue; }
+        var slot = f.base + f.done;
+        f.done++;
+        stack.push({ slot: slot, level: f.level + 1, done: -1, base: -1 });
+        continue;
+      }
+      var code = read(2);
+      if (code === ABSENT) { firstChild[f.slot] = -1; depth[f.slot] = -1; counts.absent++; stack.pop(); continue; }
+      if (code === LEAF) {
+        var d = read(5);
+        firstChild[f.slot] = -1; depth[f.slot] = d; counts.leaf++;
+        for (var lv = f.level; lv <= d; lv++) {
+          perLevel[lv] = (perLevel[lv] || 0) + Math.pow(4, lv - f.level);
+        }
+        stack.pop();
+        continue;
+      }
+      if (code !== MIXED) throw new Error("reserved node code 11");
+      var base = firstChild.length;
+      for (var k = 0; k < 4; k++) { firstChild.push(-1); depth.push(-1); }
+      firstChild[f.slot] = base; depth[f.slot] = -1;
+      counts.mixed++;
+      perLevel[f.level] = (perLevel[f.level] || 0) + 1;
+      f.base = base; f.done = 0;
+    }
+
+    return { minZoom: minZoom, maxZoom: maxZoom, crs: crs, firstChild: firstChild, depth: depth,
+             counts: counts, perLevel: perLevel, bytes: bytes.length, bits: pos,
+             header: bytes.subarray(0, HEADER_SIZE) };
+  }
+
+  /** Deepest zoom anywhere under this tile, or -1. */
+  function deepestUnder(t, x, y, z) {
+    var idx = 0, level = 0;
+    for (;;) {
+      var fc = t.firstChild[idx];
+      if (fc < 0) return t.depth[idx];
+      if (level === z) {
+        var best = -1, stack = [idx];
+        while (stack.length) {
+          var n = stack.pop(), c = t.firstChild[n];
+          if (c < 0) { if (t.depth[n] > best) best = t.depth[n]; continue; }
+          for (var k = 0; k < 4; k++) stack.push(c + k);
+        }
+        return best;
+      }
+      var sh = z - level - 1;
+      idx = fc + ((((y >> sh) & 1) << 1) | ((x >> sh) & 1));
+      level++;
+    }
+  }
+
+  // ---- rendering ------------------------------------------------------
+
+  var backing = document.createElement("canvas"), bctx = backing.getContext("2d");
+  var canvas = el("map"), ctx = canvas.getContext("2d");
+  var view = { scale: 1, ox: 0, oy: 0 }, gridZoom = 0, N = 1, grid = null;
+
+  function pct(n, total) {
+    if (n === 0) return "none";
+    if (n === total) return "100%";
+    var p = 100 * n / total;
+    // never round a nonzero share to 0.00, nor a partial one up to 100.00
+    if (p < 0.01) return p.toPrecision(2) + "%";
+    if (p > 99.99) return (100 - (100 * (total - n) / total)).toPrecision(6) + "%";
+    return p.toFixed(2) + "%";
+  }
+
+  function rampFor(depths) {
+    var names = ["--ramp0", "--ramp1", "--ramp2", "--ramp3", "--ramp4", "--ramp5", "--ramp6"];
+    var out = {};
+    depths.forEach(function (d, i) {
+      out[d] = css.getPropertyValue(depths.length === 1 ? "--ramp2"
+                                    : names[Math.round(i * (names.length - 1) / (depths.length - 1))]).trim();
+    });
+    return out;
+  }
+
+  function hexToRGB(h) {
+    h = h.replace("#", "");
+    if (h.length === 3) h = h[0] + h[0] + h[1] + h[1] + h[2] + h[2];
+    var v = parseInt(h, 16);
+    return [(v >> 16) & 255, (v >> 8) & 255, v & 255];
+  }
+
+  function build(t) {
+    gridZoom = Math.min(t.maxZoom, 10);
+    N = 1 << gridZoom;
+    backing.width = backing.height = N;
+    grid = new Int8Array(N * N);
+    for (var y = 0; y < N; y++) {
+      for (var x = 0; x < N; x++) grid[y * N + x] = deepestUnder(t, x, y, gridZoom);
+    }
+    var present = {};
+    for (var i = 0; i < grid.length; i++) if (grid[i] >= 0) present[grid[i]] = (present[grid[i]] || 0) + 1;
+    var depths = Object.keys(present).map(Number).sort(function (a, b) { return a - b; });
+    var colors = rampFor(depths), lut = {};
+    depths.forEach(function (d) { lut[d] = hexToRGB(colors[d]); });
+    var absent = hexToRGB(css.getPropertyValue("--d-absent").trim());
+
+    var img = bctx.createImageData(N, N), px = img.data;
+    for (var j = 0; j < grid.length; j++) {
+      var c = grid[j] < 0 ? absent : lut[grid[j]], o = j * 4;
+      px[o] = c[0]; px[o + 1] = c[1]; px[o + 2] = c[2]; px[o + 3] = 255;
+    }
+    bctx.putImageData(img, 0, 0);
+    return { depths: depths, present: present, colors: colors };
+  }
+
+  function clampView() {
+    if (view.scale <= 1) { view.scale = 1; view.ox = view.oy = 0; return; }
+    var min = canvas.width - canvas.width * view.scale;
+    view.ox = Math.min(0, Math.max(min, view.ox));
+    view.oy = Math.min(0, Math.max(min, view.oy));
+  }
+
+  function draw() {
+    clampView();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.imageSmoothingEnabled = false;
+    if (grid) ctx.drawImage(backing, view.ox, view.oy, canvas.width * view.scale, canvas.width * view.scale);
+  }
+
+  function sizeCanvas() {
+    var dpr = Math.min(window.devicePixelRatio || 1, 2);
+    var w = canvas.clientWidth || 1024;
+    canvas.width = canvas.height = Math.round(w * dpr);
+    draw();
+  }
+
+  // ---- coordinates ----------------------------------------------------
+
+  function isMercator(crs) { return crs === 3857; }
+
+  function toLatLon(crs, gx, gy) {
+    var lon = gx / N * 360 - 180;
+    if (isMercator(crs)) {
+      var n = Math.PI - 2 * Math.PI * gy / N;
+      return [180 / Math.PI * Math.atan(0.5 * (Math.exp(n) - Math.exp(-n))), lon];
+    }
+    return [90 - gy / N * 180, lon]; // 4326 and anything else linear in both axes
+  }
+
+  // ---- ui -------------------------------------------------------------
+
+  function show(t, label) {
+    var info = build(t);
+    state = t;
+    el("name").textContent = label;
+    el("err").textContent = "";
+    ["legend", "stats", "levels-plate", "readout", "header-plate"].forEach(function (id) {
+      el(id).classList.remove("hide");
+    });
+    showHeader(t);
+
+    var legend = el("legend");
+    legend.innerHTML = "";
+    var total = N * N, absentCount = total;
+    info.depths.forEach(function (d) { absentCount -= info.present[d]; });
+    var rows = [["absent", absentCount, css.getPropertyValue("--d-absent").trim()]].concat(
+      info.depths.map(function (d) { return ["z" + d, info.present[d], info.colors[d]]; }));
+    rows.forEach(function (r) {
+      var d = document.createElement("div");
+      d.className = "sw";
+      d.innerHTML = '<i style="background:' + r[2] + '"></i><b>' + r[0] + "</b><span>" +
+                    pct(r[1], total) + "</span>";
+      legend.appendChild(d);
+    });
+
+    var nodes = t.counts.mixed + t.counts.leaf + t.counts.absent;
+    var tiles = Object.keys(t.perLevel).reduce(function (a, k) { return a + t.perLevel[k]; }, 0);
+    el("stats").innerHTML = [
+      ["File", t.bytes.toLocaleString() + " <small>bytes</small>"],
+      ["Tiles described", tiles.toLocaleString()],
+      ["Nodes", nodes.toLocaleString() + " <small>" + t.counts.mixed.toLocaleString() + " mixed</small>"],
+      ["Zoom", "z" + t.minZoom + "&ndash;" + t.maxZoom + " <small>crs " + t.crs + "</small>"]
+    ].map(function (s) {
+      return '<div class="stat"><div class="k">' + s[0] + '</div><div class="v">' + s[1] + "</div></div>";
+    }).join("");
+
+    var body = el("levels");
+    body.innerHTML = "";
+    Object.keys(t.perLevel).map(Number).sort(function (a, b) { return a - b; }).forEach(function (z) {
+      var n = t.perLevel[z], of = Math.pow(4, z), pct = 100 * n / of;
+      var tr = document.createElement("tr");
+      tr.innerHTML = "<td>z" + z + "</td><td>" + n.toLocaleString() + "</td><td>" + of.toLocaleString() +
+                     "</td><td>" + (pct < 0.01 ? pct.toFixed(4) : pct.toFixed(2)) + "%</td>";
+      body.appendChild(tr);
+    });
+
+    el("ll-label").textContent = isMercator(t.crs) ? "lat, lon" : "y, x";
+    el("tile-label").textContent = "z" + gridZoom + " tile";
+    sizeCanvas();
+    fitToCoverage();
+  }
+
+  var CRS_NAMES = { 3857: "EPSG:3857, web mercator", 4326: "EPSG:4326, WGS84", 2056: "EPSG:2056", 21781: "EPSG:21781" };
+
+  function hex(bytes, from, to) {
+    var out = [];
+    for (var i = from; i < to; i++) out.push(bytes[i].toString(16).padStart(2, "0"));
+    return out.join(" ");
+  }
+
+  function showHeader(t) {
+    var h = t.header;
+    var magic = String.fromCharCode(h[0], h[1], h[2], h[3]);
+    var rows = [
+      [0, "magic", hex(h, 0, 4), magic],
+      [4, "minZoom", hex(h, 4, 5), String(t.minZoom)],
+      [5, "maxZoom", hex(h, 5, 6), String(t.maxZoom)],
+      [6, "flags", hex(h, 6, 7), h[6] === 0 ? "0" : h[6] + " (must be 0)"],
+      [7, "reserved", hex(h, 7, 8), h[7] === 0 ? "0" : h[7] + " (must be 0)"],
+      [8, "crs", hex(h, 8, 12), t.crs + (CRS_NAMES[t.crs] ? " \u2014 " + CRS_NAMES[t.crs] : "")]
+    ];
+    el("header-rows").innerHTML = rows.map(function (r) {
+      return "<tr><td>" + r[0] + "</td><td>" + r[1] + "</td><td>" + r[2] + "</td><td>" + r[3] + "</td></tr>";
+    }).join("");
+    el("header-hex").textContent = hex(h, 0, 12);
+  }
+
+  function fail(e) {
+    el("err").textContent = String(e && e.message ? e.message : e);
+    ["legend", "stats", "levels-plate", "readout", "header-plate"].forEach(function (id) {
+      el(id).classList.add("hide");
+    });
+    grid = null;
+    draw();
+  }
+
+  async function load(bytes, label) {
+    try {
+      if (bytes[0] === 0x1f && bytes[1] === 0x8b) {
+        if (!window.DecompressionStream) throw new Error("gzipped file, and this browser has no DecompressionStream");
+        var ds = new DecompressionStream("gzip");
+        var stream = new Blob([bytes]).stream().pipeThrough(ds);
+        bytes = new Uint8Array(await new Response(stream).arrayBuffer());
+      }
+      show(parse(bytes), label);
+    } catch (e) {
+      fail(e);
+    }
+  }
+
+  el("file").addEventListener("change", function (ev) {
+    var f = ev.target.files && ev.target.files[0];
+    if (!f) return;
+    f.arrayBuffer().then(function (b) { load(new Uint8Array(b), f.name); });
+  });
+
+  var drop = el("drop");
+  ["dragenter", "dragover"].forEach(function (t) {
+    drop.addEventListener(t, function (e) { e.preventDefault(); drop.classList.add("over"); });
+  });
+  ["dragleave", "drop"].forEach(function (t) {
+    drop.addEventListener(t, function (e) { e.preventDefault(); drop.classList.remove("over"); });
+  });
+  drop.addEventListener("drop", function (e) {
+    var f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+    if (f) f.arrayBuffer().then(function (b) { load(new Uint8Array(b), f.name); });
+  });
+
+  // The conformance vector from SPEC.md, so the page does something without a file to hand.
+  el("sample").onclick = function () {
+    load(new Uint8Array([0x54, 0x41, 0x56, 0x31, 0x00, 0x05, 0x00, 0x00,
+                         0x11, 0x0F, 0x00, 0x00, 0x91, 0x25, 0x11, 0x00]), "spec conformance vector");
+  };
+
+  // exposed so the page can be driven from a console or a test
+  window.tavLoad = load;
+
+  function pointer(ev) {
+    var r = canvas.getBoundingClientRect();
+    var px = (ev.clientX - r.left) / r.width * canvas.width;
+    var py = (ev.clientY - r.top) / r.width * canvas.width;
+    return { px: px, py: py,
+             gx: ((px - view.ox) / (canvas.width * view.scale)) * N,
+             gy: ((py - view.oy) / (canvas.width * view.scale)) * N };
+  }
+
+  var dragging = false, from = null;
+  canvas.addEventListener("pointerdown", function (e) { dragging = true; from = pointer(e); canvas.setPointerCapture(e.pointerId); });
+  canvas.addEventListener("pointerup", function (e) { dragging = false; canvas.releasePointerCapture(e.pointerId); });
+  canvas.addEventListener("pointercancel", function () { dragging = false; });
+  canvas.addEventListener("pointermove", function (e) {
+    if (!grid) return;
+    var p = pointer(e);
+    var cx = Math.floor(p.gx), cy = Math.floor(p.gy);
+    if (cx >= 0 && cy >= 0 && cx < N && cy < N) {
+      var ll = toLatLon(state.crs, p.gx, p.gy);
+      el("r-ll").textContent = ll[0].toFixed(3) + ", " + ll[1].toFixed(3);
+      el("r-tile").textContent = cx + " / " + cy;
+      var d = grid[cy * N + cx];
+      el("r-depth").textContent = d < 0 ? "absent" : "z" + d;
+    }
+    if (dragging) { view.ox += p.px - from.px; view.oy += p.py - from.py; from = p; draw(); }
+  });
+
+  function zoomAt(px, py, factor) {
+    var next = Math.min(MAX_SCALE, Math.max(1, view.scale * factor)), k = next / view.scale;
+    view.ox = px - (px - view.ox) * k;
+    view.oy = py - (py - view.oy) * k;
+    view.scale = next;
+    draw();
+  }
+  canvas.addEventListener("wheel", function (e) {
+    if (!e.ctrlKey && !e.metaKey) return; // plain wheel keeps scrolling the page
+    e.preventDefault();
+    var p = pointer(e);
+    zoomAt(p.px, p.py, Math.exp(-e.deltaY * 0.0016));
+  }, { passive: false });
+  el("in").onclick = function () { zoomAt(canvas.width / 2, canvas.width / 2, 1.8); };
+  el("out").onclick = function () { zoomAt(canvas.width / 2, canvas.width / 2, 1 / 1.8); };
+  /** Frames the cells that have coverage; a file describing one small region is otherwise a blank world. */
+  function fitToCoverage() {
+    view = { scale: 1, ox: 0, oy: 0 };
+    if (!grid) { draw(); return; }
+    var minX = N, minY = N, maxX = -1, maxY = -1;
+    for (var y = 0; y < N; y++) {
+      for (var x = 0; x < N; x++) {
+        if (grid[y * N + x] < 0) continue;
+        if (x < minX) minX = x;
+        if (x > maxX) maxX = x;
+        if (y < minY) minY = y;
+        if (y > maxY) maxY = y;
+      }
+    }
+    if (maxX < 0) { draw(); return; }
+    var span = Math.max(maxX - minX + 1, maxY - minY + 1) * 1.3;
+    var scale = Math.min(MAX_SCALE, Math.max(1, N / span));
+    var cx = (minX + maxX + 1) / 2, cy = (minY + maxY + 1) / 2;
+    view.scale = scale;
+    view.ox = canvas.width / 2 - (cx / N) * canvas.width * scale;
+    view.oy = canvas.width / 2 - (cy / N) * canvas.width * scale;
+    draw();
+  }
+
+  el("fit").onclick = fitToCoverage;
+
+  window.addEventListener("resize", sizeCanvas);
+  sizeCanvas();
+})();
+</script>
+</body>
+</html>

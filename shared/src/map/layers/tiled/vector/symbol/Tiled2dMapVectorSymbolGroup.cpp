@@ -10,6 +10,7 @@
 
 #include "Tiled2dMapVectorSymbolGroup.h"
 #include "SymbolLineGeometryCache.h"
+#include "SymbolLinePlacement.h"
 #include "TextHelper.h"
 #include "Vec2DHelper.h"
 #include "AlphaInstancedShaderInterface.h"
@@ -26,7 +27,7 @@ Tiled2dMapVectorSymbolGroup::Tiled2dMapVectorSymbolGroup(uint32_t groupId,
                                                          const std::weak_ptr<MapInterface> &mapInterface,
                                                          const std::weak_ptr<Tiled2dMapVectorLayer> &vectorLayer,
                                                          const std::shared_ptr<Tiled2dMapVectorLayerConfig> &layerConfig,
-                                                         const WeakActor<Tiled2dMapVectorFontProvider> &fontProvider,
+                                                         const WeakActor<FontProvider> &fontProvider,
                                                          const Tiled2dMapVersionedTileInfo &tileInfo,
                                                          const std::string &layerIdentifier,
                                                          const std::shared_ptr<SymbolVectorLayerDescription> &layerDescription,
@@ -57,17 +58,90 @@ is3d(mapInterface.lock()->is3d()){
     tileOrigin = Vec3D(rx, ry, rz);
 }
 
+void Tiled2dMapVectorSymbolGroup::initializeRetained(
+    std::shared_ptr<std::vector<Tiled2dMapVectorTileInfo::FeatureTuple>> features,
+    std::shared_ptr<std::atomic<SymbolPreparationState>> ready) {
+    retainedReady = std::move(ready);
+    initialize(features, 0, static_cast<int32_t>(features->size()),
+               std::make_shared<SymbolAnimationCoordinatorMap>(), {}, 1.0f);
+}
+
+void Tiled2dMapVectorSymbolGroup::notifyInitialized(
+    bool success, const WeakActor<Tiled2dMapVectorSourceSymbolDataManager> &manager) {
+    if (retainedReady) {
+        retainedReady->store(success ? SymbolPreparationState::Ready : SymbolPreparationState::Failed);
+        if (auto map = mapInterface.lock()) map->invalidate();
+    } else {
+        manager.message(MFN(&Tiled2dMapVectorSourceSymbolDataManager::onSymbolGroupInitialized),
+                        success, tileInfo, layerIdentifier, WeakActor<Tiled2dMapVectorSymbolGroup>(mailbox, shared_from_this()));
+    }
+}
+
+std::optional<SymbolStatePresentation> Tiled2dMapVectorSymbolGroup::getStatePresentation(double zoomIdentifier, SymbolVectorStyle &style) {
+    if (!isInitialized || symbolObjects.size() != 1) return std::nullopt;
+    const auto &object = symbolObjects.front();
+    const auto icon = object->getUpdatedSpriteIconRef(zoomIdentifier, spriteLookup);
+    if (!icon || object->hasCustomTexture || object->getInstanceCounts().stretchedIcons != 0) return std::nullopt;
+    return object->getStatePresentation(zoomIdentifier, spriteIconData.at(icon->icon), style);
+}
+
 void Tiled2dMapVectorSymbolGroup::initialize(std::weak_ptr<std::vector<Tiled2dMapVectorTileInfo::FeatureTuple>> weakFeatures,
                                              int32_t featuresBase,
                                              int32_t featuresCount,
                                              std::shared_ptr<SymbolAnimationCoordinatorMap> animationCoordinatorMap,
                                              const WeakActor<Tiled2dMapVectorSourceSymbolDataManager> &symbolManagerActor,
                                              float alpha) {
-    auto selfActor = WeakActor<Tiled2dMapVectorSymbolGroup>(mailbox, shared_from_this());
+    std::map<std::vector<std::string>, std::string> textsByFont;
+    if (const auto features = weakFeatures.lock()) {
+        const int32_t featuresRBase = static_cast<int32_t>(features->size()) - (featuresBase + featuresCount);
+        for (auto it = features->rbegin() + featuresRBase; it != features->rbegin() + featuresRBase + featuresCount; ++it) {
+            const auto &[context, geometry] = *it;
+            const auto evalContext = EvaluationContext(tileInfo.tileInfo.zoomIdentifier, dpFactor, context, featureStateManager);
+            if (layerDescription->filter && !layerDescription->filter->evaluateOr(evalContext, false)) continue;
 
+            auto text = layerDescription->style.getTextField(evalContext);
+            if (layerDescription->style.getTextTransform(evalContext) == TextTransform::UPPERCASE) {
+                for (auto &entry : text) entry.text = TextHelper::uppercase(entry.text);
+            }
+            std::string fullText;
+            for (const auto &entry : text) fullText += entry.text;
+            if (!fullText.empty()) {
+                textsByFont[layerDescription->style.getTextFont(evalContext)] += fullText;
+            }
+        }
+    }
+
+    fontRequests.clear();
+    for (auto &[fontNames, text] : textsByFont) {
+        fontRequests.emplace_back(std::move(fontNames), std::move(text));
+    }
+
+    auto preload = fontProvider.syncAccess([this](const auto &weakProvider) {
+        if (const auto provider = weakProvider.lock()) return provider->preloadFonts(fontRequests);
+        return ::djinni::Promise<void>::resolve(true);
+    });
+    auto selfActor = WeakActor<Tiled2dMapVectorSymbolGroup>(mailbox, shared_from_this());
+    preload.then([selfActor, weakFeatures, featuresBase, featuresCount, animationCoordinatorMap,
+                  symbolManagerActor, alpha](::djinni::Future<void> result) {
+        try {
+            result.get();
+        } catch (const std::exception &error) {
+            LogError <<= "Unable to preload symbol glyphs: " + std::string(error.what());
+        }
+        selfActor.message(MFN(&Tiled2dMapVectorSymbolGroup::initializeLoaded), weakFeatures, featuresBase,
+                          featuresCount, animationCoordinatorMap, symbolManagerActor, alpha);
+    });
+}
+
+void Tiled2dMapVectorSymbolGroup::initializeLoaded(std::weak_ptr<std::vector<Tiled2dMapVectorTileInfo::FeatureTuple>> weakFeatures,
+                                                   int32_t featuresBase,
+                                                   int32_t featuresCount,
+                                                   std::shared_ptr<SymbolAnimationCoordinatorMap> animationCoordinatorMap,
+                                                   const WeakActor<Tiled2dMapVectorSourceSymbolDataManager> &symbolManagerActor,
+                                                   float alpha) {
     auto features = weakFeatures.lock();
     if (!features) {
-        symbolManagerActor.message(MFN(&Tiled2dMapVectorSourceSymbolDataManager::onSymbolGroupInitialized), false, tileInfo, layerIdentifier, selfActor);
+        notifyInitialized(false, symbolManagerActor);
         return;
     }
 
@@ -76,8 +150,24 @@ void Tiled2dMapVectorSymbolGroup::initialize(std::weak_ptr<std::vector<Tiled2dMa
     auto strongVectorLayer = vectorLayer.lock();
     auto camera = strongMapInterface ? strongMapInterface->getCamera() : nullptr;
     if (!strongMapInterface || !camera || !strongVectorLayer) {
-        symbolManagerActor.message(MFN(&Tiled2dMapVectorSourceSymbolDataManager::onSymbolGroupInitialized), false, tileInfo, layerIdentifier, selfActor);
+        notifyInitialized(false, symbolManagerActor);
         return;
+    }
+
+    fontResults.clear();
+    fontGlyphIndices.clear();
+    for (const auto &request : fontRequests) {
+        auto result = fontProvider.syncAccess([&request](const auto &weakProvider) {
+            const auto provider = weakProvider.lock();
+            return provider ? provider->loadFont(request.first, request.second) : nullptr;
+        });
+        if (result && result->status == LoaderStatus::OK && result->fontData && result->imageData) {
+            auto &index = fontGlyphIndices[request.first];
+            for (size_t i = 0; i < result->fontData->glyphs.size(); ++i) {
+                index.emplace(result->fontData->glyphs[i].charCode, static_cast<int>(i));
+            }
+            fontResults.emplace(request.first, std::move(result));
+        }
     }
 
     layerBlendMode = layerDescription->style.getBlendMode(EvaluationContext(0.0, dpFactor, std::make_shared<FeatureContext>(), featureStateManager));
@@ -86,12 +176,17 @@ void Tiled2dMapVectorSymbolGroup::initialize(std::weak_ptr<std::vector<Tiled2dMa
              : strongMapInterface->getShaderFactory()->createAlphaInstancedShader()->asShaderProgramInterface();
     alphaInstancedShader->setBlendMode(layerBlendMode);
 
-    const double tilePixelFactor =
-            (0.0254 / camera->getScreenDensityPpi()) * layerConfig->getZoomFactorAtIdentifier(tileInfo.tileInfo.zoomIdentifier - 1);
+    const auto &tileBounds = tileInfo.tileInfo.bounds;
+    const RectD symbolTile(tileBounds.topLeft.x, tileBounds.topLeft.y,
+                           tileBounds.bottomRight.x - tileBounds.topLeft.x,
+                           tileBounds.bottomRight.y - tileBounds.topLeft.y);
+    // Style spacing uses a 512-pixel vector tile, independent of screen density.
+    const double tilePixelFactor = std::abs(symbolTile.width) / 512.0;
+    const double tileGridTolerance = getSymbolTileEdgeTolerance(symbolTile, tileInfo.tileInfo.x, tileInfo.tileInfo.y);
 
     std::unordered_map<std::string, std::vector<Vec2D>> textPositionMap;
 
-    std::vector<VectorLayerFeatureInfo> featureInfosWithCustomAssets;
+    std::vector<std::shared_ptr<FeatureContext>> featuresWithCustomAssets;
 
     bool warnedCustomImageWithoutSymbolDelegate = false;
 
@@ -178,47 +273,54 @@ void Tiled2dMapVectorSymbolGroup::initialize(std::weak_ptr<std::vector<Tiled2dMa
         bool wasPlaced = false;
 
         if (context->geomType != vtzero::GeomType::POINT) {
-            double distance = 0;
-            double totalDistance = 0;
-
-            bool isLineCenter = placement == TextSymbolPlacement::LINE_CENTER;
-
-            std::vector<Vec2D> line = {};
-            for (const auto &points: pointCoordinates) {
-                line.insert(line.end(), points.begin(), points.end());
-            }
-
-            const auto lineGeometryCache = SymbolLineGeometryCache::create(strongMapInterface->getCoordinateConverterHelper(),
-                                                                           line,
-                                                                           tileInfo.tileInfo.bounds.topLeft.systemIdentifier,
-                                                                           is3d);
-
-            for (const auto &points: pointCoordinates) {
-
-                for (auto pointIt = points.begin(); pointIt != points.end(); pointIt++) {
-                    auto point = *pointIt;
-
-                    double interpolationValue = 0.0;
-                    if (pointIt != points.begin() && !fullText.empty()) {
-                        auto last = std::prev(pointIt);
-                        double addDistance = Vec2DHelper::distance(Vec2D(last->x, last->y), Vec2D(point.x, point.y));
-                        interpolationValue = (symbolSpacingMeters - distance) / addDistance;
-                        distance += addDistance;
-                        totalDistance += addDistance;
+            // MVT vertices already use this tile's grid; projected GeoJSON may differ by float grid rounding.
+            const double tileEdgeTolerance = geometry->hasTileCoordinateGrid() ? 0 : tileGridTolerance;
+            for (const auto &sourceLine : pointCoordinates) {
+                std::shared_ptr<SymbolLineGeometryCache> lineGeometryCache;
+                const auto placeLine = [&](const std::vector<Vec2D> &points) {
+                    const auto anchors = getSymbolLineAnchors(points, symbolSpacingMeters,
+                                                             placement == TextSymbolPlacement::LINE_CENTER,
+                                                             placement == TextSymbolPlacement::LINE &&
+                                                                 symbolLineStartsAtTileEdge(points, symbolTile, tileEdgeTolerance));
+                    if (anchors.empty()) {
+                        return;
                     }
-
-                    auto pos = getPositioning(pointIt, points, interpolationValue);
-
-                    if (!isLineCenter && distance > symbolSpacingMeters && pos) {
-
-                        auto position = pos->centerPosition;
+                    if (!fullText.empty() && !lineGeometryCache) {
+                        // Glyphs may extend past the tile edge even though their anchor belongs to this tile.
+                        lineGeometryCache = SymbolLineGeometryCache::create(
+                            strongMapInterface->getCoordinateConverterHelper(), sourceLine,
+                            tileInfo.tileInfo.bounds.topLeft.systemIdentifier, is3d);
+                    }
+                    for (const auto &lineAnchor : anchors) {
+                        auto pointIt = points.begin() + lineAnchor.segmentEnd;
+                        const auto pos = getPositioning(pointIt, points, lineAnchor.interpolation);
+                        if (!pos) {
+                            continue;
+                        }
+                        const auto position = pos->centerPosition;
+                        if ((placement == TextSymbolPlacement::LINE || placement == TextSymbolPlacement::LINE_CENTER) &&
+                            !isSymbolAnchorInTile(position, symbolTile)) {
+                            continue;
+                        }
+                        if (lineAnchor.isMidpoint && !fullText.empty()) {
+                            const auto existingPositions = textPositionMap.find(fullText);
+                            if (existingPositions != textPositionMap.end() &&
+                                std::any_of(existingPositions->second.begin(), existingPositions->second.end(),
+                                            [&](const auto &other) {
+                                                return Vec2DHelper::distance(position, other) < symbolSpacingMeters;
+                                            })) {
+                                continue;
+                            }
+                        }
 
                         const auto symbolObject = createSymbolObject(tileInfo, layerIdentifier, layerDescription, layerConfig,
                                                                      context, text, fullText, position, lineGeometryCache, fontList, anchor,
                                                                      pos->angle, justify, placement, false, animationCoordinatorMap, featureTileIndex, hasImageFromCustomProvider, featureTileIndex);
                         if (symbolObject) {
                             symbolObjects.push_back(symbolObject);
-                            textPositionMap[fullText].push_back(position);
+                            if (!fullText.empty()) {
+                                textPositionMap[fullText].push_back(position);
+                            }
                             wasPlaced = true;
                         }
 
@@ -230,7 +332,9 @@ void Tiled2dMapVectorSymbolGroup::initialize(std::weak_ptr<std::vector<Tiled2dMa
 
                                 if (symbolObject) {
                                     symbolObjects.push_back(symbolObject);
-                                    textPositionMap[fullText].push_back(position);
+                                    if (!fullText.empty()) {
+                                        textPositionMap[fullText].push_back(position);
+                                    }
                                     wasPlaced = true;
                                 }
                             }
@@ -242,89 +346,22 @@ void Tiled2dMapVectorSymbolGroup::initialize(std::weak_ptr<std::vector<Tiled2dMa
 
                                 if (symbolObject) {
                                     symbolObjects.push_back(symbolObject);
-                                    textPositionMap[fullText].push_back(position);
+                                    if (!fullText.empty()) {
+                                        textPositionMap[fullText].push_back(position);
+                                    }
                                     wasPlaced = true;
                                 }
                             }
                         }
-
-                        distance = 0;
                     }
-                }
-            }
-
-            // if no label was placed, place it in the middle of the line
-            if (isLineCenter || !wasPlaced) {
-                distance = 0;
-                double targetDistancePosition = (totalDistance / 2.0);
-                for (const auto &points: pointCoordinates) {
-                    for (auto pointIt = points.begin() + 1; pointIt != points.end(); pointIt++) {
-                        auto point = *pointIt;
-
-                        double interpolationValue;
-                        auto last = std::prev(pointIt);
-                        double addDistance = Vec2DHelper::distance(Vec2D(last->x, last->y), Vec2D(point.x, point.y));
-                        interpolationValue = (targetDistancePosition - distance) / addDistance;
-                        distance += addDistance;
-
-                        auto pos = getPositioning(pointIt, points, interpolationValue);
-
-                        std::optional<double> closestOther;
-                        auto existingPositionsIt = textPositionMap.find(fullText);
-                        if (existingPositionsIt != textPositionMap.end() && !fullText.empty()) {
-                            for (const auto existingPosition: existingPositionsIt->second) {
-                                closestOther = std::min(Vec2DHelper::distance(Vec2D(pos->centerPosition.x, pos->centerPosition.y),
-                                                                              Vec2D(existingPosition.x, existingPosition.y)),
-                                                        closestOther.value_or(std::numeric_limits<double>::max()));
-                                if (closestOther <= symbolSpacingMeters) {
-                                    continue;
-                                }
-                            }
-                        }
-
-
-                        if (distance >= targetDistancePosition && pos &&
-                            (!closestOther || *closestOther > symbolSpacingMeters)) {
-
-                            auto position = pos->centerPosition;
-
-                            const auto symbolObject = createSymbolObject(tileInfo, layerIdentifier, layerDescription, layerConfig,
-                                                                         context, text, fullText, position, lineGeometryCache, fontList, anchor,
-                                                                         pos->angle, justify, placement, false, animationCoordinatorMap, featureTileIndex, hasImageFromCustomProvider, featureTileIndex);
-                            if (symbolObject) {
-                                symbolObjects.push_back(symbolObject);
-                                textPositionMap[fullText].push_back(position);
-                                wasPlaced = true;
-                            }
-
-                            if (hasIconPotentially) {
-                                if (textOptional) {
-                                    const auto symbolObject = createSymbolObject(tileInfo, layerIdentifier, layerDescription,
-                                                                                 layerConfig, context, {}, "", position, lineGeometryCache,
-                                                                                 fontList, anchor, pos->angle, justify, placement,
-                                                                                 false, animationCoordinatorMap, featureTileIndex, hasImageFromCustomProvider, featureTileIndex);
-                                    if (symbolObject) {
-                                        symbolObjects.push_back(symbolObject);
-                                        textPositionMap[fullText].push_back(position);
-                                        wasPlaced = true;
-                                    }
-                                }
-                                if (iconOptional) {
-                                    const auto symbolObject = createSymbolObject(tileInfo, layerIdentifier, layerDescription,
-                                                                                 layerConfig, context, text, fullText, position,
-                                                                                 lineGeometryCache, fontList, anchor, pos->angle, justify,
-                                                                                 placement, true, animationCoordinatorMap, featureTileIndex, hasImageFromCustomProvider, featureTileIndex);
-                                    if (symbolObject) {
-                                        symbolObjects.push_back(symbolObject);
-                                        textPositionMap[fullText].push_back(position);
-                                        wasPlaced = true;
-                                    }
-                                }
-                            }
-
-                            distance = 0;
-                        }
+                };
+                if (placement == TextSymbolPlacement::LINE && symbolLineNeedsClipping(sourceLine, symbolTile)) {
+                    const auto clippedLines = clipSymbolLineToTile(sourceLine, symbolTile);
+                    for (const auto &points : clippedLines) {
+                        placeLine(points);
                     }
+                } else {
+                    placeLine(sourceLine);
                 }
             }
         } else {
@@ -369,24 +406,25 @@ void Tiled2dMapVectorSymbolGroup::initialize(std::weak_ptr<std::vector<Tiled2dMa
         if (wasPlaced) {
             // load custom icon if flag is set
             if (hasImageFromCustomProvider && symbolDelegate) {
-                featureInfosWithCustomAssets.push_back(context->getFeatureInfo(strongVectorLayer->getStringInterner()));
+                featuresWithCustomAssets.push_back(context);
             }
         }
     }
 
-    if (symbolObjects.empty()) {
-        symbolManagerActor.message(MFN(&Tiled2dMapVectorSourceSymbolDataManager::onSymbolGroupInitialized), false, tileInfo, layerIdentifier, selfActor);
+    if (symbolObjects.empty() && !retainedReady) {
+        notifyInitialized(false, symbolManagerActor);
         return;
     }
 
-    if (!featureInfosWithCustomAssets.empty()) {
+    if (!featuresWithCustomAssets.empty()) {
         assert(symbolDelegate != nullptr);
-        auto customAssetPages = symbolDelegate->getCustomAssetsFor(featureInfosWithCustomAssets, layerDescription->identifier);
-        for (const auto &page: customAssetPages) {
-            auto object = strongMapInterface->getGraphicsObjectFactory()->createQuadInstanced(alphaInstancedShader);
-            object->setInstanceCount((int32_t) page.featureIdentifiersUv.size());
-            customTextures.push_back(CustomIconDescriptor(page.texture, object, page.featureIdentifiersUv, is3d));
-        }
+#ifdef __EMSCRIPTEN__
+        // WEB: can only touch symbolDelegate, which is a JS object, on the main thread.
+        auto selfActor = Actor<Tiled2dMapVectorSymbolGroup>(mailbox, shared_from_this());
+        selfActor.message(MailboxExecutionEnvironment::graphics, MFN(&Tiled2dMapVectorSymbolGroup::initializeCustomTexture), featuresWithCustomAssets);
+#else
+        initializeCustomTexture(featuresWithCustomAssets);
+#endif
     }
 
     //Tiled2dMapVectorSymbolObject::SymbolObjectInstanceCounts instanceCounts{0, 0, 0};
@@ -428,7 +466,7 @@ void Tiled2dMapVectorSymbolGroup::initialize(std::weak_ptr<std::vector<Tiled2dMa
 
 #ifdef DRAW_TEXT_BOUNDING_BOX
     textSymbolPlacement = layerDescription->style.getTextSymbolPlacement(EvaluationContext(0.0, dpFactor, std::make_shared<FeatureContext>(), featureStateManager));
-    labelRotationAlignment = layerDescription->style.getTextRotationAlignment(EvaluationContext(0.0, dpFactor, std::make_shared<FeatureContext>(), featureStateManager));
+    labelRotationAlignment = layerDescription->style.getTextRotationAlignment(EvaluationContext(0.0, dpFactor, std::make_shared<FeatureContext>(), featureStateManager)).value;
     if (labelRotationAlignment == SymbolAlignment::AUTO) {
         switch (textSymbolPlacement) {
             case TextSymbolPlacement::POINT:
@@ -440,7 +478,7 @@ void Tiled2dMapVectorSymbolGroup::initialize(std::weak_ptr<std::vector<Tiled2dMa
                 break;
         }
     }
-    if (iconCount + stretchedIconCount > 0 || !fontStylesAndCharactersCountMap.empty()) {
+    if (!symbolObjects.empty()) {
         auto shader = strongMapInterface->getShaderFactory()->createPolygonGroupShader(false, is3d);
         auto object = strongMapInterface->getGraphicsObjectFactory()->createPolygonGroup(shader->asShaderProgramInterface());
         boundingBoxLayerObject = std::make_shared<PolygonGroup2dLayerObject>(strongMapInterface->getCoordinateConverterHelper(),
@@ -455,7 +493,31 @@ void Tiled2dMapVectorSymbolGroup::initialize(std::weak_ptr<std::vector<Tiled2dMa
 
     setAlpha(alpha);
 
-    symbolManagerActor.message(MFN(&Tiled2dMapVectorSourceSymbolDataManager::onSymbolGroupInitialized), true, tileInfo, layerIdentifier, selfActor);
+    notifyInitialized(true, symbolManagerActor);
+}
+
+void Tiled2dMapVectorSymbolGroup::initializeCustomTexture(std::vector<std::shared_ptr<FeatureContext>> featuresWithCustomAssets) {
+    auto strongMapInterface = mapInterface.lock();
+    auto strongVectorLayer = vectorLayer.lock();
+    if (!strongMapInterface || !strongVectorLayer) {
+        return;
+    }
+    std::vector<VectorLayerFeatureInfo> featureInfosWithCustomAssets;
+    featureInfosWithCustomAssets.reserve(featuresWithCustomAssets.size());
+    for (const auto &f : featuresWithCustomAssets) {
+          featureInfosWithCustomAssets.push_back(f->getFeatureInfo(strongVectorLayer->getStringInterner()));
+    }
+
+    auto customAssetPages = symbolDelegate->getCustomAssetsFor(featureInfosWithCustomAssets, layerDescription->identifier);
+    auto alphaInstancedShader =
+        is3d ? strongMapInterface->getShaderFactory()->createUnitSphereAlphaInstancedShader()->asShaderProgramInterface()
+             : strongMapInterface->getShaderFactory()->createAlphaInstancedShader()->asShaderProgramInterface();
+    alphaInstancedShader->setBlendMode(layerBlendMode);
+    for (const auto &page: customAssetPages) {
+        auto object = strongMapInterface->getGraphicsObjectFactory()->createQuadInstanced(alphaInstancedShader);
+        object->setInstanceCount((int32_t) page.featureIdentifiersUv.size());
+        customTextures.push_back(CustomIconDescriptor(page.texture, object, page.featureIdentifiersUv, is3d));
+    }
 }
 
 void Tiled2dMapVectorSymbolGroup::updateLayerDescription(const std::shared_ptr<SymbolVectorLayerDescription> layerDescription) {
@@ -739,8 +801,44 @@ bool Tiled2dMapVectorSymbolGroup::update(const double zoomIdentifier, const doub
         for (auto const &object : renderOrderedObjects) {
             auto spriteIconRef = object->getSpriteIconRef();
 
-            if (object->hasCustomTexture) {
-                auto &page = customTextures[object->customTexturePage];
+            // Resolve label placement before its icon reads isPlaced on this frame.
+            auto font = object->getFont();
+            if (font) {
+                auto n = textDescriptors.size();
+
+                if(n > 1) {
+                    auto &name = font->fontData->info.name;
+
+                    const auto &textDescriptor = std::find_if(textDescriptors.begin(), textDescriptors.end(),
+                                                              [&name](const auto &textDescriptor) {
+                        return name == textDescriptor->fontResult->fontData->info.name;
+                    });
+
+                    if (textDescriptor != textDescriptors.end()) {
+                        int32_t currentTextOffset = textOffsets[name];
+                        object->updateTextProperties((*textDescriptor)->textPositions, (*textDescriptor)->textReferencePositions,
+                                                     (*textDescriptor)->textScales, (*textDescriptor)->textRotations,
+                                                     (*textDescriptor)->textStyleIndices,
+                                                     (*textDescriptor)->textAlphas, (*textDescriptor)->textStyles,
+                                                     currentTextOffset,
+                                                     zoomIdentifier, scaleFactor, rotation, now, viewPortSize, vpMatrix, origin);
+                        textOffsets[name] = currentTextOffset;
+                    }
+                } else if(n == 1) {
+                    // use first, as it has to be this one, otherwise multiple fonts
+                    // would have been registered
+                    const auto &td = *(textDescriptors.begin());
+                    object->updateTextProperties(td->textPositions, td->textReferencePositions,
+                                                 td->textScales, td->textRotations,
+                                                 td->textStyleIndices,
+                                                 td->textAlphas, td->textStyles,
+                                                 singleTextOffset,
+                                                 zoomIdentifier, scaleFactor, rotation, now, viewPortSize, vpMatrix, origin);
+                }
+            }
+
+            if (object->hasCustomTexture && object->customTexturePage.has_value()) {
+                auto &page = customTextures[*object->customTexturePage];
                 uint32_t offset = object->customTextureOffset;
                 object->updateIconProperties(page.iconPositions, page.iconScales, page.iconRotations, page.iconAlphas, page.iconOffsets, page.iconTextureCoordinates, offset, zoomIdentifier,scaleFactor, rotation, now, viewPortSize, page.texture, spriteIconData);
             } else if (spriteIconRef) {
@@ -759,38 +857,7 @@ bool Tiled2dMapVectorSymbolGroup::update(const double zoomIdentifier, const doub
                 object->resetLastIconProperties();
             }
 
-            auto font = object->getFont();
-            if (font) {
-                auto n = textDescriptors.size();
 
-                if(n > 1) {
-                    auto &name = font->fontData->info.name;
-
-                    const auto &textDescriptor = std::find_if(textDescriptors.begin(), textDescriptors.end(),
-                                                              [&name](const auto &textDescriptor) {
-                        return name == textDescriptor->fontResult->fontData->info.name;
-                    });
-
-                    if (textDescriptor != textDescriptors.end()) {
-                        int32_t currentTextOffset = textOffsets[name];
-                        object->updateTextProperties((*textDescriptor)->textPositions, (*textDescriptor)->textReferencePositions,
-                                                     (*textDescriptor)->textScales, (*textDescriptor)->textRotations,
-                                                     (*textDescriptor)->textAlphas, (*textDescriptor)->textStyles,
-                                                     currentTextOffset,
-                                                     zoomIdentifier, scaleFactor, rotation, now, viewPortSize, vpMatrix, origin);
-                        textOffsets[name] = currentTextOffset;
-                    }
-                } else if(n == 1) {
-                    // use first, as it has to be this one, otherwise multiple fonts
-                    // would have been registered
-                    const auto &td = *(textDescriptors.begin());
-                    object->updateTextProperties(td->textPositions, td->textReferencePositions,
-                                                 td->textScales, td->textRotations,
-                                                 td->textAlphas, td->textStyles,
-                                                 singleTextOffset,
-                                                 zoomIdentifier, scaleFactor, rotation, now, viewPortSize, vpMatrix, origin);
-                }
-            }
         }
 
         const int positionSize = is3d ? 3 : 2;
@@ -933,6 +1000,13 @@ bool Tiled2dMapVectorSymbolGroup::update(const double zoomIdentifier, const doub
                 textDescriptor->textStyles.resetModificationFlag();
             }
 
+            if (textDescriptor->textStyleIndices.wasModified()) {
+                textInstancedObject->setStyleIndices(SharedBytes(
+                    (int64_t) textDescriptor->textStyleIndices.data(),
+                    (int32_t) textDescriptor->textStyleIndices.size(), sizeof(uint16_t)));
+                textDescriptor->textStyleIndices.resetModificationFlag();
+            }
+
             if (textDescriptor->textScales.wasModified()) {
                 textInstancedObject->setScales(SharedBytes((int64_t) textDescriptor->textScales.data(), (int32_t) textDescriptor->textRotations.size(), 2 * (int32_t) sizeof(float)));
                 textDescriptor->textScales.resetModificationFlag();
@@ -973,7 +1047,13 @@ bool Tiled2dMapVectorSymbolGroup::update(const double zoomIdentifier, const doub
             double sinNegGridAngle(std::sin(-angle * M_PI / 180.0));
             double cosNegGridAngle(std::cos(-angle * M_PI / 180.0));
             Vec4D temp1 = {0,0,0,0}, temp2 = {0,0,0,0};
-            CollisionUtil::CollisionEnvironment env(vpMatrix, is3d, temp1, temp2, halfWidth, halfHeight, sinNegGridAngle, cosNegGridAngle, origin);
+            // absolute camera position for the globe horizon test (getLastCameraPosition is origin-relative)
+            const auto lastCameraPosition = camera->getLastCameraPosition();
+            const Vec3D cameraPosition =
+                lastCameraPosition
+                    ? Vec3D(lastCameraPosition->x + origin.x, lastCameraPosition->y + origin.y, lastCameraPosition->z + origin.z)
+                    : Vec3D(0.0, 0.0, 0.0);
+            CollisionUtil::CollisionEnvironment env(vpMatrix, is3d, temp1, temp2, halfWidth, halfHeight, sinNegGridAngle, cosNegGridAngle, origin, cameraPosition);
 
 
             if (lastClickHitCircle) {
@@ -1002,6 +1082,7 @@ bool Tiled2dMapVectorSymbolGroup::update(const double zoomIdentifier, const doub
                 currentVertexIndex += (numCirclePoints + 1);
             }
 
+            std::vector<CollisionCircleD> circles;
             for (const auto &object: symbolObjects) {
                 if (currentVertexIndex >= std::numeric_limits<uint16_t>::max()) {
                     LogError <<= "Too many debug collision primitives for uint16 vertex indices!";
@@ -1020,10 +1101,10 @@ bool Tiled2dMapVectorSymbolGroup::update(const double zoomIdentifier, const doub
 #endif
 
 
-                const auto &circles = object->getMapAlignedBoundingCircles(zoomIdentifier, false, true);
-                if (labelRotationAlignment == SymbolAlignment::MAP && circles && !circles->empty()) {
+                object->fillMapAlignedBoundingCircles(circles, zoomIdentifier, false, true);
+                if (labelRotationAlignment == SymbolAlignment::MAP && !circles.empty()) {
 
-                    for (const auto &circle: *circles) {
+                    for (const auto &circle: circles) {
                         auto projectedCircle = CollisionUtil::getProjectedCircle(circle, env);
                         if (!projectedCircle) {
                             continue;
@@ -1184,9 +1265,14 @@ Tiled2dMapVectorSymbolGroup::createSymbolObject(const Tiled2dMapVersionedTileInf
                                                 const size_t symbolTileIndex,
                                                 const bool hasCustomTexture,
                                                 const uint16_t styleIndex) {
-    auto symbolObject = std::make_shared<Tiled2dMapVectorSymbolObject>(mapInterface, layerConfig, fontProvider, tileInfo, layerIdentifier,
+    const auto fontIt = fontResults.find(fontList);
+    auto fontResult = fontIt == fontResults.end() ? nullptr : fontIt->second;
+    static const std::unordered_map<std::string, int> emptyGlyphIndex;
+    const auto glyphIndexIt = fontGlyphIndices.find(fontList);
+    const auto &glyphIndex = glyphIndexIt == fontGlyphIndices.end() ? emptyGlyphIndex : glyphIndexIt->second;
+    auto symbolObject = std::make_shared<Tiled2dMapVectorSymbolObject>(mapInterface, layerConfig, fontResult, tileInfo, layerIdentifier,
                                                           description, featureContext, text, fullText, coordinate, lineGeometryCache,
-                                                          fontList, textAnchor, angle, textJustify, textSymbolPlacement, hideIcon, animationCoordinatorMap,
+                                                          fontList, glyphIndex, textAnchor, angle, textJustify, textSymbolPlacement, hideIcon, animationCoordinatorMap,
                                                           featureStateManager, usedKeys, symbolTileIndex, hasCustomTexture, dpFactor,
                                                           is3d, tileOrigin, styleIndex);
     symbolObject->setAlpha(alpha);
@@ -1222,6 +1308,26 @@ std::optional<std::tuple<Coord, VectorLayerFeatureInfo>> Tiled2dMapVectorSymbolG
         }
     }
     return std::nullopt;
+}
+
+void Tiled2dMapVectorSymbolGroup::setTerrainElevationReader(const std::shared_ptr<TerrainElevationReader> &reader) {
+    // Another group in the same tile may finish setup first. Do not cache the reader
+    // before this group's objects exist; setupSymbolGroups will send it again.
+    if (symbolObjects.empty()) return;
+    if (terrainReaderApplied && appliedTerrainReader == reader) return;
+    appliedTerrainReader = reader;
+    terrainReaderApplied = true;
+    std::vector<Coord> coordinates;
+    coordinates.reserve(symbolObjects.size());
+    for (const auto &symbolObject : symbolObjects) coordinates.push_back(symbolObject->getCoordinate());
+
+    // One provider lock/batch per group, rather than one lock for every label.
+    // A null reader means terrain was removed; a non-null reader may return NaN
+    // while its DEM tiles are still loading.
+    const auto heights = reader ? reader->sample(coordinates) : std::vector<double>{};
+    for (size_t i = 0; i < symbolObjects.size(); ++i) {
+        symbolObjects[i]->setTerrainElevation(reader, reader ? heights[i] / 6378137.0 : 0.0);
+    }
 }
 
 void Tiled2dMapVectorSymbolGroup::setAlpha(float alpha) {
@@ -1270,7 +1376,7 @@ void Tiled2dMapVectorSymbolGroup::resume(const std::shared_ptr<::RenderingContex
     setupGraphicsObjects(context, true);
 }
 
-void Tiled2dMapVectorSymbolGroup::clear() {
+void Tiled2dMapVectorSymbolGroup::clearGraphics() {
     for(auto &spriteDescriptor : sprites) {
         if (spriteDescriptor.iconInstancedObject) {
             spriteDescriptor.iconInstancedObject->asGraphicsObject()->clear();
@@ -1279,13 +1385,9 @@ void Tiled2dMapVectorSymbolGroup::clear() {
             spriteDescriptor.stretchedInstancedObject->asGraphicsObject()->clear();
         }
     }
-    sprites.clear();
-    spriteLookup.clear();
-    spriteIconData.clear();
     for (auto const &customTexture : customTextures) {
         customTexture.renderObject->asGraphicsObject()->clear();
     }
-    customTextures.clear();
     for (auto const &object: symbolObjects) {
         object->resetLastIconProperties();
         object->resetLastTextProperties();
@@ -1293,7 +1395,6 @@ void Tiled2dMapVectorSymbolGroup::clear() {
     for (const auto &textInstancedObject : textInstancedObjects) {
         textInstancedObject->asGraphicsObject()->clear();
     }
-    isInitialized = false;
 }
 
 void Tiled2dMapVectorSymbolGroup::placedInCache() {

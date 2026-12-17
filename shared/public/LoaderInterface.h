@@ -14,13 +14,15 @@ class LoaderInterface {
 public:
     virtual ~LoaderInterface() = default;
 
-    virtual TextureLoaderResult loadTexture(const std::string & url, const std::optional<std::string> & etag) = 0;
+    virtual TextureLoaderResult loadTexture(const std::string & url, const std::optional<std::string> & etag, bool generateMipmaps, bool premultiplyAlpha) = 0;
 
     virtual DataLoaderResult loadData(const std::string & url, const std::optional<std::string> & etag) = 0;
 
-    virtual ::djinni::Future<TextureLoaderResult> loadTextureAsync(const std::string & url, const std::optional<std::string> & etag) = 0;
+    virtual ::djinni::Future<TextureLoaderResult> loadTextureAsync(const std::string & url, const std::optional<std::string> & etag, bool generateMipmaps, bool premultiplyAlpha) = 0;
 
     virtual ::djinni::Future<DataLoaderResult> loadDataAsync(const std::string & url, const std::optional<std::string> & etag) = 0;
+
+    virtual std::optional<bool> hasCached(const std::string & url) = 0;
 
     virtual void cancel(const std::string & url) = 0;
 };

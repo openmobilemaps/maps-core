@@ -6,6 +6,7 @@
 #include "NativeCamera3dConfig.h"
 #include "NativeCoord.h"
 #include "NativeMapCamera3dMode.h"
+#include "NativeMapCameraInterface.h"
 
 namespace djinni_generated {
 
@@ -41,6 +42,84 @@ CJNIEXPORT void JNICALL Java_io_openmobilemaps_mapscore_shared_map_MapCamera3dIn
     } JNI_TRANSLATE_EXCEPTIONS_RETURN(jniEnv, )
 }
 
+CJNIEXPORT void JNICALL Java_io_openmobilemaps_mapscore_shared_map_MapCamera3dInterface_00024CppProxy_native_1setVerticalFieldOfView(JNIEnv* jniEnv, jobject /*this*/, jlong nativeRef, jobject j_degrees)
+{
+    try {
+        const auto& ref = ::djinni::objectFromHandleAddress<::MapCamera3dInterface>(nativeRef);
+        ref->setVerticalFieldOfView(::djinni::Optional<std::optional, ::djinni::F32>::toCpp(jniEnv, j_degrees));
+    } JNI_TRANSLATE_EXCEPTIONS_RETURN(jniEnv, )
+}
+
+CJNIEXPORT jobject JNICALL Java_io_openmobilemaps_mapscore_shared_map_MapCamera3dInterface_00024CppProxy_native_1getVerticalFieldOfView(JNIEnv* jniEnv, jobject /*this*/, jlong nativeRef)
+{
+    try {
+        const auto& ref = ::djinni::objectFromHandleAddress<::MapCamera3dInterface>(nativeRef);
+        auto r = ref->getVerticalFieldOfView();
+        return ::djinni::release(::djinni::Optional<std::optional, ::djinni::F32>::fromCpp(jniEnv, r));
+    } JNI_TRANSLATE_EXCEPTIONS_RETURN(jniEnv, 0 /* value doesn't matter */)
+}
+
+CJNIEXPORT void JNICALL Java_io_openmobilemaps_mapscore_shared_map_MapCamera3dInterface_00024CppProxy_native_1setPitchLimits(JNIEnv* jniEnv, jobject /*this*/, jlong nativeRef, jobject j_minPitchDegrees, jobject j_maxPitchDegrees)
+{
+    try {
+        const auto& ref = ::djinni::objectFromHandleAddress<::MapCamera3dInterface>(nativeRef);
+        ref->setPitchLimits(::djinni::Optional<std::optional, ::djinni::F32>::toCpp(jniEnv, j_minPitchDegrees),
+                            ::djinni::Optional<std::optional, ::djinni::F32>::toCpp(jniEnv, j_maxPitchDegrees));
+    } JNI_TRANSLATE_EXCEPTIONS_RETURN(jniEnv, )
+}
+
+CJNIEXPORT jobject JNICALL Java_io_openmobilemaps_mapscore_shared_map_MapCamera3dInterface_00024CppProxy_native_1getMinPitch(JNIEnv* jniEnv, jobject /*this*/, jlong nativeRef)
+{
+    try {
+        const auto& ref = ::djinni::objectFromHandleAddress<::MapCamera3dInterface>(nativeRef);
+        auto r = ref->getMinPitch();
+        return ::djinni::release(::djinni::Optional<std::optional, ::djinni::F32>::fromCpp(jniEnv, r));
+    } JNI_TRANSLATE_EXCEPTIONS_RETURN(jniEnv, 0 /* value doesn't matter */)
+}
+
+CJNIEXPORT jobject JNICALL Java_io_openmobilemaps_mapscore_shared_map_MapCamera3dInterface_00024CppProxy_native_1getMaxPitch(JNIEnv* jniEnv, jobject /*this*/, jlong nativeRef)
+{
+    try {
+        const auto& ref = ::djinni::objectFromHandleAddress<::MapCamera3dInterface>(nativeRef);
+        auto r = ref->getMaxPitch();
+        return ::djinni::release(::djinni::Optional<std::optional, ::djinni::F32>::fromCpp(jniEnv, r));
+    } JNI_TRANSLATE_EXCEPTIONS_RETURN(jniEnv, 0 /* value doesn't matter */)
+}
+
+CJNIEXPORT jfloat JNICALL Java_io_openmobilemaps_mapscore_shared_map_MapCamera3dInterface_00024CppProxy_native_1getPitch(JNIEnv* jniEnv, jobject /*this*/, jlong nativeRef)
+{
+    try {
+        const auto& ref = ::djinni::objectFromHandleAddress<::MapCamera3dInterface>(nativeRef);
+        auto r = ref->getPitch();
+        return ::djinni::release(::djinni::F32::fromCpp(jniEnv, r));
+    } JNI_TRANSLATE_EXCEPTIONS_RETURN(jniEnv, 0 /* value doesn't matter */)
+}
+
+CJNIEXPORT void JNICALL Java_io_openmobilemaps_mapscore_shared_map_MapCamera3dInterface_00024CppProxy_native_1setPitch(JNIEnv* jniEnv, jobject /*this*/, jlong nativeRef, jfloat j_pitchDegrees)
+{
+    try {
+        const auto& ref = ::djinni::objectFromHandleAddress<::MapCamera3dInterface>(nativeRef);
+        ref->setPitch(::djinni::F32::toCpp(jniEnv, j_pitchDegrees));
+    } JNI_TRANSLATE_EXCEPTIONS_RETURN(jniEnv, )
+}
+
+CJNIEXPORT jboolean JNICALL Java_io_openmobilemaps_mapscore_shared_map_MapCamera3dInterface_00024CppProxy_native_1isTiltGestureEnabled(JNIEnv* jniEnv, jobject /*this*/, jlong nativeRef)
+{
+    try {
+        const auto& ref = ::djinni::objectFromHandleAddress<::MapCamera3dInterface>(nativeRef);
+        auto r = ref->isTiltGestureEnabled();
+        return ::djinni::release(::djinni::Bool::fromCpp(jniEnv, r));
+    } JNI_TRANSLATE_EXCEPTIONS_RETURN(jniEnv, 0 /* value doesn't matter */)
+}
+
+CJNIEXPORT void JNICALL Java_io_openmobilemaps_mapscore_shared_map_MapCamera3dInterface_00024CppProxy_native_1applyTiltGesture(JNIEnv* jniEnv, jobject /*this*/, jlong nativeRef, jfloat j_deltaPoints)
+{
+    try {
+        const auto& ref = ::djinni::objectFromHandleAddress<::MapCamera3dInterface>(nativeRef);
+        ref->applyTiltGesture(::djinni::F32::toCpp(jniEnv, j_deltaPoints));
+    } JNI_TRANSLATE_EXCEPTIONS_RETURN(jniEnv, )
+}
+
 CJNIEXPORT jobject JNICALL Java_io_openmobilemaps_mapscore_shared_map_MapCamera3dInterface_00024CppProxy_native_1getCameraMode(JNIEnv* jniEnv, jobject /*this*/, jlong nativeRef)
 {
     try {
@@ -67,7 +146,7 @@ CJNIEXPORT jboolean JNICALL Java_io_openmobilemaps_mapscore_shared_map_MapCamera
     } JNI_TRANSLATE_EXCEPTIONS_RETURN(jniEnv, 0 /* value doesn't matter */)
 }
 
-CJNIEXPORT void JNICALL Java_io_openmobilemaps_mapscore_shared_map_MapCamera3dInterface_00024CppProxy_native_1setPoseCamera(JNIEnv* jniEnv, jobject /*this*/, jlong nativeRef, ::djinni_generated::NativeCoord::JniType j_position, jfloat j_yawDegrees, jfloat j_pitchDegrees, jfloat j_rollDegrees, jfloat j_verticalFovDegrees, jfloat j_nearPlaneMeters, jfloat j_farPlaneMeters)
+CJNIEXPORT void JNICALL Java_io_openmobilemaps_mapscore_shared_map_MapCamera3dInterface_00024CppProxy_native_1setPoseCamera(JNIEnv* jniEnv, jobject /*this*/, jlong nativeRef, ::djinni_generated::NativeCoord::JniType j_position, jfloat j_yawDegrees, jfloat j_pitchDegrees, jfloat j_rollDegrees, jfloat j_verticalFovDegrees)
 {
     try {
         const auto& ref = ::djinni::objectFromHandleAddress<::MapCamera3dInterface>(nativeRef);
@@ -75,9 +154,20 @@ CJNIEXPORT void JNICALL Java_io_openmobilemaps_mapscore_shared_map_MapCamera3dIn
                            ::djinni::F32::toCpp(jniEnv, j_yawDegrees),
                            ::djinni::F32::toCpp(jniEnv, j_pitchDegrees),
                            ::djinni::F32::toCpp(jniEnv, j_rollDegrees),
-                           ::djinni::F32::toCpp(jniEnv, j_verticalFovDegrees),
-                           ::djinni::F32::toCpp(jniEnv, j_nearPlaneMeters),
-                           ::djinni::F32::toCpp(jniEnv, j_farPlaneMeters));
+                           ::djinni::F32::toCpp(jniEnv, j_verticalFovDegrees));
+    } JNI_TRANSLATE_EXCEPTIONS_RETURN(jniEnv, )
+}
+
+CJNIEXPORT void JNICALL Java_io_openmobilemaps_mapscore_shared_map_MapCamera3dInterface_00024CppProxy_native_1setPoseCameraWithProjection(JNIEnv* jniEnv, jobject /*this*/, jlong nativeRef, ::djinni_generated::NativeCoord::JniType j_position, jfloat j_yawDegrees, jfloat j_pitchDegrees, jfloat j_rollDegrees, jfloat j_verticalFovDegrees, jobject j_projectionMatrix)
+{
+    try {
+        const auto& ref = ::djinni::objectFromHandleAddress<::MapCamera3dInterface>(nativeRef);
+        ref->setPoseCameraWithProjection(::djinni_generated::NativeCoord::toCpp(jniEnv, j_position),
+                                         ::djinni::F32::toCpp(jniEnv, j_yawDegrees),
+                                         ::djinni::F32::toCpp(jniEnv, j_pitchDegrees),
+                                         ::djinni::F32::toCpp(jniEnv, j_rollDegrees),
+                                         ::djinni::F32::toCpp(jniEnv, j_verticalFovDegrees),
+                                         ::djinni::List<::djinni::F32>::toCpp(jniEnv, j_projectionMatrix));
     } JNI_TRANSLATE_EXCEPTIONS_RETURN(jniEnv, )
 }
 
@@ -87,6 +177,15 @@ CJNIEXPORT void JNICALL Java_io_openmobilemaps_mapscore_shared_map_MapCamera3dIn
         const auto& ref = ::djinni::objectFromHandleAddress<::MapCamera3dInterface>(nativeRef);
         ref->clearPoseCamera();
     } JNI_TRANSLATE_EXCEPTIONS_RETURN(jniEnv, )
+}
+
+CJNIEXPORT ::djinni_generated::NativeCoord::Boxed::JniType JNICALL Java_io_openmobilemaps_mapscore_shared_map_MapCamera3dInterface_00024CppProxy_native_1getPoseCameraPosition(JNIEnv* jniEnv, jobject /*this*/, jlong nativeRef)
+{
+    try {
+        const auto& ref = ::djinni::objectFromHandleAddress<::MapCamera3dInterface>(nativeRef);
+        auto r = ref->getPoseCameraPosition();
+        return ::djinni::release(::djinni::Optional<std::optional, ::djinni_generated::NativeCoord>::fromCpp(jniEnv, r));
+    } JNI_TRANSLATE_EXCEPTIONS_RETURN(jniEnv, 0 /* value doesn't matter */)
 }
 
 CJNIEXPORT void JNICALL Java_io_openmobilemaps_mapscore_shared_map_MapCamera3dInterface_00024CppProxy_native_1setCustomViewMatrix(JNIEnv* jniEnv, jobject /*this*/, jlong nativeRef, jobject j_viewMatrix)
@@ -119,6 +218,15 @@ CJNIEXPORT void JNICALL Java_io_openmobilemaps_mapscore_shared_map_MapCamera3dIn
         const auto& ref = ::djinni::objectFromHandleAddress<::MapCamera3dInterface>(nativeRef);
         ref->clearCustomProjectionMatrix();
     } JNI_TRANSLATE_EXCEPTIONS_RETURN(jniEnv, )
+}
+
+CJNIEXPORT jobject JNICALL Java_io_openmobilemaps_mapscore_shared_map_MapCamera3dInterface_00024CppProxy_native_1asMapCameraInterface(JNIEnv* jniEnv, jobject /*this*/, jlong nativeRef)
+{
+    try {
+        const auto& ref = ::djinni::objectFromHandleAddress<::MapCamera3dInterface>(nativeRef);
+        auto r = ref->asMapCameraInterface();
+        return ::djinni::release(::djinni_generated::NativeMapCameraInterface::fromCpp(jniEnv, r));
+    } JNI_TRANSLATE_EXCEPTIONS_RETURN(jniEnv, 0 /* value doesn't matter */)
 }
 
 } // namespace djinni_generated

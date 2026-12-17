@@ -8,13 +8,15 @@ import io.openmobilemaps.mapscore.shared.map.loader.LoaderInterface
 actual interface KMLoaderInterface
 {
 
-    actual fun loadTexture(url: String, etag: String?): KMTextureLoaderResult
+    actual fun loadTexture(url: String, etag: String?, generateMipmaps: Boolean, premultiplyAlpha: Boolean): KMTextureLoaderResult
 
     actual fun loadData(url: String, etag: String?): KMDataLoaderResult
 
-    actual fun loadTextureAsync(url: String, etag: String?): io.openmobilemaps.mapscore.kmp.KMFuture<KMTextureLoaderResult>
+    actual fun loadTextureAsync(url: String, etag: String?, generateMipmaps: Boolean, premultiplyAlpha: Boolean): io.openmobilemaps.mapscore.kmp.KMFuture<KMTextureLoaderResult>
 
     actual fun loadDataAsync(url: String, etag: String?): io.openmobilemaps.mapscore.kmp.KMFuture<KMDataLoaderResult>
+
+    actual fun hasCached(url: String): Boolean?
 
     actual fun cancel(url: String)
 }
@@ -22,8 +24,8 @@ actual interface KMLoaderInterface
 private class KMLoaderInterfacePlatformWrapper(internal val nativeHandle: LoaderInterface) : KMLoaderInterface
 {
 
-    override fun loadTexture(url: String, etag: String?): KMTextureLoaderResult {
-        val result = nativeHandle.loadTexture(url, etag?.let { it })
+    override fun loadTexture(url: String, etag: String?, generateMipmaps: Boolean, premultiplyAlpha: Boolean): KMTextureLoaderResult {
+        val result = nativeHandle.loadTexture(url, etag?.let { it }, generateMipmaps, premultiplyAlpha)
         return (result as io.openmobilemaps.mapscore.shared.map.loader.TextureLoaderResult).asKmp()
     }
 
@@ -32,14 +34,19 @@ private class KMLoaderInterfacePlatformWrapper(internal val nativeHandle: Loader
         return (result as io.openmobilemaps.mapscore.shared.map.loader.DataLoaderResult).asKmp()
     }
 
-    override fun loadTextureAsync(url: String, etag: String?): io.openmobilemaps.mapscore.kmp.KMFuture<KMTextureLoaderResult> {
-        val result = nativeHandle.loadTextureAsync(url, etag?.let { it })
+    override fun loadTextureAsync(url: String, etag: String?, generateMipmaps: Boolean, premultiplyAlpha: Boolean): io.openmobilemaps.mapscore.kmp.KMFuture<KMTextureLoaderResult> {
+        val result = nativeHandle.loadTextureAsync(url, etag?.let { it }, generateMipmaps, premultiplyAlpha)
         return (result as com.snapchat.djinni.Future<io.openmobilemaps.mapscore.shared.map.loader.TextureLoaderResult>).asKmp()
     }
 
     override fun loadDataAsync(url: String, etag: String?): io.openmobilemaps.mapscore.kmp.KMFuture<KMDataLoaderResult> {
         val result = nativeHandle.loadDataAsync(url, etag?.let { it })
         return (result as com.snapchat.djinni.Future<io.openmobilemaps.mapscore.shared.map.loader.DataLoaderResult>).asKmp()
+    }
+
+    override fun hasCached(url: String): Boolean? {
+        val result = nativeHandle.hasCached(url)
+        return result?.let { it }
     }
 
     override fun cancel(url: String) {
@@ -50,8 +57,8 @@ private class KMLoaderInterfacePlatformWrapper(internal val nativeHandle: Loader
 private class KMLoaderInterfacePlatformProxy(private val delegate: KMLoaderInterface) : LoaderInterface()
 {
 
-    override fun loadTexture(url: String, etag: String?): io.openmobilemaps.mapscore.shared.map.loader.TextureLoaderResult {
-        val result = delegate.loadTexture(url, etag?.let { it })
+    override fun loadTexture(url: String, etag: String?, generateMipmaps: Boolean, premultiplyAlpha: Boolean): io.openmobilemaps.mapscore.shared.map.loader.TextureLoaderResult {
+        val result = delegate.loadTexture(url, etag?.let { it }, generateMipmaps, premultiplyAlpha)
         return result.asPlatform()
     }
 
@@ -60,14 +67,19 @@ private class KMLoaderInterfacePlatformProxy(private val delegate: KMLoaderInter
         return result.asPlatform()
     }
 
-    override fun loadTextureAsync(url: String, etag: String?): com.snapchat.djinni.Future<io.openmobilemaps.mapscore.shared.map.loader.TextureLoaderResult> {
-        val result = delegate.loadTextureAsync(url, etag?.let { it })
+    override fun loadTextureAsync(url: String, etag: String?, generateMipmaps: Boolean, premultiplyAlpha: Boolean): com.snapchat.djinni.Future<io.openmobilemaps.mapscore.shared.map.loader.TextureLoaderResult> {
+        val result = delegate.loadTextureAsync(url, etag?.let { it }, generateMipmaps, premultiplyAlpha)
         return result.asPlatform()
     }
 
     override fun loadDataAsync(url: String, etag: String?): com.snapchat.djinni.Future<io.openmobilemaps.mapscore.shared.map.loader.DataLoaderResult> {
         val result = delegate.loadDataAsync(url, etag?.let { it })
         return result.asPlatform()
+    }
+
+    override fun hasCached(url: String): Boolean? {
+        val result = delegate.hasCached(url)
+        return result?.let { it }
     }
 
     override fun cancel(url: String) {

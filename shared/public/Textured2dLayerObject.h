@@ -23,6 +23,7 @@
 #include "RenderConfigInterface.h"
 #include "RenderObjectInterface.h"
 #include "Vec2D.h"
+#include <cstdint>
 #include <optional>
 #include "RasterShaderInterface.h"
 #include "AnimationInterface.h"
@@ -70,13 +71,27 @@ class Textured2dLayerObject : public LayerObjectInterface, public std::enable_sh
     void setPositions(const ::QuadCoord &coords);
 
     void setRectCoord(const ::RectCoord &rectCoord);
+    // Expand geometry and UVs together to preserve the mapping inside the original bounds.
     void setRectCoord(const ::RectCoord &rectCoord, double overlapFactor);
     void setPolygons(const std::vector<::PolygonCoord> &polygons, const ::RectCoord &textureBounds);
-    void setPolygons(const std::vector<::PolygonCoord> &polygons, const ::RectCoord &textureBounds, double overlapFactor);
+    void setPolygons(const std::vector<::PolygonCoord> &polygons, const ::RectCoord &textureBounds, double overlapFactor, bool terrainSkirts = true);
+    struct PreparedPolygonGeometry {
+        std::vector<float> vertices;
+        std::vector<uint16_t> indices;
+        Vec3D origin;
+        bool webMercator;
+    };
+    // CPU-only tessellation; safe to prepare before a visible tile's graphics transition.
+    PreparedPolygonGeometry preparePolygonGeometry(const std::vector<::PolygonCoord> &polygons,
+                                                    const ::RectCoord &textureBounds, double overlapFactor, bool terrainSkirts = true) const;
+    // Upload the prepared result with the render-pass change on the graphics thread.
+    void applyPolygonGeometry(const PreparedPolygonGeometry &geometry);
 
     void setAlpha(float alpha);
     
     void setStyle(const RasterShaderStyle &style);
+    // see RasterShaderInterface::setDrapedDepth (raster shaders only)
+    void setDrapedDepth(bool writesDepth, float toleranceMeters);
 
     std::shared_ptr<Quad2dInterface> getQuadObject();
 
@@ -87,14 +102,12 @@ class Textured2dLayerObject : public LayerObjectInterface, public std::enable_sh
     void loadTexture(const std::shared_ptr<RenderingContextInterface> &context,
                      const std::shared_ptr<TextureHolderInterface> &textureHolder);
 
-    void loadDualTexture(const std::shared_ptr<RenderingContextInterface> &context,
-                         const std::shared_ptr<TextureHolderInterface> &textureHolder,
-                         const std::shared_ptr<TextureHolderInterface> &elevationHolder);
-
     void loadTextures(const std::shared_ptr<RenderingContextInterface> &context,
                       const std::shared_ptr<TextureHolderInterface> &textureHolder,
-                      const std::shared_ptr<TextureHolderInterface> &lookupHolder,
-                      const std::shared_ptr<TextureHolderInterface> &elevationHolder);
+                      const std::shared_ptr<TextureHolderInterface> &lookupHolder);
+
+    // drapes the object onto the terrain height field (3d only), see set_terrain_displacement
+    void setTerrainDisplacement(bool enabled, float heightOffset);
 
     void removeTexture();
 
@@ -103,13 +116,16 @@ class Textured2dLayerObject : public LayerObjectInterface, public std::enable_sh
     std::shared_ptr<RenderObjectInterface> getRenderObject();
 
     std::shared_ptr<ShaderProgramInterface> getShader();
+    std::shared_ptr<RasterShaderInterface> getRasterShader() const { return rasterShader; }
 
     void beginAlphaAnimation(double startAlpha, double targetAlpha, int64_t duration);
     
     void beginStyleAnimation(RasterShaderStyle start, RasterShaderStyle target, int64_t duration);
 
   protected:
-    void setFrame(const ::Quad3dD &frame, const ::Vec3D & origin);
+    void setFrame(const ::Quad3dD &frame, const ::Vec3D & origin, bool webMercator,
+                  const RectD &textureCoordinates = RectD(0, 0, 1, 1));
+    void setPositions(const ::QuadCoord &coords, const RectD &textureCoordinates);
 
   private:
     std::shared_ptr<Quad2dInterface> quad;

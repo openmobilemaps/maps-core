@@ -58,11 +58,67 @@ stretchInstancedVertexShader(const VertexIn vertexIn [[stage_in]],
   return out;
 }
 
-fragment half4
+vertex StretchedInstancedVertexOut
+unitSphereStretchInstancedVertexShader(const VertexIn vertexIn [[stage_in]],
+                                      constant float4x4 &vpMatrix [[buffer(MC_GLOBAL_VP_MATRIX_BUFFER_INDEX)]],
+                                      constant packed_float3 *positions [[buffer(2)]],
+                                      constant float2 *scales [[buffer(3)]],
+                                      constant float *rotations [[buffer(4)]],
+                                      constant float4 *textureCoordinates [[buffer(5)]],
+                                      constant float *alphas [[buffer(6)]],
+                                      constant float4 &originOffset [[buffer(7)]],
+                                      constant float4 &origin [[buffer(MC_GLOBAL_ORIGIN_BUFFER_INDEX)]],
+                                      constant float &aspectRatio [[buffer(11)]],
+                                      uint instanceId [[instance_id]])
+{
+    const float3 anchor = positions[instanceId] + originOffset.xyz;
+    const float2 scale = scales[instanceId];
+    const float angle = rotations[instanceId] * M_PI_F / 180.0;
+    const float alpha = alphas[instanceId];
+    float4 clip;
+    bool visible = alpha > 0.0;
+    if (scale.x < 0.0) {
+        // Negative X scale marks icon-text-fit backgrounds whose glyphs are
+        // projected onto the local map plane. Match the text shader's basis.
+        const float3 normal = normalize(anchor + origin.xyz);
+        float3 east = cross(float3(0.0, 1.0, 0.0), normal);
+        if (dot(east, east) < 1e-18) east = cross(float3(0.0, 0.0, 1.0), normal);
+        east = normalize(east);
+        const float3 south = cross(east, normal);
+        const float2 local = float2(vertexIn.position.x * -scale.x,
+                                    -vertexIn.position.y * scale.y);
+        const float2 rotated = float2(local.x * cos(angle) - local.y * sin(angle),
+                                      local.x * sin(angle) + local.y * cos(angle));
+        const float3 world = anchor + normal * (1.0 / 6378137.0)
+                             + east * rotated.x + south * rotated.y;
+        clip = vpMatrix * float4(world, 1.0);
+        visible = visible && clip.w > 0.0;
+    } else {
+        float4 earthCenter = vpMatrix * float4(-origin.xyz, 1.0);
+        float4 screenPosition = vpMatrix * float4(anchor, 1.0);
+        earthCenter /= earthCenter.w;
+        screenPosition /= screenPosition.w;
+        visible = visible && screenPosition.z <= earthCenter.z;
+        const float2 quad = vertexIn.position.xy * scale;
+        const float2 rotated = float2(cos(angle) * quad.x - sin(angle) * quad.y / aspectRatio,
+                                      sin(angle) * quad.x * aspectRatio + cos(angle) * quad.y);
+        clip = float4(screenPosition.xy + rotated, 0.0, 1.0);
+    }
+    return StretchedInstancedVertexOut {
+        .position = visible ? clip : float4(-3.0, -3.0, -3.0, -3.0),
+        .uv = vertexIn.uv,
+        .texureCoordinates = textureCoordinates[instanceId],
+        .alpha = visible ? alpha : 0.0,
+        .stretchInfoIndex = instanceId
+    };
+}
+
+fragment FragmentOut
 stretchInstancedFragmentShader(StretchedInstancedVertexOut in [[stage_in]],
                                constant float *stretchInfos [[buffer(1)]],
                                texture2d<half> texture0 [[ texture(0)]],
-                               sampler textureSampler [[sampler(0)]])
+                               sampler textureSampler [[sampler(0)]],
+                               constant float4 &logDepth [[buffer(MC_GLOBAL_LOGARITHMIC_DEPTH_BUFFER_INDEX)]])
 {
   if (in.alpha == 0) {
     discard_fragment();
@@ -116,5 +172,5 @@ stretchInstancedFragmentShader(StretchedInstancedVertexOut in [[stage_in]],
   if (a == 0) {
     discard_fragment();
   }
-  return half4(color.r * a, color.g * a, color.b * a, a);
+  return fragmentOut(color * half(in.alpha), in.position, logDepth);
 }

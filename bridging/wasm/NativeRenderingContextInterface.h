@@ -28,7 +28,11 @@ struct NativeRenderingContextInterface : ::djinni::JsInterface<::RenderingContex
     static em::val getViewportSize(const CppType& self);
     static void setBackgroundColor(const CppType& self, const em::val& w_color);
     static void setCulling(const CppType& self, int32_t w_mode);
-    static void setupDrawFrame(const CppType& self, int64_t w_vpMatrix,const em::val& w_origin,double w_screenPixelAsRealMeterFactor);
+    static void setupDrawFrame(const CppType& self, int64_t w_vpMatrix,const em::val& w_origin,double w_screenPixelAsRealMeterFactor,const em::val& w_logarithmicDepthSettings);
+    static void prepareDepthTexture(const CppType& self);
+    static bool setDepthTestTarget(const CppType& self, const em::val& w_target);
+    static em::val getDepthSnapshotData(const CppType& self);
+    static em::val getDepthSnapshotSize(const CppType& self);
     static void preRenderStencilMask(const CppType& self);
     static void postRenderStencilMask(const CppType& self);
     static void clearStencilMask(const CppType& self, int32_t w_clearMask);
@@ -37,6 +41,8 @@ struct NativeRenderingContextInterface : ::djinni::JsInterface<::RenderingContex
     static em::val getCreateOffscreenRenderTarget(const CppType& self, const std::string& w_name);
     static void deleteOffscreenRenderTarget(const CppType& self, const std::string& w_name);
     static em::val getOffscreenRenderTargets(const CppType& self);
+    static em::val getCreateTerrainHeightFieldTarget(const CppType& self, const std::string& w_name,const em::val& w_size);
+    static void setTerrainHeightField(const CppType& self, const em::val& w_textures,const em::val& w_windows,float w_maximumHeight);
     static em::val asOpenGlRenderingContext(const CppType& self);
 
 };

@@ -96,4 +96,48 @@ namespace lut {
         s = interpolate(sinTable, info);
         c = interpolate(cosTable, info, false);
     }
+
+    // atan(exp(t)) for Web Mercator inverse latitude.
+    // For EPSG:3857, t = y * π / 20037508.34 ∈ [-π, π] (y in world bounds).
+    // Then atan(exp(t)) ∈ [atan(e^{-π}), atan(e^{π})] ≈ [0.04301, 1.52778] ⊂ (0, π/2).
+    // lat_deg = atanExp(t) * (360/π) - 90 ∈ [±85.051°].
+    // 1024 samples + Catmull-Rom: ~2e-9 rad (~2 cm of latitude). Linear would need ~4000
+    // entries for ~1 m, and ~1024 linear is ~15 m.
+    namespace {
+        constexpr int atanExpTableSize = 1024;
+        constexpr double atanExpTMin = -pi;
+        constexpr double atanExpTMax = pi;
+        constexpr double atanExpTSpan = atanExpTMax - atanExpTMin;
+        constexpr double atanExpInvStep = (atanExpTableSize - 1) / atanExpTSpan;
+        constexpr int atanExpPaddedSize = atanExpTableSize + 2; // nodes [-1, N]
+
+        std::array<double, atanExpPaddedSize> generateAtanExpTable() {
+            std::array<double, atanExpPaddedSize> table{};
+            const double step = atanExpTSpan / (atanExpTableSize - 1);
+            for (int i = -1; i <= atanExpTableSize; ++i) {
+                const double t = atanExpTMin + step * i;
+                table[i + 1] = std::atan(std::exp(t));
+            }
+            return table;
+        }
+
+        const auto atanExpTable = generateAtanExpTable();
+    }
+
+    inline double atanExp(double t) {
+        if (t <= atanExpTMin) {
+            return atanExpTable[1];
+        }
+        if (t >= atanExpTMax) {
+            return atanExpTable[atanExpTableSize];
+        }
+        const double indexF = (t - atanExpTMin) * atanExpInvStep;
+        int i = static_cast<int>(indexF);
+        if (i >= atanExpTableSize - 1) {
+            return atanExpTable[atanExpTableSize];
+        }
+        const double u = indexF - i;
+        // padded so table[i] is node i-1
+        return catmullRom(atanExpTable[i], atanExpTable[i + 1], atanExpTable[i + 2], atanExpTable[i + 3], u);
+    }
 }

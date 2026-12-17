@@ -27,6 +27,7 @@ public:
     void remove(const std::unordered_set<Tiled2dMapVersionedTileInfo> &tilesToRemove);
 
 private:
+    void notifyIfReady(const Tiled2dMapVersionedTileInfo &tile);
     const WeakActor<Tiled2dMapSourceReadyInterface> vectorSource;
 
     std::unordered_map<Tiled2dMapVersionedTileInfo, size_t> tileNotReadyCount;

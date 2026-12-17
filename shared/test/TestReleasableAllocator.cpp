@@ -4,7 +4,7 @@
 
 TEST_CASE("TestReleasableAllocator<float>") {
     size_t size;
-    std::unique_ptr<float> releasedData;
+    ReleasableBuffer<float> releasedData;
 
     // Create vec in scope to check that data survives after it is dropped
     {
@@ -33,7 +33,7 @@ TEST_CASE("TestReleasableAllocator<aggregate>") {
     };
 
     size_t size;
-    std::unique_ptr<TestAggregate> releasedData;
+    ReleasableBuffer<TestAggregate> releasedData;
 
     // Create vec in scope to check that releasedData survives after it is dropped
     {

@@ -34,6 +34,11 @@ private:
         ~JavaProxy();
 
         /*nullable*/ std::shared_ptr<::OpenGlRenderTargetInterface> asGlRenderTargetInterface() override;
+        void setCached(bool cached) override;
+        void invalidate() override;
+        bool needsRender() override;
+        void didRender() override;
+        /*nullable*/ std::shared_ptr<::TextureHolderInterface> getTexture(const ::Vec2I & size) override;
 
     private:
         friend ::djinni::JniInterface<::RenderTargetInterface, ::djinni_generated::NativeRenderTargetInterface>;
@@ -41,6 +46,11 @@ private:
 
     const ::djinni::GlobalRef<jclass> clazz { ::djinni::jniFindClass("io/openmobilemaps/mapscore/shared/graphics/RenderTargetInterface") };
     const jmethodID method_asGlRenderTargetInterface { ::djinni::jniGetMethodID(clazz.get(), "asGlRenderTargetInterface", "()Lio/openmobilemaps/mapscore/shared/graphics/OpenGlRenderTargetInterface;") };
+    const jmethodID method_setCached { ::djinni::jniGetMethodID(clazz.get(), "setCached", "(Z)V") };
+    const jmethodID method_invalidate { ::djinni::jniGetMethodID(clazz.get(), "invalidate", "()V") };
+    const jmethodID method_needsRender { ::djinni::jniGetMethodID(clazz.get(), "needsRender", "()Z") };
+    const jmethodID method_didRender { ::djinni::jniGetMethodID(clazz.get(), "didRender", "()V") };
+    const jmethodID method_getTexture { ::djinni::jniGetMethodID(clazz.get(), "getTexture", "(Lio/openmobilemaps/mapscore/shared/graphics/common/Vec2I;)Lio/openmobilemaps/mapscore/shared/graphics/objects/TextureHolderInterface;") };
 };
 
 } // namespace djinni_generated

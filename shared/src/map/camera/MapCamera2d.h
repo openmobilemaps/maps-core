@@ -15,6 +15,7 @@
 #include "CoordAnimation.h"
 #include "CoordinateConversionHelperInterface.h"
 #include "DoubleAnimation.h"
+#include "LogarithmicDepthSettings.h"
 #include "MapCameraInterface.h"
 #include "MapCameraListenerInterface.h"
 #include "MapCameraInertia.h"
@@ -90,6 +91,8 @@ class MapCamera2d : public MapCameraInterface,
     virtual std::vector<float> getVpMatrix() override;
 
     virtual ::Vec3D getOrigin() override;
+
+    virtual ::LogarithmicDepthSettings getLogarithmicDepthSettings() override;
 
     virtual std::optional<std::vector<double>> getLastVpMatrixD() override;
 

@@ -13,7 +13,9 @@
 #include "AnimationInterpolator.h"
 #include "Tiled2dMapTileInfo.h"
 #include "Vec2D.h"
+#include <algorithm>
 #include <atomic>
+#include <optional>
 
 class SymbolAnimationCoordinator {
 public:
@@ -22,8 +24,9 @@ public:
                                const double xTolerance,
                                const double yTolerance,
                                const int64_t animationDuration,
-                               const int64_t animationDelay):
-    interpolator(InterpolatorFunction::EaseInOut),
+                               const int64_t animationDelay,
+                               const InterpolatorFunction easing = InterpolatorFunction::EaseInOut):
+    interpolator(easing),
     coordinate(coordinate),
     zoomIdentifier(zoomIdentifier),
     xTolerance(xTolerance),
@@ -40,15 +43,37 @@ public:
     }
 
     float getIconAlpha(float targetAlpha, int64_t now) {
-        return internalGetAlpha(targetAlpha, now, lastIconAlpha, iconAnimationStart);
+        return internalGetAlpha(targetAlpha, now, iconAnimation);
     }
 
     float getStretchIconAlpha(float targetAlpha, int64_t now) {
-        return internalGetAlpha(targetAlpha, now, lastStretchIconAlpha, stretchIconAnimationStart);
+        return internalGetAlpha(targetAlpha, now, stretchIconAnimation);
     }
 
     float getTextAlpha(float targetAlpha, int64_t now) {
-        return internalGetAlpha(targetAlpha, now, lastTextAlpha, textAnimationStart);
+        return internalGetAlpha(targetAlpha, now, textAnimation);
+    }
+
+    void inheritAlphas(SymbolAnimationCoordinator &other, int64_t now, float factor = 1) {
+        const auto inherit = [&](AlphaAnimation &destination, AlphaAnimation &source) {
+            const float value = other.internalGetAlpha(source.target, now, source) * factor;
+            destination = {value, value, value, std::nullopt};
+        };
+        inherit(iconAnimation, other.iconAnimation);
+        inherit(stretchIconAnimation, other.stretchIconAnimation);
+        inherit(textAnimation, other.textAnimation);
+    }
+
+    void inheritVisibility(SymbolAnimationCoordinator &other, int64_t now, double iconOpacity, double textOpacity) {
+        inheritAlphas(other, now);
+        const auto normalize = [&](AlphaAnimation &animation, double opacity) {
+            const float value = opacity > 0 ? std::clamp(float(animation.value / opacity), 0.0f, 1.0f)
+                                            : other.isColliding() ? 0.0f : 1.0f;
+            animation = {value, value, value, std::nullopt};
+        };
+        normalize(iconAnimation, iconOpacity);
+        normalize(stretchIconAnimation, iconOpacity);
+        normalize(textAnimation, textOpacity);
     }
 
     bool isAnimating() {
@@ -65,19 +90,19 @@ public:
     }
 
     void stopIconAnimation() {
-        iconAnimationStart = 0;
+        iconAnimation = {iconAnimation.value, iconAnimation.value, iconAnimation.value, std::nullopt};
     }
 
     bool isIconAnimating() {
-        return iconAnimationStart != 0;
+        return iconAnimation.start.has_value();
     }
 
     bool isTextAnimating() {
-        return textAnimationStart != 0;
+        return textAnimation.start.has_value();
     }
 
     bool isStretchIconAnimating() {
-        return stretchIconAnimationStart != 0;
+        return stretchIconAnimation.start.has_value();
     }
 
     bool isUsed() {
@@ -127,14 +152,15 @@ private:
     const double xTolerance;
     const double yTolerance;
 
-    int64_t iconAnimationStart = 0;
-    float lastIconAlpha = 0;
-
-    int64_t stretchIconAnimationStart = 0;
-    float lastStretchIconAlpha = 0;
-
-    int64_t textAnimationStart = 0;
-    float lastTextAlpha = 0;
+    struct AlphaAnimation {
+        float from = 0;
+        float target = 0;
+        float value = 0;
+        std::optional<int64_t> start;
+    };
+    AlphaAnimation iconAnimation;
+    AlphaAnimation stretchIconAnimation;
+    AlphaAnimation textAnimation;
 
     std::atomic_int usageCount = 0;
     std::atomic_int cacheCount = 0;
@@ -147,23 +173,27 @@ private:
     const int64_t animationDelay;
     bool animationsEnabled = true;
 
-    float internalGetAlpha(float targetAlpha, int64_t now, float &lastAlpha, int64_t &animationStart) {
-        if (animationDuration == 0) {
+    float internalGetAlpha(float targetAlpha, int64_t now, AlphaAnimation &animation) {
+        if (animationDuration <= 0 || !animationsEnabled) {
+            animation = {targetAlpha, targetAlpha, targetAlpha, std::nullopt};
             return targetAlpha;
         }
-        if (lastAlpha != targetAlpha) {
-            if (animationStart == 0) {
-                animationStart = now + animationDelay;
-            }
-            float progress = animationsEnabled ? std::min(double(std::max(now - animationStart, (int64_t)0)) / animationDuration, 1.0) : 1.0;
+        // Sample the previous target before retargeting, including when no frame was drawn in between.
+        if (animation.start) {
+            const double progress = std::clamp(double(now - *animation.start) / animationDuration, 0.0, 1.0);
+            animation.value = animation.from + (animation.target - animation.from) * interpolator.interpolate(progress);
             if (progress == 1.0) {
-                animationStart = 0;
-                lastAlpha = targetAlpha;
-                return targetAlpha;
+                animation.value = animation.target;
+                animation.start.reset();
             }
-            return lastAlpha + (targetAlpha - lastAlpha) * interpolator.interpolate(progress);
         }
-        animationStart = 0;
-        return targetAlpha;
+        if (animation.target != targetAlpha) {
+            animation.from = animation.value;
+            animation.target = targetAlpha;
+            animation.start = animation.value != targetAlpha
+                                  ? std::optional<int64_t>(now + std::max<int64_t>(animationDelay, 0))
+                                  : std::nullopt;
+        }
+        return animation.value;
     }
 };

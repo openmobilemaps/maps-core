@@ -53,6 +53,13 @@ struct MemberFunctionWrapper {
     MessageDiagnostics diagnostics;
 
     MemberFunctionWrapper(MemberFn memberFn, uint64_t identifier, MessageDiagnostics diagnostics) : memberFn(memberFn), identifier(identifier), diagnostics(diagnostics) {}
+
+    // replaceNewest compares identifiers only, not arguments. Senders whose messages must not
+    // replace each other although they call the same member function (e.g. several tile sources
+    // notifying one listener) mix a key such as their source name into the identifier.
+    MemberFunctionWrapper withDuplicationKey(uint64_t key) const {
+        return MemberFunctionWrapper(memberFn, identifier ^ (key + 0x9e3779b97f4a7c15ULL + (identifier << 6) + (identifier >> 2)), diagnostics);
+    }
 };
 
 #define TO_STRING_IMPL(x) #x

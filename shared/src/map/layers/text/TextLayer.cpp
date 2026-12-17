@@ -119,14 +119,18 @@ void TextLayer::resume() {
 }
 
 void TextLayer::hide() {
-    isHidden = true;
+    if (isHidden.exchange(true)) {
+        return;
+    }
     auto mapInterface = this->mapInterface;
     if (mapInterface)
         mapInterface->invalidate();
 }
 
 void TextLayer::show() {
-    isHidden = false;
+    if (!isHidden.exchange(false)) {
+        return;
+    }
     auto mapInterface = this->mapInterface;
     if (mapInterface)
         mapInterface->invalidate();

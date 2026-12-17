@@ -7,4 +7,7 @@ typedef NS_ENUM(NSInteger, MCBlendMode)
 {
     MCBlendModeNORMAL = 0,
     MCBlendModeMULTIPLY = 1,
+    MCBlendModeSCREEN = 2,
+    MCBlendModeDARKEN = 3,
+    MCBlendModeLIGHTEN = 4,
 };

@@ -11,6 +11,7 @@
 #import "MCLayerReadyState+Private.h"
 #import "MCMapCamera3dMode+Private.h"
 #import "MCRectCoord+Private.h"
+#import "MCTavIndexInterface+Private.h"
 #import "MCVec3D+Private.h"
 #include <exception>
 #include <stdexcept>
@@ -34,6 +35,12 @@ static_assert(__has_feature(objc_arc), "Djinni requires ARC to be enabled for th
         _cppRefHandle.assign(cppRef);
     }
     return self;
+}
+
+- (void)setLayerAttached:(BOOL)attached {
+    try {
+        _cppRefHandle.get()->setLayerAttached(::djinni::Bool::toCpp(attached));
+    } DJINNI_TRANSLATE_EXCEPTIONS()
 }
 
 - (void)onVisibleBoundsChanged:(nonnull MCRectCoord *)visibleBounds
@@ -121,6 +128,12 @@ static_assert(__has_feature(objc_arc), "Djinni requires ARC to be enabled for th
 - (void)setTileLoadingPaused:(BOOL)paused {
     try {
         _cppRefHandle.get()->setTileLoadingPaused(::djinni::Bool::toCpp(paused));
+    } DJINNI_TRANSLATE_EXCEPTIONS()
+}
+
+- (void)setTileAvailability:(nullable MCTavIndexInterface *)availability {
+    try {
+        _cppRefHandle.get()->setTileAvailability(::djinni::Optional<std::optional, ::djinni_generated::TavIndexInterface>::toCpp(availability));
     } DJINNI_TRANSLATE_EXCEPTIONS()
 }
 

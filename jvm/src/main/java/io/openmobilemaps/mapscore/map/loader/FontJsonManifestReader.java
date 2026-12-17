@@ -33,10 +33,11 @@ class FontJsonManifestReader {
         var common = object.required("common");
         var lineHeight = common.required("lineHeight").asDouble();
         var base = common.required("base").asDouble();
-        var imageSize = common.required("scaleW").asDouble(); // XXX: really ignore scaleH?
+        var imageWidth = common.required("scaleW").asDouble();
+        var imageHeight = common.required("scaleH").asDouble();
 
         var fontWrapper =
-                new FontWrapper(name, lineHeight / size, base / size, new Vec2D(imageSize, imageSize), size, distanceRange);
+                new FontWrapper(name, lineHeight / size, base / size, new Vec2D(imageWidth, imageHeight), size, distanceRange);
 
         var chars = object.required("chars");
         var glyphs = new ArrayList<FontGlyph>();
@@ -50,10 +51,10 @@ class FontJsonManifestReader {
                 var t0 = glyphEntry.required("y").asDouble();
                 var t1 = t0 + height;
 
-                s0 = s0 / imageSize;
-                s1 = s1 / imageSize;
-                t0 = t0 / imageSize;
-                t1 = t1 / imageSize;
+                s0 = s0 / imageWidth;
+                s1 = s1 / imageWidth;
+                t0 = t0 / imageHeight;
+                t1 = t1 / imageHeight;
 
                 var bearing =
                         new Vec2D(

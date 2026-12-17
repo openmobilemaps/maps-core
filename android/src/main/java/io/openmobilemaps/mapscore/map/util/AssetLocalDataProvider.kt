@@ -84,8 +84,8 @@ open class AssetLocalDataProvider(
                 Log.e(AssetLocalDataProvider::class.java.canonicalName, e.localizedMessage, e)
                 null
             }
-            val result = texture?.let { TextureLoaderResult(it, null, LoaderStatus.OK, null) }
-                ?: TextureLoaderResult(null, null, LoaderStatus.ERROR_OTHER, null)
+            val result = texture?.let { TextureLoaderResult(it, null, LoaderStatus.OK, null, null) }
+                ?: TextureLoaderResult(null, null, LoaderStatus.ERROR_OTHER, null, null)
             resultPromise.setValue(result)
         }
 
@@ -110,8 +110,8 @@ open class AssetLocalDataProvider(
                 Log.e(AssetLocalDataProvider::class.java.canonicalName, e.localizedMessage, e)
                 null
             }
-            val result = spriteJson?.let { DataLoaderResult(spriteJson, null, LoaderStatus.OK, null) }
-                ?: DataLoaderResult(null, null, LoaderStatus.ERROR_OTHER, null)
+            val result = spriteJson?.let { DataLoaderResult(spriteJson, null, LoaderStatus.OK, null, null) }
+                ?: DataLoaderResult(null, null, LoaderStatus.ERROR_OTHER, null, null)
             resultPromise.setValue(result)
         }
 
@@ -126,7 +126,8 @@ open class AssetLocalDataProvider(
                     null,
                     null,
                     LoaderStatus.ERROR_404,
-                    "No geoJson provided in AssetLocalDataProvider!"
+                    "No geoJson provided in AssetLocalDataProvider!",
+                    null
                 )
             )
         }.future

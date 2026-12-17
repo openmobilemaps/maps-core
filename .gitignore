@@ -89,3 +89,6 @@ DerivedData/
 compile_commands.json
 
 cmake-build-test
+
+# URL cache written by omm-render runs
+ch.openmobilemaps.urlcache/

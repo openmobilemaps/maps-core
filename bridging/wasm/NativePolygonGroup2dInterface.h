@@ -23,7 +23,10 @@ struct NativePolygonGroup2dInterface : ::djinni::JsInterface<::PolygonGroup2dInt
 
     static em::val cppProxyMethods();
 
+    static em::val getGeometry(const CppType& self);
+    static void setGeometry(const CppType& self, const em::val& w_geometry);
     static void setVertices(const CppType& self, const em::val& w_vertices,const em::val& w_indices,const em::val& w_origin);
+    static void setTerrainDisplacement(const CppType& self, bool w_enabled,float w_heightOffset);
     static em::val asGraphicsObject(const CppType& self);
     static em::val asMaskingObject(const CppType& self);
 

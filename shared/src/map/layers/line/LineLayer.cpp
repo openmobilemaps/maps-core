@@ -12,8 +12,10 @@
 #include "GraphicsObjectInterface.h"
 #include "LambdaTask.h"
 #include "LineHelper.h"
+#include "Tiled2dMapElevationProvider.h"
 #include "LineStyle.h"
 #include "MapCameraInterface.h"
+#include "MapCamera3d.h"
 #include "MapInterface.h"
 #include "RenderObject.h"
 #include "RenderPass.h"
@@ -65,7 +67,7 @@ void LineLayer::remove(const std::shared_ptr<LineInfoInterface> &line) {
                 auto scheduler = mapInterface->getScheduler();
                 if (scheduler) {
                     scheduler->addTask(std::make_shared<LambdaTask>(
-                            TaskConfig("IconLayer_clearLine", 0, TaskPriority::NORMAL, ExecutionEnvironment::GRAPHICS),
+                            TaskConfig("LineLayer_clearLine", 0, TaskPriority::NORMAL, ExecutionEnvironment::GRAPHICS),
                             [linePtr] {
                                 if (linePtr) {
                                     linePtr->getLineObject()->clear();
@@ -104,20 +106,7 @@ void LineLayer::add(const std::shared_ptr<LineInfoInterface> &line) {
     lineObject->setStyle(lineStyle);
     bool isAnimatedLineStyle = std::abs(lineStyle.dashAnimationSpeed) > std::numeric_limits<float>::epsilon();
 
-    bool is3d = mapInterface->is3d();
-
-    auto origin = Vec3D(0.0, 0.0, 0.0);
-    const auto& coords = line->getCoordinates();
-
-    if(coords.size() > 0) {
-        Coord renderCoord = mapInterface->getCoordinateConverterHelper()->convertToRenderSystem(coords[0]);
-        double x = is3d ? renderCoord.z * sin(renderCoord.y) * cos(renderCoord.x) : renderCoord.x;
-        double y = is3d ? renderCoord.z * cos(renderCoord.y) : renderCoord.y;
-        double z = is3d ? -renderCoord.z * sin(renderCoord.y) * sin(renderCoord.x) : 0.0;
-        origin = Vec3D(x,y,z);
-    }
-
-    lineObject->setPositions(coords, origin);
+    lineObject->setPositions(line->getCoordinates());
 
     std::weak_ptr<LineLayer> weakSelfPtr = std::dynamic_pointer_cast<LineLayer>(shared_from_this());
     scheduler->addTask(std::make_shared<LambdaTask>(
@@ -131,6 +120,7 @@ void LineLayer::add(const std::shared_ptr<LineInfoInterface> &line) {
     {
         std::lock_guard<std::recursive_mutex> lock(linesMutex);
         lines.push_back(std::make_pair(line, lineObject));
+        terrainRevision.reset();
         if (isAnimatedLineStyle) {
             animatedLineStyleIds.insert(line->getIdentifier());
             hasAnimatedLineStyles = true;
@@ -228,6 +218,28 @@ void LineLayer::update() {
 
         auto camera = mapInterface->getCamera();
         if (camera) {
+            const auto camera3d = std::dynamic_pointer_cast<MapCamera3d>(camera);
+            const auto revision = camera3d ? camera3d->terrainElevationRevision() : 0;
+            std::lock_guard<std::recursive_mutex> lock(linesMutex);
+            bool refreshTerrain = terrainRevision != revision;
+            if (camera3d) {
+                const auto renderState = camera3d->getRenderState();
+                if (renderState && renderState->viewportSize.y > 0) {
+                    LineTerrainView view{{}, renderState->origin, static_cast<float>(renderState->viewportSize.y),
+                                         static_cast<float>(renderState->scalingFactor)};
+                    std::copy(renderState->viewProjectionMatrix.begin(), renderState->viewProjectionMatrix.end(), view.vp.begin());
+                    for (const auto &line : lines) refreshTerrain |= line.second->updateTerrainView(view);
+                }
+            }
+            if (camera3d && refreshTerrain) {
+                const auto elevationTiles = camera3d->terrainElevationTiles();
+                for (const auto &line : lines) {
+                    line.second->updateTerrain(elevationTiles);
+                    const auto graphics = line.second->getLineObject();
+                    if (!graphics->isReady()) graphics->setup(mapInterface->getRenderingContext());
+                }
+                terrainRevision = revision;
+            }
             auto cameraZoom = camera->getZoom();
 
             auto zoomIdentifier = std::max(0.0, std::round(log(500000000.0 * 1.0 / cameraZoom) / log(2) * 100) / 100);
@@ -238,6 +250,8 @@ void LineLayer::update() {
 
             for (auto const &line: lines) {
                 line.second->setScalingFactor(scalingFactor);
+                const auto graphics = line.second->getLineObject();
+                if (!graphics->isReady()) graphics->setup(mapInterface->getRenderingContext());
             }
         }
     }
@@ -254,6 +268,7 @@ std::vector<std::shared_ptr<::RenderPassInterface>> LineLayer::buildRenderPasses
 
 void LineLayer::onAdded(const std::shared_ptr<MapInterface> &mapInterface, int32_t layerIndex) {
     this->mapInterface = mapInterface;
+    terrainRevision.reset();
     {
         std::lock_guard<std::recursive_mutex> lock(addingQueueMutex);
         for (auto const &line : addingQueue) {
@@ -283,7 +298,7 @@ void LineLayer::pause() {
         line.second->getLineObject()->pause();
     }
     if (mask) {
-        mask->asGraphicsObject()->clear();
+        mask->asGraphicsObject()->pause();
     }
 }
 
@@ -298,18 +313,22 @@ void LineLayer::resume() {
         line.second->getLineObject()->resume(renderingContext);
     }
     if (maskGraphicsObject && !maskGraphicsObject->isReady()) {
-        maskGraphicsObject->setup(renderingContext);
+        maskGraphicsObject->resume(renderingContext);
     }
 }
 
 void LineLayer::hide() {
-    isHidden = true;
+    if (isHidden.exchange(true)) {
+        return;
+    }
     if (mapInterface)
         mapInterface->invalidate();
 }
 
 void LineLayer::show() {
-    isHidden = false;
+    if (!isHidden.exchange(false)) {
+        return;
+    }
     if (mapInterface)
         mapInterface->invalidate();
 }

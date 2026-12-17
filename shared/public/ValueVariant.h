@@ -12,6 +12,7 @@
 
 #include "Color.h"
 #include "FormattedStringEntry.h"
+#include <cmath>
 #include <iomanip>
 #include <sstream>
 #include <string>
@@ -62,8 +63,14 @@ inline bool operator==(const ValueVariant &lhs, const ValueVariant &rhs) {
     );
 };
 
+// Preserve C++17's type-sensitive inequality instead of C++20's rewrite through
+// the coercing equality overload above.
+inline bool operator!=(const ValueVariant &lhs, const ValueVariant &rhs) {
+    return std::operator!=(lhs, rhs);
+}
+
 const static auto valueVariantToStringVisitor =
-    overloaded{[](const std::string &val) { return val; },
+    overloaded{[](std::string val) { return val; },
                [](double val) {
                    // strip all decimal places
                    return std::to_string((int64_t)val);
@@ -71,16 +78,18 @@ const static auto valueVariantToStringVisitor =
                [](int64_t val) { return std::to_string(val); },
                [](bool val) { return val ? std::string("true") : std::string("false"); },
                [](const Color &val) {
+                   // matches upstream's rgba(r,g,b,a) to-string convention: r/g/b as 0-255 ints,
+                   // a as-is (default stream formatting already trims trailing zeros, e.g. 1 -> "1").
+                   auto channel = [](float c) { return std::to_string((int) std::lround(c * 255.0f)); };
                    std::stringstream stream;
-                   stream << "#" << std::hex << ((uint8_t)(val.r * 255)) << ((uint8_t)(val.g * 255)) << ((uint8_t)(val.b * 255))
-                          << ((uint8_t)(val.a * 255));
+                   stream << "rgba(" << channel(val.r) << "," << channel(val.g) << "," << channel(val.b) << "," << val.a << ")";
                    return stream.str();
                },
                [](const std::vector<float> &val) {
                    std::stringstream stream;
                    stream << std::setprecision(4) << "[";
                    for (auto iter = val.begin(); iter != val.end(); iter++) {
-                       stream << *iter << (iter + 1 == val.end() ? "]" : ", ");
+                       stream << *iter << (iter + 1 == val.end() ? "]" : ",");
                    }
                    return stream.str();
                },
@@ -88,7 +97,7 @@ const static auto valueVariantToStringVisitor =
                    std::stringstream stream;
                    stream << "[";
                    for (auto iter = val.begin(); iter != val.end(); iter++) {
-                       stream << *iter << (iter + 1 == val.end() ? "]" : ", ");
+                       stream << "\"" << *iter << "\"" << (iter + 1 == val.end() ? "]" : ",");
                    }
                    return stream.str();
                },

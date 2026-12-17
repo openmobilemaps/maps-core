@@ -26,6 +26,14 @@ public:
 
     void onRasterTilesUpdated(const std::string &layerName, VectorSet<Tiled2dMapRasterTileInfo> currentTileInfos) override;
 
+    void setElevationProvider(const std::shared_ptr<Tiled2dMapElevationProvider> &elevationProvider) override;
+
+    void onTerrainDisplacementChanged() override;
+
+    bool update() override;
+
+    LayerReadyState isReadyToRenderOffscreen() override;
+
     virtual void updateLayerDescription(std::shared_ptr<VectorLayerDescription> layerDescription,
                                         int32_t legacyIndex,
                                         bool needsTileReplace) override;
@@ -33,6 +41,8 @@ public:
     virtual void reloadLayerContent(const std::vector<std::tuple<std::shared_ptr<VectorLayerDescription>, int32_t>> &descriptionLayerIndexPairs) override;
 
 protected:
+    int maskSubdivisionFactorFor(const Tiled2dMapTileInfo &tile) const override;
+
     void onTileCompletelyReady(const Tiled2dMapVersionedTileInfo &tileInfo) override;
 
 private:
@@ -41,4 +51,5 @@ private:
     const std::shared_ptr<VectorLayerDescription> layerDescription;
     const WeakActor<Tiled2dMapRasterSource> rasterSource;
     const double dpFactor = 1.0;
+    std::unordered_map<Tiled2dMapVersionedTileInfo, std::vector<PolygonCoord>> rasterTileMasksToApply;
 };

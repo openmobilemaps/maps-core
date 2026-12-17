@@ -9,6 +9,8 @@ namespace djinni_generated {
 
 em::val NativeLineGroupShaderInterface::cppProxyMethods() {
     static const em::val methods = em::val::array(std::vector<std::string> {
+        "setGradient",
+        "setLineTrim",
         "setStyles",
         "setDashingScaleFactor",
         "asShaderProgramInterface",
@@ -16,6 +18,22 @@ em::val NativeLineGroupShaderInterface::cppProxyMethods() {
     return methods;
 }
 
+void NativeLineGroupShaderInterface::setGradient(const CppType& self, const em::val& w_colors) {
+    try {
+        self->setGradient(::djinni_generated::NativeSharedBytes::toCpp(w_colors));
+    }
+    catch(const std::exception& e) {
+        return ::djinni::ExceptionHandlingTraits<void>::handleNativeException(e);
+    }
+}
+void NativeLineGroupShaderInterface::setLineTrim(const CppType& self, const em::val& w_properties) {
+    try {
+        self->setLineTrim(::djinni_generated::NativeSharedBytes::toCpp(w_properties));
+    }
+    catch(const std::exception& e) {
+        return ::djinni::ExceptionHandlingTraits<void>::handleNativeException(e);
+    }
+}
 void NativeLineGroupShaderInterface::setStyles(const CppType& self, const em::val& w_styles) {
     try {
         self->setStyles(::djinni_generated::NativeSharedBytes::toCpp(w_styles));
@@ -46,6 +64,8 @@ EMSCRIPTEN_BINDINGS(_line_group_shader_interface) {
     em::class_<::LineGroupShaderInterface>("LineGroupShaderInterface")
         .smart_ptr<std::shared_ptr<::LineGroupShaderInterface>>("LineGroupShaderInterface")
         .function("nativeDestroy", &NativeLineGroupShaderInterface::nativeDestroy)
+        .function("setGradient", NativeLineGroupShaderInterface::setGradient)
+        .function("setLineTrim", NativeLineGroupShaderInterface::setLineTrim)
         .function("setStyles", NativeLineGroupShaderInterface::setStyles)
         .function("setDashingScaleFactor", NativeLineGroupShaderInterface::setDashingScaleFactor)
         .function("asShaderProgramInterface", NativeLineGroupShaderInterface::asShaderProgramInterface)

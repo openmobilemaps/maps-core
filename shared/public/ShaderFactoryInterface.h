@@ -4,6 +4,7 @@
 #pragma once
 
 #include <memory>
+#include <optional>
 
 class AlphaInstancedShaderInterface;
 class AlphaShaderInterface;
@@ -11,6 +12,7 @@ class ColorCircleShaderInterface;
 class ColorShaderInterface;
 class ElevationInterpolationShaderInterface;
 class LineGroupShaderInterface;
+class MeshLitShaderInterface;
 class PolygonGroupShaderInterface;
 class PolygonPatternGroupShaderInterface;
 class RasterShaderInterface;
@@ -18,6 +20,7 @@ class SkySphereShaderInterface;
 class SphereEffectShaderInterface;
 class StretchInstancedShaderInterface;
 class StretchShaderInterface;
+class TerrainHeightFieldBlitShaderInterface;
 class TextInstancedShaderInterface;
 class TextShaderInterface;
 
@@ -53,6 +56,11 @@ public:
 
     virtual /*not-null*/ std::shared_ptr<PolygonGroupShaderInterface> createPolygonGroupShader(bool isStriped, bool unitSphere) = 0;
 
+    /** Extruded polygons use height/base style slots and write depth. Mode is fixed at creation. */
+    virtual /*not-null*/ std::shared_ptr<PolygonGroupShaderInterface> createPolygonExtrusionGroupShader(bool unitSphere) = 0;
+
+    virtual /*not-null*/ std::shared_ptr<PolygonGroupShaderInterface> createPolygonExtrusionPatternGroupShader(bool unitSphere) = 0;
+
     virtual /*not-null*/ std::shared_ptr<PolygonPatternGroupShaderInterface> createPolygonPatternGroupShader(bool fadeInPattern, bool unitSphere) = 0;
 
     virtual /*not-null*/ std::shared_ptr<TextShaderInterface> createTextShader() = 0;
@@ -67,11 +75,31 @@ public:
 
     virtual /*not-null*/ std::shared_ptr<RasterShaderInterface> createQuadTessellatedShader() = 0;
 
+    virtual /*not-null*/ std::shared_ptr<RasterShaderInterface> createQuadTessellatedDisplacedShader() = 0;
+
+    /**
+     * Solid colour on displaced tessellated quads (the vertex stage of
+     * create_quad_tessellated_displaced_shader). Fragments are pushed away from the camera by the
+     * draped depth tolerance so that layers draped on the same surface win the depth test; used for
+     * the terrain-following background of a vector style.
+     */
+    virtual /*not-null*/ std::shared_ptr<ColorShaderInterface> createQuadTessellatedDisplacedColorShader() = 0;
+
+    virtual /*not-null*/ std::shared_ptr<RasterShaderInterface> createRasterSamplingVisualizationShader() = 0;
+
+    virtual /*not-null*/ std::shared_ptr<RasterShaderInterface> createUnitSphereRasterSamplingVisualizationShader() = 0;
+
+    virtual /*not-null*/ std::shared_ptr<RasterShaderInterface> createQuadTessellatedSamplingVisualizationShader() = 0;
+
+    virtual /*not-null*/ std::shared_ptr<RasterShaderInterface> createQuadTessellatedDisplacedSamplingVisualizationShader() = 0;
+
     virtual /*not-null*/ std::shared_ptr<StretchShaderInterface> createStretchShader() = 0;
 
     virtual /*not-null*/ std::shared_ptr<StretchInstancedShaderInterface> createStretchInstancedShader(bool unitSphere) = 0;
 
     virtual /*not-null*/ std::shared_ptr<ColorShaderInterface> createIcosahedronColorShader() = 0;
+
+    virtual /*not-null*/ std::shared_ptr<MeshLitShaderInterface> createMeshLitShader() = 0;
 
     virtual /*not-null*/ std::shared_ptr<SphereEffectShaderInterface> createSphereEffectShader() = 0;
 
@@ -80,4 +108,10 @@ public:
     virtual /*not-null*/ std::shared_ptr<SkySphereShaderInterface> createSkySphereLocalShader() = 0;
 
     virtual /*not-null*/ std::shared_ptr<ElevationInterpolationShaderInterface> createElevationInterpolationShader() = 0;
+
+    /**
+     * Blits raster-dem tiles into the shared float height field (see TerrainHeightField). Null when
+     * the backend has no float render targets; draped objects then stay on the sphere.
+     */
+    virtual /*nullable*/ std::shared_ptr<TerrainHeightFieldBlitShaderInterface> createTerrainHeightFieldBlitShader() = 0;
 };

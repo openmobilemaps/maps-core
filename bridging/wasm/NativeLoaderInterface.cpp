@@ -14,15 +14,18 @@ em::val NativeLoaderInterface::cppProxyMethods() {
         "loadData",
         "loadTextureAsync",
         "loadDataAsync",
+        "hasCached",
         "cancel",
     });
     return methods;
 }
 
-em::val NativeLoaderInterface::loadTexture(const CppType& self, const std::string& w_url,const em::val& w_etag) {
+em::val NativeLoaderInterface::loadTexture(const CppType& self, const std::string& w_url,const em::val& w_etag,bool w_generateMipmaps,bool w_premultiplyAlpha) {
     try {
         auto r = self->loadTexture(::djinni::String::toCpp(w_url),
-                    ::djinni::Optional<std::optional, ::djinni::String>::toCpp(w_etag));
+                    ::djinni::Optional<std::optional, ::djinni::String>::toCpp(w_etag),
+                    ::djinni::Bool::toCpp(w_generateMipmaps),
+                    ::djinni::Bool::toCpp(w_premultiplyAlpha));
         return ::djinni_generated::NativeTextureLoaderResult::fromCpp(r);
     }
     catch(const std::exception& e) {
@@ -39,10 +42,12 @@ em::val NativeLoaderInterface::loadData(const CppType& self, const std::string& 
         return ::djinni::ExceptionHandlingTraits<::djinni_generated::NativeDataLoaderResult>::handleNativeException(e);
     }
 }
-em::val NativeLoaderInterface::loadTextureAsync(const CppType& self, const std::string& w_url,const em::val& w_etag) {
+em::val NativeLoaderInterface::loadTextureAsync(const CppType& self, const std::string& w_url,const em::val& w_etag,bool w_generateMipmaps,bool w_premultiplyAlpha) {
     try {
         auto r = self->loadTextureAsync(::djinni::String::toCpp(w_url),
-                         ::djinni::Optional<std::optional, ::djinni::String>::toCpp(w_etag));
+                         ::djinni::Optional<std::optional, ::djinni::String>::toCpp(w_etag),
+                         ::djinni::Bool::toCpp(w_generateMipmaps),
+                         ::djinni::Bool::toCpp(w_premultiplyAlpha));
         return ::djinni::FutureAdaptor<::djinni_generated::NativeTextureLoaderResult>::fromCpp(std::move(r));
     }
     catch(const std::exception& e) {
@@ -57,6 +62,15 @@ em::val NativeLoaderInterface::loadDataAsync(const CppType& self, const std::str
     }
     catch(const std::exception& e) {
         return ::djinni::ExceptionHandlingTraits<::djinni::FutureAdaptor<::djinni_generated::NativeDataLoaderResult>>::handleNativeException(e);
+    }
+}
+em::val NativeLoaderInterface::hasCached(const CppType& self, const std::string& w_url) {
+    try {
+        auto r = self->hasCached(::djinni::String::toCpp(w_url));
+        return ::djinni::Optional<std::optional, ::djinni::Bool>::fromCpp(r);
+    }
+    catch(const std::exception& e) {
+        return ::djinni::ExceptionHandlingTraits<::djinni::Optional<std::optional, ::djinni::Bool>>::handleNativeException(e);
     }
 }
 void NativeLoaderInterface::cancel(const CppType& self, const std::string& w_url) {
@@ -76,6 +90,7 @@ EMSCRIPTEN_BINDINGS(_loader_interface) {
         .function("loadData", NativeLoaderInterface::loadData)
         .function("loadTextureAsync", NativeLoaderInterface::loadTextureAsync)
         .function("loadDataAsync", NativeLoaderInterface::loadDataAsync)
+        .function("hasCached", NativeLoaderInterface::hasCached)
         .function("cancel", NativeLoaderInterface::cancel)
         ;
 }

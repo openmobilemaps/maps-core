@@ -33,6 +33,18 @@ static_assert(__has_feature(objc_arc), "Djinni requires ARC to be enabled for th
     return self;
 }
 
+- (void)setGradient:(nonnull MCSharedBytes *)colors {
+    try {
+        _cppRefHandle.get()->setGradient(::djinni_generated::SharedBytes::toCpp(colors));
+    } DJINNI_TRANSLATE_EXCEPTIONS()
+}
+
+- (void)setLineTrim:(nonnull MCSharedBytes *)properties {
+    try {
+        _cppRefHandle.get()->setLineTrim(::djinni_generated::SharedBytes::toCpp(properties));
+    } DJINNI_TRANSLATE_EXCEPTIONS()
+}
+
 - (void)setStyles:(nonnull MCSharedBytes *)styles {
     try {
         _cppRefHandle.get()->setStyles(::djinni_generated::SharedBytes::toCpp(styles));
@@ -61,6 +73,18 @@ class LineGroupShaderInterface::ObjcProxy final
     friend class ::djinni_generated::LineGroupShaderInterface;
 public:
     using ObjcProxyBase::ObjcProxyBase;
+    void setGradient(const ::SharedBytes & c_colors) override
+    {
+        @autoreleasepool {
+            [djinni_private_get_proxied_objc_object() setGradient:(::djinni_generated::SharedBytes::fromCpp(c_colors))];
+        }
+    }
+    void setLineTrim(const ::SharedBytes & c_properties) override
+    {
+        @autoreleasepool {
+            [djinni_private_get_proxied_objc_object() setLineTrim:(::djinni_generated::SharedBytes::fromCpp(c_properties))];
+        }
+    }
     void setStyles(const ::SharedBytes & c_styles) override
     {
         @autoreleasepool {

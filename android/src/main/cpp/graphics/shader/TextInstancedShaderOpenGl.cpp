@@ -74,6 +74,32 @@ std::string TextInstancedShaderOpenGl::getVertexShader() {
                                out float v_alpha;
 
                                void main() {
+                                   // See MapPitchedLabelProjection.h: bit 15 selects
+                                   // tangent-plane offsets/scales; low bits select style.
+                                   if ((aStyleIndex & 32768u) != 0u) {
+                                       vec4 anchor = umMatrix * vec4(aReferencePosition + uOriginOffset.xyz, 1.0);
+                                       vec3 normal = normalize(anchor.xyz + uFrameUniforms.origin.xyz);
+                                       vec3 east = cross(vec3(0.0, 1.0, 0.0), normal);
+                                       if (dot(east, east) < 1e-18) {
+                                           east = cross(vec3(0.0, 0.0, 1.0), normal);
+                                       }
+                                       east = normalize(east);
+                                       vec3 south = cross(east, normal);
+                                       float angle = aRotation * 3.14159265 / 180.0;
+                                       vec2 local = aPosition + vec2(vPosition.x * aScale.x, -vPosition.y * aScale.y);
+                                       vec2 rotated = vec2(local.x * cos(angle) - local.y * sin(angle),
+                                                           local.x * sin(angle) + local.y * cos(angle));
+                                       vec3 world = anchor.xyz + normal * (1.0 / 6378137.0)
+                                                    + east * rotated.x + south * rotated.y;
+                                       vec4 clip = uFrameUniforms.vpMatrix * vec4(world, 1.0);
+                                       float mask = float(aAlpha > 0.0 && clip.w > 0.0);
+                                       gl_Position = mask > 0.0 ? clip : vec4(-10.0, -10.0, -10.0, -10.0);
+                                       v_texCoordInstance = aTexCoordinate;
+                                       v_texCoord = texCoordinate;
+                                       vStyleIndex = aStyleIndex & 32767u;
+                                       v_alpha = aAlpha * mask;
+                                       return;
+                                   }
                                    float angle = aRotation * 3.14159265 / 180.0;
 
                                    vec4 newVertex = umMatrix * vec4(aReferencePosition + uOriginOffset.xyz, 1.0);

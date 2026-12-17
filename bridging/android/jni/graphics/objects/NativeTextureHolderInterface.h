@@ -38,6 +38,8 @@ private:
         int32_t getTextureWidth() override;
         int32_t getTextureHeight() override;
         int32_t attachToGraphics() override;
+        ::djinni::DataRef getTextureRgbaBytes() override;
+        ::djinni::DataRef getRetainedTextureRgbaBytes() override;
         void clearFromGraphics() override;
 
     private:
@@ -50,6 +52,8 @@ private:
     const jmethodID method_getTextureWidth { ::djinni::jniGetMethodID(clazz.get(), "getTextureWidth", "()I") };
     const jmethodID method_getTextureHeight { ::djinni::jniGetMethodID(clazz.get(), "getTextureHeight", "()I") };
     const jmethodID method_attachToGraphics { ::djinni::jniGetMethodID(clazz.get(), "attachToGraphics", "()I") };
+    const jmethodID method_getTextureRgbaBytes { ::djinni::jniGetMethodID(clazz.get(), "getTextureRgbaBytes", "()Ljava/nio/ByteBuffer;") };
+    const jmethodID method_getRetainedTextureRgbaBytes { ::djinni::jniGetMethodID(clazz.get(), "getRetainedTextureRgbaBytes", "()Ljava/nio/ByteBuffer;") };
     const jmethodID method_clearFromGraphics { ::djinni::jniGetMethodID(clazz.get(), "clearFromGraphics", "()V") };
 };
 

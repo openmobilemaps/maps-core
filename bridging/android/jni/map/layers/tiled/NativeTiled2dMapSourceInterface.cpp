@@ -8,6 +8,7 @@
 #include "NativeLayerReadyState.h"
 #include "NativeMapCamera3dMode.h"
 #include "NativeRectCoord.h"
+#include "NativeTavIndexInterface.h"
 #include "NativeVec3D.h"
 
 namespace djinni_generated {
@@ -21,6 +22,14 @@ CJNIEXPORT void JNICALL Java_io_openmobilemaps_mapscore_shared_map_layers_tiled_
 {
     try {
         delete reinterpret_cast<::djinni::CppProxyHandle<::Tiled2dMapSourceInterface>*>(nativeRef);
+    } JNI_TRANSLATE_EXCEPTIONS_RETURN(jniEnv, )
+}
+
+CJNIEXPORT void JNICALL Java_io_openmobilemaps_mapscore_shared_map_layers_tiled_Tiled2dMapSourceInterface_00024CppProxy_native_1setLayerAttached(JNIEnv* jniEnv, jobject /*this*/, jlong nativeRef, jboolean j_attached)
+{
+    try {
+        const auto& ref = ::djinni::objectFromHandleAddress<::Tiled2dMapSourceInterface>(nativeRef);
+        ref->setLayerAttached(::djinni::Bool::toCpp(jniEnv, j_attached));
     } JNI_TRANSLATE_EXCEPTIONS_RETURN(jniEnv, )
 }
 
@@ -116,6 +125,14 @@ CJNIEXPORT void JNICALL Java_io_openmobilemaps_mapscore_shared_map_layers_tiled_
     try {
         const auto& ref = ::djinni::objectFromHandleAddress<::Tiled2dMapSourceInterface>(nativeRef);
         ref->setTileLoadingPaused(::djinni::Bool::toCpp(jniEnv, j_paused));
+    } JNI_TRANSLATE_EXCEPTIONS_RETURN(jniEnv, )
+}
+
+CJNIEXPORT void JNICALL Java_io_openmobilemaps_mapscore_shared_map_layers_tiled_Tiled2dMapSourceInterface_00024CppProxy_native_1setTileAvailability(JNIEnv* jniEnv, jobject /*this*/, jlong nativeRef, ::djinni_generated::NativeTavIndexInterface::Boxed::JniType j_availability)
+{
+    try {
+        const auto& ref = ::djinni::objectFromHandleAddress<::Tiled2dMapSourceInterface>(nativeRef);
+        ref->setTileAvailability(::djinni::Optional<std::optional, ::djinni_generated::NativeTavIndexInterface>::toCpp(jniEnv, j_availability));
     } JNI_TRANSLATE_EXCEPTIONS_RETURN(jniEnv, )
 }
 

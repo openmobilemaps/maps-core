@@ -12,15 +12,17 @@
 #include "OpenGlContext.h"
 #include "TessellationSettings.h"
 
-TessellatedRasterShaderOpenGl::TessellatedRasterShaderOpenGl(bool projectOntoUnitSphere)
-        : RasterShaderOpenGl(projectOntoUnitSphere ? "UBMAP_TessellatedRasterShaderUnitSphereOpenGl" : "UBMAP_TessellatedRasterShaderOpenGl")
-        , texturedPolygonProgramName(projectOntoUnitSphere ? "UBMAP_TessellatedTexturedPolygonRasterShaderUnitSphereOpenGl"
-                                                           : "UBMAP_TessellatedTexturedPolygonRasterShaderOpenGl")
+TessellatedRasterShaderOpenGl::TessellatedRasterShaderOpenGl(bool projectOntoUnitSphere, bool visualizeSampling, bool allowDepthFreeProgram)
+        : RasterShaderOpenGl((projectOntoUnitSphere ? "UBMAP_TessellatedRasterShaderUnitSphereOpenGl" : "UBMAP_TessellatedRasterShaderOpenGl") + std::string(visualizeSampling ? "SamplingVisualization" : ""), visualizeSampling, allowDepthFreeProgram)
+        , texturedPolygonProgramName((projectOntoUnitSphere ? "UBMAP_TessellatedTexturedPolygonRasterShaderUnitSphereOpenGl"
+                                                           : "UBMAP_TessellatedTexturedPolygonRasterShaderOpenGl") + std::string(visualizeSampling ? "SamplingVisualization" : ""))
 {}
 
-TessellatedRasterShaderOpenGl::TessellatedRasterShaderOpenGl(const std::string &programName)
-        : RasterShaderOpenGl(programName)
+TessellatedRasterShaderOpenGl::TessellatedRasterShaderOpenGl(const std::string &programName, bool visualizeSampling,
+                                                           bool allowDepthFreeProgram, bool requireDepthTest)
+        : RasterShaderOpenGl(programName, visualizeSampling, allowDepthFreeProgram)
         , texturedPolygonProgramName(programName + "TexturedPolygon")
+        , depthTestRequired(requireDepthTest)
 {}
 
 std::string TessellatedRasterShaderOpenGl::getProgramName() {
@@ -31,8 +33,7 @@ void TessellatedRasterShaderOpenGl::setTexturedPolygonMode() {
     texturedPolygonMode = true;
 }
 
-void TessellatedRasterShaderOpenGl::setupProgram(const std::shared_ptr<::RenderingContextInterface> &context) {
-    std::shared_ptr<OpenGlContext> openGlContext = std::static_pointer_cast<OpenGlContext>(context);
+GLuint TessellatedRasterShaderOpenGl::createRasterProgram(bool writeFragmentDepth) {
 
     int vertexShader = loadShader(GL_VERTEX_SHADER, getVertexShader());
     int controlShader = loadShader(GL_TESS_CONTROL_SHADER, getControlShader());
@@ -42,7 +43,7 @@ void TessellatedRasterShaderOpenGl::setupProgram(const std::shared_ptr<::Renderi
     int geometryShader = loadShader(GL_GEOMETRY_SHADER, getGeometryShader());
 #endif
 
-    int fragmentShader = loadShader(GL_FRAGMENT_SHADER, getFragmentShader());
+    int fragmentShader = loadShader(GL_FRAGMENT_SHADER, getFragmentShader(), texturedPolygonMode ? clipPositionScale : 1.0f, writeFragmentDepth);
 
     GLuint program = glCreateProgram();
     glAttachShader(program, vertexShader);
@@ -61,9 +62,12 @@ void TessellatedRasterShaderOpenGl::setupProgram(const std::shared_ptr<::Renderi
 
     glLinkProgram(program);
 
-    checkGlProgramLinking(program);
+    if (!checkGlProgramLinking(program)) {
+        glDeleteProgram(program);
+        return 0;
+    }
 
-    openGlContext->storeProgram(getProgramName(), program);
+    return program;
 }
 
 std::string TessellatedRasterShaderOpenGl::getVertexShader() {
@@ -72,6 +76,10 @@ std::string TessellatedRasterShaderOpenGl::getVertexShader() {
                                         in vec4 vPosition;
                                         in vec2 vFrameCoord;
                                         in vec2 texCoordinate;
+                                        in vec4 terrainOuter;
+                                        in vec2 terrainInner;
+                                        out vec4 c_terrainOuter;
+                                        out vec2 c_terrainInner;
                                         in float vSkirtOffset;
                                         out vec2 c_framecoord;
                                         out vec2 c_texcoord;
@@ -81,6 +89,8 @@ std::string TessellatedRasterShaderOpenGl::getVertexShader() {
                                             gl_Position = vPosition;
                                             c_framecoord = vFrameCoord;
                                             c_texcoord = texCoordinate;
+                                            c_terrainOuter = terrainOuter;
+                                            c_terrainInner = terrainInner;
                                             c_skirtOffset = vSkirtOffset;
                                         }
         );
@@ -90,6 +100,10 @@ std::string TessellatedRasterShaderOpenGl::getVertexShader() {
                                         in vec4 vPosition;
                                         in vec2 vFrameCoord;
                                         in vec2 texCoordinate;
+                                        in vec4 terrainOuter;
+                                        in vec2 terrainInner;
+                                        out vec4 c_terrainOuter;
+                                        out vec2 c_terrainInner;
                                         out vec2 c_framecoord;
                                         out vec2 c_texcoord;
 
@@ -97,6 +111,8 @@ std::string TessellatedRasterShaderOpenGl::getVertexShader() {
                                             gl_Position = vPosition;
                                             c_framecoord = vFrameCoord;
                                             c_texcoord = texCoordinate;
+                                            c_terrainOuter = terrainOuter;
+                                            c_terrainInner = terrainInner;
                                         }
     );
 }
@@ -107,6 +123,9 @@ std::string TessellatedRasterShaderOpenGl::getControlShader() {
                                         layout (vertices = 3) out;
 
                                         uniform int uSubdivisionFactor;
+                                        uniform bool uTerrainFactors;
+                                        in vec4 c_terrainOuter[];
+                                        in vec2 c_terrainInner[];
 
                                         in vec2 c_framecoord[];
                                         in vec2 c_texcoord[];
@@ -126,10 +145,10 @@ std::string TessellatedRasterShaderOpenGl::getControlShader() {
                                             {
                                                 float tessFactor = float(uSubdivisionFactor);
 
-                                                gl_TessLevelOuter[0] = tessFactor;
-                                                gl_TessLevelOuter[1] = tessFactor;
-                                                gl_TessLevelOuter[2] = tessFactor;
-                                                gl_TessLevelInner[0] = tessFactor;
+                                                gl_TessLevelOuter[0] = uTerrainFactors ? c_terrainOuter[0][0] : tessFactor;
+                                                gl_TessLevelOuter[1] = uTerrainFactors ? c_terrainOuter[0][1] : tessFactor;
+                                                gl_TessLevelOuter[2] = uTerrainFactors ? c_terrainOuter[0][2] : tessFactor;
+                                                gl_TessLevelInner[0] = uTerrainFactors ? c_terrainInner[0][0] : tessFactor;
                                             }
                                         }
            );
@@ -139,6 +158,9 @@ std::string TessellatedRasterShaderOpenGl::getControlShader() {
                                         layout (vertices = 4) out;
 
                                         uniform int uSubdivisionFactor;
+                                        uniform bool uTerrainFactors;
+                                        in vec4 c_terrainOuter[];
+                                        in vec2 c_terrainInner[];
 
                                         in vec2 c_framecoord[];
                                         in vec2 c_texcoord[];
@@ -155,13 +177,13 @@ std::string TessellatedRasterShaderOpenGl::getControlShader() {
                                             {
                                                 float tessFactor = float(uSubdivisionFactor);
 
-                                                gl_TessLevelOuter[0] = tessFactor;
-                                                gl_TessLevelOuter[1] = tessFactor;
-                                                gl_TessLevelOuter[2] = tessFactor;
-                                                gl_TessLevelOuter[3] = tessFactor;
+                                                gl_TessLevelOuter[0] = uTerrainFactors ? c_terrainOuter[0][0] : tessFactor;
+                                                gl_TessLevelOuter[1] = uTerrainFactors ? c_terrainOuter[0][1] : tessFactor;
+                                                gl_TessLevelOuter[2] = uTerrainFactors ? c_terrainOuter[0][2] : tessFactor;
+                                                gl_TessLevelOuter[3] = uTerrainFactors ? c_terrainOuter[0][3] : tessFactor;
 
-                                                gl_TessLevelInner[0] = tessFactor;
-                                                gl_TessLevelInner[1] = tessFactor;
+                                                gl_TessLevelInner[0] = uTerrainFactors ? c_terrainInner[0][0] : tessFactor;
+                                                gl_TessLevelInner[1] = uTerrainFactors ? c_terrainInner[0][1] : tessFactor;
                                             }
                                         }
            );
@@ -176,9 +198,10 @@ std::string TessellatedRasterShaderOpenGl::getEvaluationShader() {
                                         uniform vec4 uOriginOffset;
                                         uniform vec4 uOrigin;
                                         uniform bool uIs3d;
-                                        uniform bool uHasElevationTexture;
-                                        uniform sampler2D elevationTextureSampler;
-
+                                        uniform bool uWebMercator;
+    ) + TERRAIN_FIELD_DEFINITION + MERCATOR_INTERPOLATION_DEFINITION + TERRAIN_PATCH_FIELD_COORDINATE_DEFINITION
+      + "\nconst float clipPositionScale = " + std::to_string(clipPositionScale) + ";\n"
+      + OMMShaderCode(
                                         in vec2 e_framecoord[];
                                         in vec2 e_texcoord[];
                                         in float e_skirtOffset[];
@@ -186,22 +209,24 @@ std::string TessellatedRasterShaderOpenGl::getEvaluationShader() {
                                         out vec2 g_texcoord;
 #else
                                         out vec2 v_texcoord;
+                                        out vec2 v_tilecoord;
 #endif
                                         const float BlendScale = 100.0;
                                         const float BlendOffset = 0.01;
-                                        const float ElevationOffset = 8.4 * 1000.0 * 1000.0;
-                                        const float ElevationScale = 1.0 / (1.5 * 1000.0 * 1000.0 * 1000.0);
 
                                         vec2 baryinterp(vec2 c0, vec2 c1, vec2 c2, vec3 bary) {
-                                            return c0 * bary.x + c1 * bary.y + c2 * bary.z;
+                                            precise vec2 result = c0 * bary.x + c1 * bary.y + c2 * bary.z;
+                                            return result;
                                         }
 
                                         float baryinterp(float c0, float c1, float c2, vec3 bary) {
-                                            return c0 * bary.x + c1 * bary.y + c2 * bary.z;
+                                            precise float result = c0 * bary.x + c1 * bary.y + c2 * bary.z;
+                                            return result;
                                         }
 
                                         vec4 baryinterp(vec4 c0, vec4 c1, vec4 c2, vec3 bary) {
-                                            return c0 * bary.x + c1 * bary.y + c2 * bary.z;
+                                            precise vec4 result = c0 * bary.x + c1 * bary.y + c2 * bary.z;
+                                            return result;
                                         }
 
                                         vec4 transform(vec2 coordinate, vec4 origin) {
@@ -209,12 +234,6 @@ std::string TessellatedRasterShaderOpenGl::getEvaluationShader() {
                                             float y = 1.0 * cos(coordinate.y) - origin.y;
                                             float z = -1.0 * sin(coordinate.y) * sin(coordinate.x) - origin.z;
                                             return vec4(x, y, z, 0.0);
-                                        }
-
-                                        float decodeElevation(vec3 rgbSample) {
-                                            return rgbSample.r * 256.0 * 256.0 * 255.0 +
-                                                   rgbSample.g * 256.0 * 255.0 +
-                                                   rgbSample.b * 255.0;
                                         }
 
                                         void main() {
@@ -225,35 +244,41 @@ std::string TessellatedRasterShaderOpenGl::getEvaluationShader() {
                                                                        gl_in[2].gl_Position,
                                                                        bary);
 
-                                            if (uIs3d) {
-                                                vec2 frameCoord = baryinterp(e_framecoord[0],
-                                                                             e_framecoord[1],
-                                                                             e_framecoord[2],
-                                                                             bary);
-
-                                                vec4 bent = transform(frameCoord, uOrigin) - uOriginOffset;
-                                                float blend = clamp(length(uOriginOffset) * BlendScale - BlendOffset, 0.0, 1.0);
-                                                position = mix(position, bent, blend);
-                                            }
-
+                                            float skirtOffset = baryinterp(e_skirtOffset[0], e_skirtOffset[1], e_skirtOffset[2], bary);
                                             vec2 texCoord = baryinterp(e_texcoord[0],
                                                                        e_texcoord[1],
                                                                        e_texcoord[2],
                                                                        bary);
 
-                                            if (uIs3d && uHasElevationTexture) {
-                                                vec3 surfaceNormal = normalize(position.xyz + uOrigin.xyz + uOriginOffset.xyz);
-                                                vec3 elevationSample = texture(elevationTextureSampler, texCoord).rgb;
-                                                float elevation = (decodeElevation(elevationSample) - ElevationOffset) * ElevationScale;
-                                                float skirtOffset = baryinterp(e_skirtOffset[0], e_skirtOffset[1], e_skirtOffset[2], bary);
-                                                position.xyz += surfaceNormal * (elevation - skirtOffset);
+                                            if (uIs3d) {
+                                                vec2 frameCoord = baryinterp(e_framecoord[0],
+                                                                             e_framecoord[1],
+                                                                             e_framecoord[2],
+                                                                             bary);
+                                                if (uWebMercator) {
+                                                    frameCoord.y = mercatorInterpolatedTheta(vec4(e_framecoord[0].y, e_framecoord[1].y, e_framecoord[2].y, e_framecoord[0].y),
+                                                                                         vec4(bary, 0.0));
+                                                }
+
+                                                vec4 bent = transform(frameCoord, uOrigin) - uOriginOffset;
+                                                float blend = clamp(length(uOriginOffset) * BlendScale - BlendOffset, 0.0, 1.0);
+                                                position = mix(position, bent, blend);
+
+                                                if (uTerrainDisplacement.x > 0.5) {
+                                                    vec3 surfaceNormal = normalize(position.xyz + uOrigin.xyz + uOriginOffset.xyz);
+                                                    highp vec2 fieldCoord = trianglePatchFieldCoordinate(e_framecoord[0], e_framecoord[1], e_framecoord[2],
+                                                                                                         bary, uWebMercator);
+                                                    position.xyz += surfaceNormal * (drapedElevationRelative(fieldCoord) - skirtOffset);
+                                                }
                                             }
 
                                             gl_Position = uFrameUniforms.vpMatrix * ((umMatrix * vec4(position.xyz, 1.0)) + uOriginOffset);
+                                            gl_Position *= clipPositionScale;
 #if HARDWARE_TESSELLATION_WIREFRAME_OPENGL
                                             g_texcoord = texCoord;
 #else
                                             v_texcoord = texCoord;
+                                            v_tilecoord = texCoord;
 #endif
                                         }
    );
@@ -266,13 +291,15 @@ std::string TessellatedRasterShaderOpenGl::getEvaluationShader() {
                                         uniform vec4 uOriginOffset;
                                         uniform vec4 uOrigin;
                                         uniform bool uIs3d;
-
+                                        uniform bool uWebMercator;
+    ) + MERCATOR_INTERPOLATION_DEFINITION + OMMShaderCode(
                                         in vec2 e_framecoord[];
                                         in vec2 e_texcoord[];
 #if HARDWARE_TESSELLATION_WIREFRAME_OPENGL
                                         out vec2 g_texcoord;
 #else
                                         out vec2 v_texcoord;
+                                        out vec2 v_tilecoord;
 #endif
                                         const float BlendScale = 100.0;
                                         const float BlendOffset = 0.01;
@@ -311,6 +338,9 @@ std::string TessellatedRasterShaderOpenGl::getEvaluationShader() {
                                                 vec2 f10 = e_framecoord[2];
                                                 vec2 f11 = e_framecoord[3];
                                                 vec2 frameCoord = bilerp(f00, f01, f10, f11, uv);
+                                                if (uWebMercator) {
+                                                    frameCoord.y = mercatorInterpolatedTheta(vec4(f00.y, f01.y, f10.y, f11.y), mercatorBilerpWeights(uv));
+                                                }
 
                                                 vec4 bent = transform(frameCoord, uOrigin) - uOriginOffset;
                                                 float blend = clamp(length(uOriginOffset) * BlendScale - BlendOffset, 0.0, 1.0);
@@ -328,6 +358,7 @@ std::string TessellatedRasterShaderOpenGl::getEvaluationShader() {
                                             g_texcoord = texCoord;
 #else
                                             v_texcoord = texCoord;
+                                            v_tilecoord = texCoord;
 #endif
                                         }
    );
@@ -341,6 +372,7 @@ std::string TessellatedRasterShaderOpenGl::getGeometryShader() {
 
                                         in vec2 g_texcoord[];
                                         out vec2 v_texcoord;
+                                        out vec2 v_tilecoord;
 
                                         void edgeLine(int a, int b) {
                                             gl_Position = gl_in[a].gl_Position;

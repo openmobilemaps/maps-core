@@ -25,6 +25,7 @@ struct NativeCamera3dConfigFactory : ::djinni::JsInterface<::Camera3dConfigFacto
 
     static em::val getBasicConfig();
     static em::val getRestorConfig();
+    static em::val getGlobeConfig(float w_closestZoom);
 
 };
 

@@ -4,6 +4,7 @@
 #import "MCDataLoaderResult+Private.h"
 #import "DJIMarshal+Private.h"
 #import "DataRef_objc.hpp"
+#import "MCDataLoaderResultFutureInterface+Private.h"
 #import "MCLoaderStatus+Private.h"
 #include <cassert>
 
@@ -15,7 +16,8 @@ auto DataLoaderResult::toCpp(ObjcType obj) -> CppType
     return {::djinni::Optional<std::optional, ::djinni::NativeDataRef>::toCpp(obj.data),
             ::djinni::Optional<std::optional, ::djinni::String>::toCpp(obj.etag),
             ::djinni::Enum<::LoaderStatus, MCLoaderStatus>::toCpp(obj.status),
-            ::djinni::Optional<std::optional, ::djinni::String>::toCpp(obj.errorCode)};
+            ::djinni::Optional<std::optional, ::djinni::String>::toCpp(obj.errorCode),
+            ::djinni::Optional<std::optional, ::djinni_generated::DataLoaderResultFutureInterface>::toCpp(obj.refresh)};
 }
 
 auto DataLoaderResult::fromCpp(const CppType& cpp) -> ObjcType
@@ -23,7 +25,8 @@ auto DataLoaderResult::fromCpp(const CppType& cpp) -> ObjcType
     return [[MCDataLoaderResult alloc] initWithData:(::djinni::Optional<std::optional, ::djinni::NativeDataRef>::fromCpp(cpp.data))
                                                etag:(::djinni::Optional<std::optional, ::djinni::String>::fromCpp(cpp.etag))
                                              status:(::djinni::Enum<::LoaderStatus, MCLoaderStatus>::fromCpp(cpp.status))
-                                          errorCode:(::djinni::Optional<std::optional, ::djinni::String>::fromCpp(cpp.errorCode))];
+                                          errorCode:(::djinni::Optional<std::optional, ::djinni::String>::fromCpp(cpp.errorCode))
+                                            refresh:(::djinni::Optional<std::optional, ::djinni_generated::DataLoaderResultFutureInterface>::fromCpp(cpp.refresh))];
 }
 
 } // namespace djinni_generated

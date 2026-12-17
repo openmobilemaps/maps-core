@@ -12,12 +12,17 @@
 
 #include "CircleD.h"
 #include "CollisionPrimitives.h"
+#include "LogarithmicDepth.h"
 #include "MatrixD.h"
 #include "RectD.h"
 #include "RectD.h"
 #include "TrigonometryLUT.h"
+#include "Vec2D.h"
 #include "Vec3D.h"
 #include "Vec4D.h"
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
 #include <optional>
 #include <vector>
 
@@ -74,6 +79,15 @@ public:
         return false;
     }
 
+    // Minimum NDC-z tolerance when comparing a symbol anchor against the depth snapshot; floor
+    // for the world-space clearance below, absorbing depth-buffer quantization
+    static constexpr double DEPTH_OCCLUSION_BIAS = 1e-5;
+    // World-space clearance for the terrain occlusion test: terrain only occludes an anchor if
+    // it would still be in front of the anchor raised by this amount. Meters converted to
+    // unit-sphere radii, matching the elevation encoding (see Tiled2dMapElevationProvider).
+    static constexpr double DEPTH_OCCLUSION_CLEARANCE_M = 200.0;
+    static constexpr double DEPTH_OCCLUSION_CLEARANCE = DEPTH_OCCLUSION_CLEARANCE_M / 6378137.0;
+
     struct CollisionEnvironment {
         const std::vector<double> &vpMatrix;
         const bool is3d;
@@ -84,6 +98,17 @@ public:
         const double sinNegGridAngle;
         const double cosNegGridAngle;
         const Vec3D &origin;
+        // absolute (non-origin-relative) camera position on/above the unit sphere; used
+        // for the globe horizon visibility test in 3d
+        const Vec3D cameraPosition;
+        // optional CPU depth snapshot of the scene rendered below the symbols (float32 NDC z,
+        // row 0 at NDC y = +1); when set, anchors behind the terrain are reported as occluded
+        const float *depthBuffer;
+        const int32_t depthWidth;
+        const int32_t depthHeight;
+        const LogarithmicDepthSettings logarithmicDepthSettings;
+        // set by getProjectedRectangle when the anchor failed the depth test
+        bool anchorOccluded = false;
 
         CollisionEnvironment(
                              const std::vector<double>& vpMatrix,
@@ -94,7 +119,12 @@ public:
                              const double halfHeight,
                              const double sinNegGridAngle,
                              const double cosNegGridAngle,
-                             const Vec3D &origin)
+                             const Vec3D &origin,
+                             const Vec3D &cameraPosition = Vec3D(0.0, 0.0, 0.0),
+                             const float *depthBuffer = nullptr,
+                             const int32_t depthWidth = 0,
+                             const int32_t depthHeight = 0,
+                             const LogarithmicDepthSettings &logarithmicDepthSettings = LogarithmicDepthSettings(false, 1.0, 2.0))
         : vpMatrix(vpMatrix),
         is3d(is3d),
         temp1(temp1),
@@ -103,69 +133,33 @@ public:
         halfHeight(halfHeight),
         sinNegGridAngle(sinNegGridAngle),
         cosNegGridAngle(cosNegGridAngle),
-        origin(origin)
+        origin(origin),
+        cameraPosition(cameraPosition),
+        depthBuffer(depthBuffer),
+        depthWidth(depthWidth),
+        depthHeight(depthHeight),
+        logarithmicDepthSettings(logarithmicDepthSettings)
         {}
     };
 
     static std::optional<CircleD> getProjectedCircle(double x, double y, double radius, CollisionEnvironment &env) {
         if (env.is3d) {
-            // Earth center
-            env.temp2.x = 0 - env.origin.x;
-            env.temp2.y = 0 - env.origin.y;
-            env.temp2.z = 0 - env.origin.z;
-            env.temp2.w = 1.0;
-
-            MatrixD::multiply(env.vpMatrix, env.temp2, env.temp1);
-
-            double earthCenterZ = env.temp1.z / env.temp1.w;
-
-            double sinX, cosX, sinY, cosY;
-            lut::sincos(y, sinY, cosY);
-            lut::sincos(x, sinX, cosX);
-
-            env.temp2.x = 1.0 * sinY * cosX - env.origin.x;
-            env.temp2.y = 1.0 * cosY - env.origin.y;
-            env.temp2.z = -1.0 * sinY * sinX - env.origin.z;
-            env.temp2.w = 1.0;
-
-            MatrixD::multiply(env.vpMatrix, env.temp2, env.temp1);
-
-            env.temp1.x /= env.temp1.w;
-            env.temp1.y /= env.temp1.w;
-            env.temp1.z /= env.temp1.w;
-            env.temp1.w /= env.temp1.w;
-
-            auto diffCenterZ = env.temp1.z - earthCenterZ;
-
-            if (diffCenterZ > 0) {
-                return std::nullopt;
-            }
-
-            double originX = env.temp1.x * env.halfWidth + env.halfWidth;
-            double originY = env.temp1.y * env.halfHeight + env.halfHeight;
-
-            return CircleD {originX, originY, radius};
+            // in 3d, map-aligned collision circles come from the line label layout, which happens
+            // in screen space (pixels, y down from the top, terrain height already included; see
+            // SymbolLineGeometryCache::ensureScreenProjection3D) — they are already projected and
+            // only need the flip into the collision grid's y-up orientation
+            return CircleD{x, 2.0 * env.halfHeight - y, radius};
         } else {
-            env.temp2.x = x - env.origin.x;
-            env.temp2.y = y - env.origin.y;
-            env.temp2.z = 0.0;
-            env.temp2.w = 1.0;
-
-            MatrixD::multiply(env.vpMatrix, env.temp2, env.temp1);
-
-            double originX = (env.temp1.x / env.temp1.w) * env.halfWidth + env.halfWidth;
-            double originY = (env.temp1.y / env.temp1.w) * env.halfHeight + env.halfHeight;
-
-            env.temp2.x = radius;
-            env.temp2.y = radius;
-            env.temp2.z = 0.0;
-            env.temp2.w = 0.0;
-
-            MatrixD::multiply(env.vpMatrix, env.temp2, env.temp1);
-            env.temp1.x = env.temp1.x * env.halfWidth;
-            env.temp1.y = env.temp1.y * env.halfHeight;
-
-            double iRadius = std::sqrt(env.temp1.x * env.temp1.x + env.temp1.y * env.temp1.y);
+            // Circles lie in z=0; only x, y and w contribute to their projection.
+            const auto &m = env.vpMatrix;
+            const double dx = x - env.origin.x;
+            const double dy = y - env.origin.y;
+            const double w = m[3] * dx + m[7] * dy + m[15];
+            const double originX = ((m[0] * dx + m[4] * dy + m[12]) / w) * env.halfWidth + env.halfWidth;
+            const double originY = ((m[1] * dx + m[5] * dy + m[13]) / w) * env.halfHeight + env.halfHeight;
+            const double radiusX = (m[0] * radius + m[4] * radius) * env.halfWidth;
+            const double radiusY = (m[1] * radius + m[5] * radius) * env.halfHeight;
+            double iRadius = std::sqrt(radiusX * radiusX + radiusY * radiusY);
             return CircleD {originX, originY, iRadius};
         }
     }
@@ -174,42 +168,98 @@ public:
         return getProjectedCircle(circle.x, circle.y, circle.radius, env);
     }
 
-    static std::optional<RectD> getProjectedRectangle(const CollisionRectD &rectangle, CollisionEnvironment &env) {
+    static std::optional<RectD> getProjectedRectangle(const CollisionRectD &rectangle, CollisionEnvironment &env,
+                                                     Vec2D *projectedAnchor = nullptr) {
         if (env.is3d) {
-            // Earth center
-            env.temp2.x = 0 - env.origin.x;
-            env.temp2.y = 0 - env.origin.y;
-            env.temp2.z = 0 - env.origin.z;
-            env.temp2.w = 1.0;
-
-            MatrixD::multiply(env.vpMatrix, env.temp2, env.temp1);
-
-            double earthCenterZ = env.temp1.z / env.temp1.w;
-
             double sinX, cosX, sinY, cosY;
             lut::sincos(rectangle.anchorY, sinY, cosY);
             lut::sincos(rectangle.anchorX, sinX, cosX);
 
-            env.temp2.x = 1.0 * sinY * cosX - env.origin.x;
-            env.temp2.y = 1.0 * cosY - env.origin.y;
-            env.temp2.z = -1.0 * sinY * sinX - env.origin.z;
+            const double pX = sinY * cosX;
+            const double pY = cosY;
+            const double pZ = -sinY * sinX;
+
+            const double r = 1.0 + rectangle.elevation;
+            const double horizonRadius = std::max(1.0, r);
+            const double cameraRadiusSquared = env.cameraPosition.x * env.cameraPosition.x +
+                                               env.cameraPosition.y * env.cameraPosition.y +
+                                               env.cameraPosition.z * env.cameraPosition.z;
+            // The camera and elevated anchor can each see beyond the sea-level tangent.
+            // Their angular horizon limits add: cos(alpha + beta) * |C| * r
+            // = 1 - sqrt((|C|^2 - 1) * (r^2 - 1)). At r=1 this is the old dot(C,P)>1 test.
+            const double horizonExtension = std::sqrt(std::max(0.0, cameraRadiusSquared - 1.0) *
+                                                      (horizonRadius * horizonRadius - 1.0));
+            const double anchorDotCamera = horizonRadius *
+                (pX * env.cameraPosition.x + pY * env.cameraPosition.y + pZ * env.cameraPosition.z);
+            if (anchorDotCamera <= 1.0 - horizonExtension) {
+                return std::nullopt;
+            }
+
+            // project the anchor at terrain height, matching the shader-raised label anchor
+            env.temp2.x = r * pX - env.origin.x;
+            env.temp2.y = r * pY - env.origin.y;
+            env.temp2.z = r * pZ - env.origin.z;
             env.temp2.w = 1.0;
 
             MatrixD::multiply(env.vpMatrix, env.temp2, env.temp1);
 
+            if (env.temp1.w <= 0.0) {
+                // behind the camera
+                return std::nullopt;
+            }
+
             env.temp1.x /= env.temp1.w;
             env.temp1.y /= env.temp1.w;
-            env.temp1.z /= env.temp1.w;
-            env.temp1.w /= env.temp1.w;
 
-            auto diffCenterZ = env.temp1.z - earthCenterZ;
+            // Offscreen anchors have no corresponding depth sample. Leave their
+            // projected bounds to CollisionGrid so persistent placement is retained.
+            if (env.depthBuffer && env.depthWidth > 0 && env.depthHeight > 0 &&
+                env.temp1.x >= -1.0 && env.temp1.x <= 1.0 &&
+                env.temp1.y >= -1.0 && env.temp1.y <= 1.0) {
+                const double anchorDepth = LogarithmicDepth::ndc(
+                    env.logarithmicDepthSettings, env.temp1.w, env.temp1.z / env.temp1.w);
+                const double screenX = (env.temp1.x * 0.5 + 0.5) * env.depthWidth;
+                const double screenY = (0.5 - env.temp1.y * 0.5) * env.depthHeight;
+                // An anchor can straddle a steep terrain silhouette even when its single
+                // containing pixel is clear. Test the four nearest pixel centers so a
+                // foreground edge within one pixel of the anchor hides the whole label.
+                const int32_t x0 = std::clamp((int32_t)std::floor(screenX - 0.5), 0, env.depthWidth - 1);
+                const int32_t y0 = std::clamp((int32_t)std::floor(screenY - 0.5), 0, env.depthHeight - 1);
+                const int32_t x1 = std::min(x0 + 1, env.depthWidth - 1);
+                const int32_t y1 = std::min(y0 + 1, env.depthHeight - 1);
+                const float terrainDepth = std::min({env.depthBuffer[y0 * env.depthWidth + x0],
+                                                     env.depthBuffer[y0 * env.depthWidth + x1],
+                                                     env.depthBuffer[y1 * env.depthWidth + x0],
+                                                     env.depthBuffer[y1 * env.depthWidth + x1]});
 
-            if (diffCenterZ > 0) {
-                return std::nullopt;
+                // translate the world-space clearance into an NDC-z tolerance at this distance by
+                // projecting the anchor again, raised by the clearance; NDC depth is non-linear, so
+                // a fixed bias would be overly strict close-up (peaks) and too lax far away
+                env.temp2.x = (r + DEPTH_OCCLUSION_CLEARANCE) * pX - env.origin.x;
+                env.temp2.y = (r + DEPTH_OCCLUSION_CLEARANCE) * pY - env.origin.y;
+                env.temp2.z = (r + DEPTH_OCCLUSION_CLEARANCE) * pZ - env.origin.z;
+                env.temp2.w = 1.0;
+                Vec4D raisedProjected(0.0, 0.0, 0.0, 0.0);
+                MatrixD::multiply(env.vpMatrix, env.temp2, raisedProjected);
+                double bias = DEPTH_OCCLUSION_BIAS;
+                if (raisedProjected.w > 0.0) {
+                    const double raisedDepth = LogarithmicDepth::ndc(
+                        env.logarithmicDepthSettings, raisedProjected.w, raisedProjected.z / raisedProjected.w);
+                    bias = std::max(bias, std::abs(anchorDepth - raisedDepth));
+                }
+
+                if (anchorDepth > terrainDepth + bias) {
+                    // anchor is behind the already-rendered scene (terrain); hide the symbol
+                    env.anchorOccluded = true;
+                    return std::nullopt;
+                }
             }
 
             double originX = (env.temp1.x * env.halfWidth + env.halfWidth);
             double originY = (env.temp1.y * env.halfHeight + env.halfHeight);
+            if (projectedAnchor) {
+                *projectedAnchor = Vec2D(originX, originY);
+            }
 
             originX += rectangle.x;
             originY -= rectangle.y;
@@ -219,8 +269,8 @@ public:
 
             return RectD {originX , originY - h, std::abs(w), std::abs(h)};
         } else {
-            env.temp2.x = (rectangle.x - env.origin.x) - rectangle.anchorX;
-            env.temp2.y = (rectangle.y - env.origin.y) - rectangle.anchorY;
+            env.temp2.x = rectangle.x - rectangle.anchorX;
+            env.temp2.y = rectangle.y - rectangle.anchorY;
             env.temp2.z = 0.0;
             env.temp2.w = 1.0;
 
@@ -228,10 +278,20 @@ public:
             double rotatedX = env.temp2.x * env.cosNegGridAngle - env.temp2.y * env.sinNegGridAngle;
             double rotatedY = env.temp2.x * env.sinNegGridAngle + env.temp2.y * env.cosNegGridAngle;
 
-            env.temp2.x = rotatedX + rectangle.anchorX;
-            env.temp2.y = rotatedY + rectangle.anchorY;
+            env.temp2.x = rotatedX + rectangle.anchorX - env.origin.x;
+            env.temp2.y = rotatedY + rectangle.anchorY - env.origin.y;
 
-            MatrixD::multiply(env.vpMatrix, env.temp2, env.temp1);
+            const auto &m = env.vpMatrix;
+            if (projectedAnchor) {
+                const double x = rectangle.anchorX - env.origin.x;
+                const double y = rectangle.anchorY - env.origin.y;
+                const double w = m[3] * x + m[7] * y + m[15];
+                *projectedAnchor = Vec2D((m[0] * x + m[4] * y + m[12]) / w * env.halfWidth + env.halfWidth,
+                                        (m[1] * x + m[5] * y + m[13]) / w * env.halfHeight + env.halfHeight);
+            }
+            env.temp1.x = m[0] * env.temp2.x + m[4] * env.temp2.y + m[12];
+            env.temp1.y = m[1] * env.temp2.x + m[5] * env.temp2.y + m[13];
+            env.temp1.w = m[3] * env.temp2.x + m[7] * env.temp2.y + m[15];
 
             double originX = (env.temp1.x / env.temp1.w) * env.halfWidth + env.halfWidth;
             double originY = (env.temp1.y / env.temp1.w) * env.halfHeight + env.halfHeight;
@@ -242,9 +302,8 @@ public:
             env.temp2.z = 0.0;
             env.temp2.w = 0.0;
 
-            MatrixD::multiply(env.vpMatrix, env.temp2, env.temp1);
-            double w = env.temp1.x;
-            double h = env.temp1.y;
+            double w = m[0] * env.temp2.x + m[4] * env.temp2.y;
+            double h = m[1] * env.temp2.x + m[5] * env.temp2.y;
 
             // Calculate rotated height
             env.temp2.x = -rectangle.height * env.sinNegGridAngle;
@@ -252,9 +311,8 @@ public:
             env.temp2.z = 0.0;
             env.temp2.w = 0.0;
 
-            MatrixD::multiply(env.vpMatrix, env.temp2, env.temp1);
-            w += env.temp1.x;
-            h += env.temp1.y;
+            w += m[0] * env.temp2.x + m[4] * env.temp2.y;
+            h += m[1] * env.temp2.x + m[5] * env.temp2.y;
 
             double width = w * env.halfWidth;
             double height = h * env.halfHeight;

@@ -7,6 +7,7 @@ import io.openmobilemaps.mapscore.graphics.BufferedImageTextureHolder;
 import io.openmobilemaps.mapscore.map.loader.FontLoader;
 import io.openmobilemaps.mapscore.map.loader.HttpDataLoader;
 import io.openmobilemaps.mapscore.shared.map.MapInterface;
+import io.openmobilemaps.mapscore.shared.map.layers.tiled.Tiled2dMapZoomInfoOverrides;
 import io.openmobilemaps.mapscore.shared.map.layers.tiled.vector.Tiled2dMapVectorLayerInterface;
 import io.openmobilemaps.mapscore.shared.map.layers.tiled.vector.Tiled2dMapVectorLayerLocalDataProviderInterface;
 import io.openmobilemaps.mapscore.shared.map.loader.*;
@@ -32,6 +33,7 @@ public class Tiled2dMapVectorLayerBuilder {
     @Nullable private FontLoaderInterface fontLoader;
     @Nullable private String styleJsonData;
     @Nullable private String styleJsonURL;
+    @Nullable private Tiled2dMapZoomInfoOverrides zoomInfoOverrides;
 
     public Tiled2dMapVectorLayerBuilder(MapInterface map) {
         this.map = map;
@@ -54,10 +56,13 @@ public class Tiled2dMapVectorLayerBuilder {
                         loaders,
                         fontLoader,
                         localDataProvider,
-                        null,
+                        zoomInfoOverrides,
                         null,
                         null);
 
+        if (layer == null) {
+            throw new IllegalStateException("A style URL, style JSON, or local data provider is required");
+        }
         map.addLayer(layer.asLayerInterface());
         return layer;
     }
@@ -101,11 +106,23 @@ public class Tiled2dMapVectorLayerBuilder {
         return this;
     }
 
+    public Tiled2dMapVectorLayerBuilder withZoomInfoOverrides(
+            @Nullable Tiled2dMapZoomInfoOverrides zoomInfoOverrides) {
+        this.zoomInfoOverrides = zoomInfoOverrides;
+        return this;
+    }
+
     public Tiled2dMapVectorLayerBuilder withFontLoader(
             ClassLoader classLoader, String fontDirectory, @Nullable String fontFallbackName) {
         final float fontScalingDpi = map.getCamera().getScreenDensityPpi();
         this.fontLoader =
                 new FontLoader(fontScalingDpi, classLoader, fontDirectory, fontFallbackName);
+        return this;
+    }
+
+    /// ! Use a caller-provided font loader.
+    public Tiled2dMapVectorLayerBuilder withFontLoader(FontLoaderInterface fontLoader) {
+        this.fontLoader = fontLoader;
         return this;
     }
 
@@ -164,6 +181,7 @@ public class Tiled2dMapVectorLayerBuilder {
                             buf,
                             null,
                             buf != null ? LoaderStatus.OK : LoaderStatus.ERROR_404,
+                            null,
                             null));
             return p.getFuture();
         }
@@ -175,6 +193,7 @@ public class Tiled2dMapVectorLayerBuilder {
                             image != null ? new BufferedImageTextureHolder(image) : null,
                             null,
                             image != null ? LoaderStatus.OK : LoaderStatus.ERROR_404,
+                            null,
                             null));
             return p.getFuture();
         }

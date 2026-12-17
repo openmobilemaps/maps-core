@@ -101,7 +101,7 @@ public class FontLoader extends FontLoaderInterface {
 
             logger.debug("Font manifest: {}", manifest.getInfo());
 
-            var image = new BufferedImageTextureHolder(ImageIO.read(imageStream));
+            var image = new BufferedImageTextureHolder(ImageIO.read(imageStream), false);
             return new FontLoaderResult(image, manifest, LoaderStatus.OK);
         } catch (IOException | FontJsonManifestReader.InvalidManifestException e) {
             logger.warn(e.toString());
@@ -111,6 +111,8 @@ public class FontLoader extends FontLoaderInterface {
 
     protected record FontDataStreams(InputStream image, InputStream manifest)
             implements AutoCloseable {
+        public FontDataStreams {}
+
         @Override
         public void close() throws Exception {
             if (image != null) {

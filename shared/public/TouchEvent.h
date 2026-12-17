@@ -5,6 +5,7 @@
 
 #include "TouchAction.h"
 #include "Vec2F.h"
+#include <optional>
 #include <utility>
 #include <vector>
 
@@ -12,12 +13,20 @@ struct TouchEvent final {
     std::vector<::Vec2F> pointers;
     float scrollDelta;
     TouchAction touchAction;
+    /**
+     * Present only for direct touchscreen input: pixels per logical point (iOS points, Android dp, web CSS pixels).
+     * UP carries the remaining active pointers; CANCEL ends the complete stream.
+     * Absent for mouse, trackpad and legacy callers; these keep the existing transform behavior.
+     */
+    std::optional<float> directTouchScale;
 
     TouchEvent(std::vector<::Vec2F> pointers_,
                float scrollDelta_,
-               TouchAction touchAction_)
+               TouchAction touchAction_,
+               std::optional<float> directTouchScale_)
     : pointers(std::move(pointers_))
     , scrollDelta(std::move(scrollDelta_))
     , touchAction(std::move(touchAction_))
+    , directTouchScale(std::move(directTouchScale_))
     {}
 };

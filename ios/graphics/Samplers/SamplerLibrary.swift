@@ -12,24 +12,47 @@ import Foundation
 @preconcurrency import MetalKit
 
 public enum SamplerFactory {
-    public static func descriptor(label: String, magFilter: MTLSamplerMinMagFilter) -> MTLSamplerDescriptor {
+    public static func descriptor(
+        label: String,
+        minFilter: MTLSamplerMinMagFilter,
+        magFilter: MTLSamplerMinMagFilter
+    ) -> MTLSamplerDescriptor {
         let samplerDescriptor = MTLSamplerDescriptor()
-        samplerDescriptor.minFilter = .nearest
+        samplerDescriptor.minFilter = minFilter
         samplerDescriptor.sAddressMode = .clampToEdge
         samplerDescriptor.tAddressMode = .clampToEdge
         samplerDescriptor.label = label
         samplerDescriptor.magFilter = magFilter
         return samplerDescriptor
     }
+
+    public static func descriptor(label: String, magFilter: MTLSamplerMinMagFilter) -> MTLSamplerDescriptor {
+        descriptor(label: label, minFilter: .nearest, magFilter: magFilter)
+    }
 }
 
 public extension SamplerFactory {
     static func descriptor(sampler: Sampler) -> MTLSamplerDescriptor {
-        descriptor(label: sampler.label, magFilter: sampler.magFilter)
+        let descriptor = descriptor(
+            label: sampler.label,
+            minFilter: sampler.minFilter,
+            magFilter: sampler.magFilter)
+        if sampler == .mipLinear {
+            descriptor.mipFilter = .linear
+            descriptor.lodMaxClamp = 4
+        }
+        if sampler == .mipAnisotropic {
+            descriptor.mipFilter = .linear
+            descriptor.maxAnisotropy = 16
+        }
+        return descriptor
     }
 }
 
 public enum Sampler: String, CaseIterable {
+    case linear
+    case mipLinear
+    case mipAnisotropic
     case magLinear
     case magNearest
 
@@ -37,9 +60,18 @@ public enum Sampler: String, CaseIterable {
         rawValue
     }
 
+    fileprivate var minFilter: MTLSamplerMinMagFilter {
+        switch self {
+            case .linear, .mipLinear, .mipAnisotropic:
+                return .linear
+            case .magLinear, .magNearest:
+                return .nearest
+        }
+    }
+
     fileprivate var magFilter: MTLSamplerMinMagFilter {
         switch self {
-            case .magLinear:
+            case .linear, .mipLinear, .mipAnisotropic, .magLinear:
                 return .linear
             case .magNearest:
                 return .nearest

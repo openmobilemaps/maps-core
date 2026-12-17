@@ -26,6 +26,9 @@ public:
 
     void onVectorTilesUpdated(const std::string &sourceName, VectorSet<Tiled2dMapVectorTileInfo> currentTileInfos) override;
 
+    void onTerrainDisplacementChanged() override;
+    void setTerrainHeightField(const std::shared_ptr<TerrainHeightField> &heightField) override;
+
     virtual void updateLayerDescription(std::shared_ptr<VectorLayerDescription> layerDescription,
                                         int32_t legacyIndex,
                                         bool needsTileReplace) override;

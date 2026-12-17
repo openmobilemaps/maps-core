@@ -79,8 +79,8 @@ open class DataLoader(
 		okHttpClient = createClient()
 	}
 
-	override fun loadTexture(url: String, etag: String?): TextureLoaderResult {
-		val resFuture = loadTextureAsync(url, etag)
+	override fun loadTexture(url: String, etag: String?, generateMipmaps: Boolean, premultiplyAlpha: Boolean): TextureLoaderResult {
+		val resFuture = loadTextureAsync(url, etag, generateMipmaps, premultiplyAlpha)
 		return try {
 			resFuture.get(TIMEOUT_DUR, TIMEOUT_UNIT)
 		} catch (e: Exception) {
@@ -89,11 +89,11 @@ open class DataLoader(
 				is TimeoutException -> LoaderStatus.ERROR_TIMEOUT
 				else -> throw e
 			}
-			TextureLoaderResult(null, null, status, null)
+			TextureLoaderResult(null, null, status, null, null)
 		}
 	}
 
-	override fun loadTextureAsync(url: String, etag: String?): Future<TextureLoaderResult> {
+	override fun loadTextureAsync(url: String, etag: String?, generateMipmaps: Boolean, premultiplyAlpha: Boolean): Future<TextureLoaderResult> {
 		val request = Request.Builder()
 			.url(url)
 			.tag(url)
@@ -109,9 +109,9 @@ open class DataLoader(
 					null
 				}
 				if (response.isSuccessful && bytes != null) {
-					val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+					val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inPremultiplied = premultiplyAlpha })
 					if (bitmap == null) {
-						result.setValue(TextureLoaderResult(null, null, LoaderStatus.ERROR_OTHER, "DECODING"))
+						result.setValue(TextureLoaderResult(null, null, LoaderStatus.ERROR_OTHER, "DECODING", null))
 						return
 					}
 					result.setValue(
@@ -119,25 +119,26 @@ open class DataLoader(
 							BitmapTextureHolder(bitmap),
 							response.header(HEADER_NAME_ETAG, null),
 							LoaderStatus.OK,
-							null
+							null,
+							null,
 						)
 					)
 				} else if (response.code == 204) {
-					result.setValue(TextureLoaderResult(null, null, LoaderStatus.OK, response.code.toString()))
+					result.setValue(TextureLoaderResult(null, null, LoaderStatus.OK, response.code.toString(), null))
 				} else if (response.code == 404) {
-					result.setValue(TextureLoaderResult(null, null, LoaderStatus.ERROR_404, response.code.toString()))
+					result.setValue(TextureLoaderResult(null, null, LoaderStatus.ERROR_404, response.code.toString(), null))
 				} else if (response.code == 400) {
-					result.setValue(TextureLoaderResult(null, null, LoaderStatus.ERROR_400, response.code.toString()))
+					result.setValue(TextureLoaderResult(null, null, LoaderStatus.ERROR_400, response.code.toString(), null))
 				} else {
-					result.setValue(TextureLoaderResult(null, null, LoaderStatus.ERROR_OTHER, response.code.toString()))
+					result.setValue(TextureLoaderResult(null, null, LoaderStatus.ERROR_OTHER, response.code.toString(), null))
 				}
 			}
 
 			override fun onFailure(call: Call, e: IOException) {
 				when {
-					call.isCanceled() -> result.setValue(TextureLoaderResult(null, null, LoaderStatus.ERROR_OTHER, "Cancelled"))
-					e is SocketTimeoutException -> result.setValue(TextureLoaderResult(null, null, LoaderStatus.ERROR_TIMEOUT, null))
-					else -> result.setValue(TextureLoaderResult(null, null, LoaderStatus.ERROR_NETWORK, null))
+					call.isCanceled() -> result.setValue(TextureLoaderResult(null, null, LoaderStatus.ERROR_OTHER, "Cancelled", null))
+					e is SocketTimeoutException -> result.setValue(TextureLoaderResult(null, null, LoaderStatus.ERROR_TIMEOUT, null, null))
+					else -> result.setValue(TextureLoaderResult(null, null, LoaderStatus.ERROR_NETWORK, null, null))
 				}
 			}
 		})
@@ -154,7 +155,7 @@ open class DataLoader(
 				is TimeoutException -> LoaderStatus.ERROR_TIMEOUT
 				else -> throw e
 			}
-			DataLoaderResult(null, null, status, null)
+			DataLoaderResult(null, null, status, null, null)
 		}
 	}
 
@@ -167,9 +168,9 @@ open class DataLoader(
 		okHttpClient.newCall(request).enqueue(object : Callback {
 			override fun onFailure(call: Call, e: IOException) {
 				when {
-					call.isCanceled() -> result.setValue(DataLoaderResult(null, null, LoaderStatus.ERROR_OTHER, "Cancelled"))
-					e is SocketTimeoutException -> result.setValue(DataLoaderResult(null, null, LoaderStatus.ERROR_TIMEOUT, null))
-					else -> result.setValue(DataLoaderResult(null, null, LoaderStatus.ERROR_NETWORK, null))
+					call.isCanceled() -> result.setValue(DataLoaderResult(null, null, LoaderStatus.ERROR_OTHER, "Cancelled", null))
+					e is SocketTimeoutException -> result.setValue(DataLoaderResult(null, null, LoaderStatus.ERROR_TIMEOUT, null, null))
+					else -> result.setValue(DataLoaderResult(null, null, LoaderStatus.ERROR_NETWORK, null, null))
 				}
 			}
 
@@ -186,21 +187,26 @@ open class DataLoader(
 							ByteBuffer.allocateDirect(bytes.size).put(bytes),
 							response.header(HEADER_NAME_ETAG, null),
 							LoaderStatus.OK,
-							null
+							null,
+							null,
 						)
 					)
 				} else if (response.code == 204) {
-					result.setValue(DataLoaderResult(null, null, LoaderStatus.OK, response.code.toString()))
+					result.setValue(DataLoaderResult(null, null, LoaderStatus.OK, response.code.toString(), null))
 				} else if (response.code == 404) {
-					result.setValue(DataLoaderResult(null, null, LoaderStatus.ERROR_404, response.code.toString()))
+					result.setValue(DataLoaderResult(null, null, LoaderStatus.ERROR_404, response.code.toString(), null))
 				} else if (response.code == 400) {
-					result.setValue(DataLoaderResult(null, null, LoaderStatus.ERROR_400, response.code.toString()))
+					result.setValue(DataLoaderResult(null, null, LoaderStatus.ERROR_400, response.code.toString(), null))
 				} else {
-					result.setValue(DataLoaderResult(null, null, LoaderStatus.ERROR_OTHER, response.code.toString()))
+					result.setValue(DataLoaderResult(null, null, LoaderStatus.ERROR_OTHER, response.code.toString(), null))
 				}
 			}
 		})
 		return result.future
+	}
+
+	override fun hasCached(url: String): Boolean? {
+		return null
 	}
 
 	override fun cancel(url: String) {

@@ -1,3 +1,4 @@
+#pragma once
 #include "SchedulerInterface.h"
 #include "TaskConfig.h"
 #include "TaskInterface.h"
@@ -98,7 +99,7 @@ class TestScheduler : public SchedulerInterface {
         int64_t when;
         std::shared_ptr<TaskInterface> task;
 
-        bool operator<(const DelayedTask &o) const { return when < o.when; }
+        bool operator<(const DelayedTask &o) const { return when > o.when; }
     };
 
   private:
@@ -106,5 +107,5 @@ class TestScheduler : public SchedulerInterface {
     std::deque<std::shared_ptr<TaskInterface>> tasks;
     std::priority_queue<DelayedTask> delayedTasks;
 
-    int64_t now = 0; // simulated time in seconds for delayed tasks, starting from 0.
+    int64_t now = 0; // Simulated milliseconds.
 };

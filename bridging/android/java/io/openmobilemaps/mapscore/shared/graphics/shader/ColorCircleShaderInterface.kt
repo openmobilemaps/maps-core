@@ -12,6 +12,8 @@ abstract class ColorCircleShaderInterface {
 
     abstract fun setCircleStyle(fillRed: Float, fillGreen: Float, fillBlue: Float, fillAlpha: Float, strokeRed: Float, strokeGreen: Float, strokeBlue: Float, strokeAlpha: Float, innerRadius: Float)
 
+    abstract fun setSizeType(sizeType: io.openmobilemaps.mapscore.shared.map.layers.SizeType)
+
     abstract fun asShaderProgramInterface(): ShaderProgramInterface
 
     public class CppProxy : ColorCircleShaderInterface {
@@ -40,6 +42,12 @@ abstract class ColorCircleShaderInterface {
             native_setCircleStyle(this.nativeRef, fillRed, fillGreen, fillBlue, fillAlpha, strokeRed, strokeGreen, strokeBlue, strokeAlpha, innerRadius)
         }
         private external fun native_setCircleStyle(_nativeRef: Long, fillRed: Float, fillGreen: Float, fillBlue: Float, fillAlpha: Float, strokeRed: Float, strokeGreen: Float, strokeBlue: Float, strokeAlpha: Float, innerRadius: Float)
+
+        override fun setSizeType(sizeType: io.openmobilemaps.mapscore.shared.map.layers.SizeType) {
+            assert(!this.destroyed.get()) { error("trying to use a destroyed object") }
+            native_setSizeType(this.nativeRef, sizeType)
+        }
+        private external fun native_setSizeType(_nativeRef: Long, sizeType: io.openmobilemaps.mapscore.shared.map.layers.SizeType)
 
         override fun asShaderProgramInterface(): ShaderProgramInterface {
             assert(!this.destroyed.get()) { error("trying to use a destroyed object") }

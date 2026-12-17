@@ -10,22 +10,24 @@ abstract class Quad2dInterface {
 
     abstract fun setFrame(frame: io.openmobilemaps.mapscore.shared.graphics.common.Quad3dD, textureCoordinates: io.openmobilemaps.mapscore.shared.graphics.common.RectD, origin: io.openmobilemaps.mapscore.shared.graphics.common.Vec3D, is3d: Boolean)
 
+    /** Set before set_frame; defaults to linear. */
+    abstract fun setTextureProjection(projection: TextureProjection)
+
     abstract fun setSubdivisionFactor(factor: Int)
 
     abstract fun setMinMagFilter(filterType: TextureFilterType)
 
     abstract fun loadTexture(context: io.openmobilemaps.mapscore.shared.graphics.RenderingContextInterface, textureHolder: TextureHolderInterface)
 
-    abstract fun loadDualTexture(context: io.openmobilemaps.mapscore.shared.graphics.RenderingContextInterface, textureHolder: TextureHolderInterface, elevationHolder: TextureHolderInterface?)
+    /** Explicit binding for the color texture plus an optional lookup sprite (sampled in the fragment stage). */
+    abstract fun loadTextures(context: io.openmobilemaps.mapscore.shared.graphics.RenderingContextInterface, textureHolder: TextureHolderInterface, lookupHolder: TextureHolderInterface?)
 
     /**
-     * Explicit binding for the color texture plus an optional lookup sprite (sampled in the fragment stage)
-     * and an optional elevation heightmap (sampled in the vertex/tessellation stage). This lets displaced
-     * raster tiles use the raster texture lookup, which load_dual_texture cannot express because it only
-     * carries a single secondary texture (interpreted as elevation by displaced quads). Non-displaced quads
-     * keep the default behaviour and treat lookupHolder like the load_dual_texture secondary texture.
+     * Drapes the object onto the terrain height field bound by the rendering context (3d only): its
+     * vertices are lifted by the field height minus heightOffset (render system units). Disabled
+     * objects stay on the sphere.
      */
-    abstract fun loadTextures(context: io.openmobilemaps.mapscore.shared.graphics.RenderingContextInterface, textureHolder: TextureHolderInterface, lookupHolder: TextureHolderInterface?, elevationHolder: TextureHolderInterface?)
+    abstract fun setTerrainDisplacement(enabled: Boolean, heightOffset: Float)
 
     abstract fun removeTexture()
 
@@ -54,6 +56,12 @@ abstract class Quad2dInterface {
         }
         private external fun native_setFrame(_nativeRef: Long, frame: io.openmobilemaps.mapscore.shared.graphics.common.Quad3dD, textureCoordinates: io.openmobilemaps.mapscore.shared.graphics.common.RectD, origin: io.openmobilemaps.mapscore.shared.graphics.common.Vec3D, is3d: Boolean)
 
+        override fun setTextureProjection(projection: TextureProjection) {
+            assert(!this.destroyed.get()) { error("trying to use a destroyed object") }
+            native_setTextureProjection(this.nativeRef, projection)
+        }
+        private external fun native_setTextureProjection(_nativeRef: Long, projection: TextureProjection)
+
         override fun setSubdivisionFactor(factor: Int) {
             assert(!this.destroyed.get()) { error("trying to use a destroyed object") }
             native_setSubdivisionFactor(this.nativeRef, factor)
@@ -72,17 +80,17 @@ abstract class Quad2dInterface {
         }
         private external fun native_loadTexture(_nativeRef: Long, context: io.openmobilemaps.mapscore.shared.graphics.RenderingContextInterface, textureHolder: TextureHolderInterface)
 
-        override fun loadDualTexture(context: io.openmobilemaps.mapscore.shared.graphics.RenderingContextInterface, textureHolder: TextureHolderInterface, elevationHolder: TextureHolderInterface?) {
+        override fun loadTextures(context: io.openmobilemaps.mapscore.shared.graphics.RenderingContextInterface, textureHolder: TextureHolderInterface, lookupHolder: TextureHolderInterface?) {
             assert(!this.destroyed.get()) { error("trying to use a destroyed object") }
-            native_loadDualTexture(this.nativeRef, context, textureHolder, elevationHolder)
+            native_loadTextures(this.nativeRef, context, textureHolder, lookupHolder)
         }
-        private external fun native_loadDualTexture(_nativeRef: Long, context: io.openmobilemaps.mapscore.shared.graphics.RenderingContextInterface, textureHolder: TextureHolderInterface, elevationHolder: TextureHolderInterface?)
+        private external fun native_loadTextures(_nativeRef: Long, context: io.openmobilemaps.mapscore.shared.graphics.RenderingContextInterface, textureHolder: TextureHolderInterface, lookupHolder: TextureHolderInterface?)
 
-        override fun loadTextures(context: io.openmobilemaps.mapscore.shared.graphics.RenderingContextInterface, textureHolder: TextureHolderInterface, lookupHolder: TextureHolderInterface?, elevationHolder: TextureHolderInterface?) {
+        override fun setTerrainDisplacement(enabled: Boolean, heightOffset: Float) {
             assert(!this.destroyed.get()) { error("trying to use a destroyed object") }
-            native_loadTextures(this.nativeRef, context, textureHolder, lookupHolder, elevationHolder)
+            native_setTerrainDisplacement(this.nativeRef, enabled, heightOffset)
         }
-        private external fun native_loadTextures(_nativeRef: Long, context: io.openmobilemaps.mapscore.shared.graphics.RenderingContextInterface, textureHolder: TextureHolderInterface, lookupHolder: TextureHolderInterface?, elevationHolder: TextureHolderInterface?)
+        private external fun native_setTerrainDisplacement(_nativeRef: Long, enabled: Boolean, heightOffset: Float)
 
         override fun removeTexture() {
             assert(!this.destroyed.get()) { error("trying to use a destroyed object") }

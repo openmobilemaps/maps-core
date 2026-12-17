@@ -5,19 +5,31 @@ package io.openmobilemaps.mapscore.kmp
 
 expect interface KMGraphicsObjectFactoryInterface {
 
+    fun supportsHardwareTessellation(): Boolean
+
+    fun supportsTextureDecoding(): Boolean
+
+    fun decodeTexture(data: io.openmobilemaps.mapscore.kmp.KMDataRef, retainCpuPixels: Boolean): KMTextureHolderInterface?
+
+    fun createMutableTextureHolder(rgbaBytes: io.openmobilemaps.mapscore.kmp.KMDataRef, width: Int, height: Int): KMMutableTextureHolderInterface
+
     fun createQuad(shader: io.openmobilemaps.mapscore.kmp.KMShaderProgramInterface): KMQuad2dInterface
 
     fun createTexturedPolygon(shader: io.openmobilemaps.mapscore.kmp.KMShaderProgramInterface): KMTexturedPolygonInterface
 
     fun createQuadTessellated(shader: io.openmobilemaps.mapscore.kmp.KMShaderProgramInterface): KMQuad2dInterface
 
-    fun createQuadTessellatedDisplaced(): KMQuad2dInterface
+    fun createQuadTessellatedDisplaced(shader: io.openmobilemaps.mapscore.kmp.KMShaderProgramInterface): KMQuad2dInterface
 
     fun createPolygon(shader: io.openmobilemaps.mapscore.kmp.KMShaderProgramInterface): KMPolygon2dInterface
 
     fun createPolygonTessellated(shader: io.openmobilemaps.mapscore.kmp.KMShaderProgramInterface): KMPolygon2dInterface
 
     fun createIcosahedronObject(shader: io.openmobilemaps.mapscore.kmp.KMShaderProgramInterface): KMIcosahedronInterface
+
+    fun createTriangleMesh(shader: io.openmobilemaps.mapscore.kmp.KMShaderProgramInterface): KMTriangleMeshInterface
+
+    fun createRenderTargetComposite(): KMRenderTargetCompositeInterface?
 
     fun createQuadInstanced(shader: io.openmobilemaps.mapscore.kmp.KMShaderProgramInterface): KMQuad2dInstancedInterface
 
@@ -26,6 +38,8 @@ expect interface KMGraphicsObjectFactoryInterface {
     fun createLineGroup(shader: io.openmobilemaps.mapscore.kmp.KMShaderProgramInterface): KMLineGroup2dInterface
 
     fun createPolygonGroup(shader: io.openmobilemaps.mapscore.kmp.KMShaderProgramInterface): KMPolygonGroup2dInterface
+
+    fun createPolygonExtrusionPatternGroup(shader: io.openmobilemaps.mapscore.kmp.KMShaderProgramInterface): KMPolygonExtrusionPatternGroup2dInterface
 
     fun createPolygonPatternGroup(shader: io.openmobilemaps.mapscore.kmp.KMShaderProgramInterface): KMPolygonPatternGroup2dInterface
 

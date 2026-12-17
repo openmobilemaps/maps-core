@@ -1,0 +1,21 @@
+{
+  "expression": ["concat", ["get", "prefix"], ["global-state", "suffixes"]],
+  "inputs": [
+    [{"globalState": {"suffixes": ["de", "fr"]}}, {"properties": {"prefix": "name_"}}],
+    [{"globalState": {"suffixes": ["fr", "de"]}}, {"properties": {"prefix": "abbr:"}}],
+    [{"globalState": {"suffixes": ["local", "alt"]}}, {"properties": {"prefix": ""}}],
+    [{"globalState": {"suffixes": []}}, {"properties": {"prefix": "name_"}}],
+    [{"globalState": {"suffixes": "de"}}, {"properties": {"prefix": "name_"}}],
+    [{"globalState": {"suffixes": 42}}, {"properties": {"prefix": "route-"}}]
+  ],
+  "expected": {
+    "compiled": {
+      "result": "success",
+      "isFeatureConstant": false,
+      "isZoomConstant": true,
+      "type": "value"
+    },
+    "outputs": [["name_de", "name_fr"], ["abbr:fr", "abbr:de"], ["local", "alt"], [], "name_de", "route-42"],
+    "serialized": ["concat", ["get", "prefix"], ["global-state", "suffixes"]]
+  }
+}

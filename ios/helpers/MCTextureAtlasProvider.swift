@@ -20,7 +20,8 @@ public enum MCTextureAtlasProvider {
     public static func createTextureAtlas(
         images: [String: PlatformImage],
         maxAtlasSize: CGSize = CGSize(width: 4096, height: 4096),
-        spacing: Int32 = 1
+        spacing: Int32 = 1,
+        generateMipmaps: Bool = true
     ) -> [MCTextureAtlas] {
         let packerResult = MCRectanglePacker.pack(
             images.mapValues {
@@ -53,7 +54,7 @@ public enum MCTextureAtlasProvider {
 
             return MCTextureAtlas(
                 uvMap: page.uvs,
-                texture: try? TextureHolder(cgImage)
+                texture: try? TextureHolder(cgImage, generateMipmaps: generateMipmaps)
             )
         }
     }
@@ -82,8 +83,20 @@ public enum MCTextureAtlasProvider {
             return UIGraphicsGetImageFromCurrentImageContext()
 
         #elseif canImport(AppKit) && !canImport(UIKit)
+            // lockFocus can produce HDR/16-bit SVG rasters that Metal's image loader rejects.
+            guard
+                let bitmap = NSBitmapImageRep(
+                    bitmapDataPlanes: nil,
+                    pixelsWide: Int(canvasSize.width), pixelsHigh: Int(canvasSize.height),
+                    bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                    colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0),
+                let context = NSGraphicsContext(bitmapImageRep: bitmap)
+            else { return nil }
+            NSGraphicsContext.saveGraphicsState()
+            defer { NSGraphicsContext.restoreGraphicsState() }
+            NSGraphicsContext.current = context
+            context.cgContext.clear(CGRect(origin: .zero, size: canvasSize))
             let image = NSImage(size: canvasSize)
-            image.lockFocus()
 
             for (key, rect) in uvs {
                 if let img = images[key] {
@@ -97,7 +110,7 @@ public enum MCTextureAtlasProvider {
                 }
             }
 
-            image.unlockFocus()
+            image.addRepresentation(bitmap)
             return image
 
         #else

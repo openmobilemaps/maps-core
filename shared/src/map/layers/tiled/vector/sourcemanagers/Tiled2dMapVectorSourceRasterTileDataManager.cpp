@@ -9,8 +9,11 @@
  */
 
 #include "Tiled2dMapVectorSourceRasterTileDataManager.h"
+#include "Tiled2dMapElevationProvider.h"
 #include "PolygonCompare.h"
 #include "Tiled2dMapVectorLayer.h"
+#include "Tiled2dMapVectorRasterTile.h"
+#include "HashedTuple.h"
 #include "TessellationSettings.h"
 #include "Tiled2dMapVectorTile.h"
 
@@ -25,6 +28,32 @@ Tiled2dMapVectorSourceRasterTileDataManager::Tiled2dMapVectorSourceRasterTileDat
 : Tiled2dMapVectorSourceTileDataManager(vectorLayer, mapDescription, layerConfig, layerDescription->source, readyManager, featureStateManager),
 layerDescription(layerDescription), rasterSource(rasterSource), dpFactor(dpFactor) {}
 
+void Tiled2dMapVectorSourceRasterTileDataManager::setElevationProvider(
+    const std::shared_ptr<Tiled2dMapElevationProvider> &elevationProvider) {
+    const bool terrainEdgesChanged = static_cast<bool>(this->elevationProvider) != static_cast<bool>(elevationProvider);
+    Tiled2dMapVectorSourceDataManager::setElevationProvider(elevationProvider);
+    if (terrainEdgesChanged) {
+        rasterSource.message(MFN(&Tiled2dMapRasterSource::notifyTilesUpdates));
+    }
+}
+
+int Tiled2dMapVectorSourceRasterTileDataManager::maskSubdivisionFactorFor(const Tiled2dMapTileInfo &tile) const {
+    const auto map = mapInterface.lock();
+    if (map && map->getGraphicsObjectFactory()->supportsHardwareTessellation() && elevationProvider) {
+        // Preserve the footprint of the raster's existing overzoom patch grid.
+        const auto overzoom = std::max(0, elevationProvider->getFinestZoomIdentifier() - tile.zoomIdentifier);
+        return std::min(9, DISPLACED_RASTER_MASK_SUBDIVISION_FACTOR + overzoom);
+    }
+    return Tiled2dMapVectorSourceTileDataManager::maskSubdivisionFactorFor(tile);
+}
+
+void Tiled2dMapVectorSourceRasterTileDataManager::onTerrainDisplacementChanged() {
+    if (terrainMasksNeedUpdate()) {
+        rasterSource.message(MailboxDuplicationStrategy::replaceNewest, MFN(&Tiled2dMapRasterSource::notifyTilesUpdates));
+    }
+    Tiled2dMapVectorSourceTileDataManager::onTerrainDisplacementChanged();
+}
+
 void Tiled2dMapVectorSourceRasterTileDataManager::onRasterTilesUpdated(const std::string &layerName,
                                                                        VectorSet<Tiled2dMapRasterTileInfo> currentTileInfos) {
     if (updateFlag.test_and_set()) {
@@ -32,6 +61,7 @@ void Tiled2dMapVectorSourceRasterTileDataManager::onRasterTilesUpdated(const std
     }
 
     auto mapInterface = this->mapInterface.lock();
+    if (mapInterface) mapInterface->invalidate();
     {
         auto graphicsFactory = mapInterface ? mapInterface->getGraphicsObjectFactory() : nullptr;
         auto coordinateConverterHelper = mapInterface ? mapInterface->getCoordinateConverterHelper() : nullptr;
@@ -42,22 +72,29 @@ void Tiled2dMapVectorSourceRasterTileDataManager::onRasterTilesUpdated(const std
         }
 
         bool is3D = mapInterface->is3d();
+        const bool usesTerrainEdges = is3D && elevationProvider != nullptr;
 
-        std::unordered_set<Tiled2dMapRasterTileInfo> tilesToAdd;
-        std::unordered_set<Tiled2dMapRasterTileInfo> tilesToKeep;
+        std::vector<Tiled2dMapRasterTileInfo> tilesToAdd;
         std::unordered_set<Tiled2dMapVersionedTileInfo> tilesToRemove;
         std::unordered_map<Tiled2dMapVersionedTileInfo, TileState> tileStateUpdates;
+        std::unordered_map<Tiled2dMapVersionedTileInfo, Tiled2dMapTileFadeInfo> tileFadeUpdates;
         std::unordered_map<Tiled2dMapVersionedTileInfo, Tiled2dMapLayerMaskWrapper> newTileMasks;
 
         {
             std::lock_guard<std::recursive_mutex> updateLock(updateMutex);
             updateFlag.clear();
 
+            tilesToRemove.reserve(tiles.size());
+            for (const auto &[tileInfo, _]: tiles) {
+                tilesToRemove.insert(tileInfo);
+            }
+
             for (const auto &rasterTileInfo: currentTileInfos) {
+                tilesToRemove.erase(rasterTileInfo.tileInfo);
+                tileFadeUpdates[rasterTileInfo.tileInfo] = rasterTileInfo.zoomLevelFadeInfo;
                 if (tiles.count(rasterTileInfo.tileInfo) == 0) {
-                    tilesToAdd.insert(rasterTileInfo);
+                    tilesToAdd.push_back(rasterTileInfo);
                 } else {
-                    tilesToKeep.insert(rasterTileInfo);
                     if (rasterTileInfo.state == TileState::IN_SETUP) {
                         // Tile has been cleared in source, but is still available here
                         if (tilesReadyControlSet.find(rasterTileInfo.tileInfo) == tilesReadyControlSet.end()) {
@@ -69,34 +106,51 @@ void Tiled2dMapVectorSourceRasterTileDataManager::onRasterTilesUpdated(const std
                 }
             }
 
-            for (const auto &[tileInfo, _]: tiles) {
-                bool found = false;
-                for (const auto &currentTile: currentTileInfos) {
-                    if (tileInfo == currentTile.tileInfo) {
-                        found = true;
-                        break;
-                    }
-                }
-                if (!found) {
-                    tilesToRemove.insert(tileInfo);
-                }
-            }
-
-            for (const auto &tileEntry: tilesToKeep) {
+            for (const auto &tileEntry: currentTileInfos) {
                 tileStateUpdates[tileEntry.tileInfo] = tileEntry.state;
 
+                const int maskFactor = is3D ? maskSubdivisionFactorFor(tileEntry.tileInfo.tileInfo)
+                                            : POLYGON_MASK_SUBDIVISION_FACTOR;
+                const int maskSegments = 1 << maskFactor;
                 size_t existingPolygonHash = 0;
-                auto it = tileMaskMap.find(tileEntry.tileInfo);
-                if (it != tileMaskMap.end()) {
-                    existingPolygonHash = it->second.getPolygonHash();
+                int existingMaskSegments = 0;
+                const auto pending = tileMasksToSetup.find(tileEntry.tileInfo);
+                const auto installed = tileMaskMap.find(tileEntry.tileInfo);
+                const auto existing = pending != tileMasksToSetup.end() ? &pending->second
+                                    : installed != tileMaskMap.end() ? &installed->second : nullptr;
+                if (existing) {
+                    existingPolygonHash = existing->getPolygonHash();
+                    existingMaskSegments = existing->getMeshSegments();
                 }
-                const size_t hash = std::hash<std::vector<::PolygonCoord>>()(tileEntry.masks);
+                size_t hash = std::hash<std::vector<::PolygonCoord>>()(tileEntry.masks);
+                std::hash_combine(hash, usesTerrainEdges);
 
-                if (hash != existingPolygonHash) {
+                if (hash != existingPolygonHash || maskSegments != existingMaskSegments) {
 
                     const auto &tileMask = std::make_shared<PolygonMaskObject>(graphicsFactory,
                                                                                coordinateConverterHelper,
                                                                                is3D);
+                    // Terrain skirts need a wider stencil footprint. On the bare globe, exact masks
+                    // keep adjacent translucent tiles from shading the same pixels twice.
+                    std::vector<::PolygonCoord> masks = tileEntry.masks;
+                    if (usesTerrainEdges) {
+                        const auto &b = tileEntry.tileInfo.tileInfo.bounds;
+                        const double centerX = (b.topLeft.x + b.bottomRight.x) / 2.0;
+                        const double centerY = (b.topLeft.y + b.bottomRight.y) / 2.0;
+                        const double scale = 1.0 + RASTER_TILE_RENDER_OVERLAP_FACTOR;
+                        for (auto &polygon : masks) {
+                            for (auto &pos : polygon.positions) {
+                                pos.x = centerX + (pos.x - centerX) * scale;
+                                pos.y = centerY + (pos.y - centerY) * scale;
+                            }
+                            for (auto &hole : polygon.holes) {
+                                for (auto &pos : hole) {
+                                    pos.x = centerX + (pos.x - centerX) * scale;
+                                    pos.y = centerY + (pos.y - centerY) * scale;
+                                }
+                            }
+                        }
+                    }
                     auto convertedTileBounds = mapInterface->getCoordinateConverterHelper()->convertRectToRenderSystem(tileEntry.tileInfo.tileInfo.bounds);
                     
                     double cx = (convertedTileBounds.bottomRight.x + convertedTileBounds.topLeft.x) / 2.0;
@@ -107,34 +161,30 @@ void Tiled2dMapVectorSourceRasterTileDataManager::onRasterTilesUpdated(const std
 
                     Vec3D origin(rx, ry, rz);
                     
-                #if HARDWARE_TESSELLATION_SUPPORTED
-                    std::optional<float> subdivisionFactor = std::nullopt;
+                    std::optional<float> subdivision = std::nullopt;
                     if (is3D) {
-                        subdivisionFactor = std::optional<float>(float(POLYGON_MASK_SUBDIVISION_FACTOR));
+                        if (graphicsFactory->supportsHardwareTessellation()) {
+                            subdivision = float(maskFactor);
+                        } else {
+                            subdivision = std::min(
+                                std::abs(convertedTileBounds.bottomRight.x - convertedTileBounds.topLeft.x) /
+                                    maskSegments,
+                                (M_PI * 2.0) / maskSegments);
+                        }
                     }
-                    tileMask->setPolygons(tileEntry.masks, origin, subdivisionFactor);
-                #else
-                    std::optional<float> maxSegmentLength = std::nullopt;
-                    if (is3D) {
-                        maxSegmentLength = std::min(
-                            std::abs(convertedTileBounds.bottomRight.x - convertedTileBounds.topLeft.x) / std::pow(2, POLYGON_MASK_SUBDIVISION_FACTOR),
-                            (M_PI * 2.0) / std::pow(2, POLYGON_MASK_SUBDIVISION_FACTOR));
-                    }
-                    tileMask->setPolygons(tileEntry.masks, origin, maxSegmentLength);
-                #endif
+                    tileMask->setPolygons(masks, origin, subdivision);
                     
-                    newTileMasks[tileEntry.tileInfo] = Tiled2dMapLayerMaskWrapper(tileMask, hash);
+                    newTileMasks[tileEntry.tileInfo] = Tiled2dMapLayerMaskWrapper(tileMask, hash, maskSegments);
                 }
             }
 
-            if (tilesToAdd.empty() && tilesToRemove.empty() && newTileMasks.empty() && tileStateUpdates.empty()) return;
+            if (tilesToAdd.empty() && tilesToRemove.empty() && newTileMasks.empty() && tileStateUpdates.empty() && tileFadeUpdates.empty()) return;
 
             for (const auto &tile: tilesToAdd) {
 
                 std::unordered_set<int32_t> indexControlSet;
 
                 tiles[tile.tileInfo] = {};
-                tileStateUpdates[tile.tileInfo] = tile.state;
 
                 for (int32_t index = 0; index < mapDescription->layers.size(); index++) {
                     auto const &layer = mapDescription->layers.at(index);
@@ -162,6 +212,7 @@ void Tiled2dMapVectorSourceRasterTileDataManager::onRasterTilesUpdated(const std
                             if (auto strongSelectionDelegate = selectionDelegate.lock()) {
                                 actor.message(MFN(&Tiled2dMapVectorTile::setSelectionDelegate), strongSelectionDelegate);
                             }
+                            actor.message(MFN(&Tiled2dMapVectorTile::setZoomLevelFade), tile.zoomLevelFadeInfo);
 
                             indexControlSet.insert(index);
 
@@ -179,7 +230,30 @@ void Tiled2dMapVectorSourceRasterTileDataManager::onRasterTilesUpdated(const std
                 readyManager.message(MFN(&Tiled2dMapVectorReadyManager::didProcessData), readyManagerIndex, tile.tileInfo, indexControlSet.empty() ? 0 : 1);
             }
 
-            this->tileMasksToSetup = std::unordered_map<Tiled2dMapVersionedTileInfo, Tiled2dMapLayerMaskWrapper>(newTileMasks);
+            for (const auto &tileInfo : tilesToRemove) {
+                rasterTileMasksToApply.erase(tileInfo);
+            }
+
+            // LOD masks can change while a tile stays selected. Apply them from update() on the
+            // graphics thread before the frame is invalidated. Sending one actor message per tile
+            // here races offscreen readiness and can capture a mixture of old and new masks.
+            for (const auto &tile : currentTileInfos) {
+                rasterTileMasksToApply[tile.tileInfo] = tile.masks;
+            }
+
+            for (const auto &[tileInfo, zoomLevelFadeInfo] : tileFadeUpdates) {
+                auto subTilesIt = tiles.find(tileInfo);
+                if (subTilesIt == tiles.end()) {
+                    continue;
+                }
+                for (const auto &subTile : subTilesIt->second) {
+                    std::get<2>(subTile).message(MFN(&Tiled2dMapVectorTile::setZoomLevelFade), zoomLevelFadeInfo);
+                }
+            }
+
+            for (const auto &[tile, mask] : newTileMasks) {
+                tileMasksToSetup.insert_or_assign(tile, mask);
+            }
             this->tilesToRemove = std::unordered_set<Tiled2dMapVersionedTileInfo>(tilesToRemove);
             this->tileStateUpdates = std::unordered_map<Tiled2dMapVersionedTileInfo, TileState>(tileStateUpdates);
         }
@@ -187,9 +261,61 @@ void Tiled2dMapVectorSourceRasterTileDataManager::onRasterTilesUpdated(const std
         auto castedMe = std::static_pointer_cast<Tiled2dMapVectorSourceTileDataManager>(shared_from_this());
         auto selfActor = WeakActor<Tiled2dMapVectorSourceTileDataManager>(mailbox, castedMe);
         noPendingUpdateMasks.clear();
+        selfActor.messagePrecisely(MailboxDuplicationStrategy::replaceNewest, MailboxExecutionEnvironment::graphics,
+                                   MFN(&Tiled2dMapVectorSourceTileDataManager::update));
     }
-    mapInterface->invalidate();
 
+}
+
+bool Tiled2dMapVectorSourceRasterTileDataManager::update() {
+    const bool requiresInvalidate = Tiled2dMapVectorSourceTileDataManager::update();
+
+    std::lock_guard<std::recursive_mutex> updateLock(updateMutex);
+    for (const auto &[tileInfo, masks] : rasterTileMasksToApply) {
+        const auto subTiles = tiles.find(tileInfo);
+        if (subTiles == tiles.end()) {
+            continue;
+        }
+        for (const auto &[index, identifier, actor] : subTiles->second) {
+            actor.unsafe()->setRasterTileMask(masks);
+        }
+    }
+    rasterTileMasksToApply.clear();
+
+    return requiresInvalidate;
+}
+
+LayerReadyState Tiled2dMapVectorSourceRasterTileDataManager::isReadyToRenderOffscreen() {
+    const auto baseState = Tiled2dMapVectorSourceTileDataManager::isReadyToRenderOffscreen();
+    if (baseState != LayerReadyState::READY) {
+        return baseState;
+    }
+
+    // Raster tiles and elevation updates use their own actor mailboxes. Draining those mailboxes
+    // here prevents the manager from reporting READY while a visible displaced tile still has no
+    // DEM texture bound, which otherwise appears as a clear-colour rectangle in offscreen output.
+    for (const auto &[tileInfo, state] : tileStateMap) {
+        if (state != TileState::VISIBLE) {
+            continue;
+        }
+        const auto tile = tiles.find(tileInfo);
+        // Tiles without raster actors have no graphics setup to await.
+        if (tile == tiles.end() || (!tile->second.empty() && tilesReady.count(tileInfo) == 0)) {
+            return LayerReadyState::NOT_READY;
+        }
+        for (const auto &[index, identifier, actor] : tile->second) {
+            const bool ready = actor.syncAccess([](const auto &tile) {
+                const auto rasterTile = std::dynamic_pointer_cast<Tiled2dMapVectorRasterTile>(tile);
+                return rasterTile && rasterTile->hasRequiredElevation();
+            });
+            if (!ready) {
+                return LayerReadyState::NOT_READY;
+            }
+        }
+    }
+
+    // A tile can report a changed mesh while the loop above runs.
+    return Tiled2dMapVectorSourceTileDataManager::isReadyToRenderOffscreen();
 }
 
 void Tiled2dMapVectorSourceRasterTileDataManager::onTileCompletelyReady(const Tiled2dMapVersionedTileInfo &tileInfo) {
@@ -279,6 +405,7 @@ void Tiled2dMapVectorSourceRasterTileDataManager::updateLayerDescription(std::sh
                 }
                 tilesReady.erase(tileData.tileInfo);
 
+                actor.message(MFN(&Tiled2dMapVectorTile::setZoomLevelFade), tileData.zoomLevelFadeInfo);
                 actor.message(MFN(&Tiled2dMapVectorTile::setRasterTileData), tileData.textureHolder);
             }
         } else {
@@ -293,6 +420,7 @@ void Tiled2dMapVectorSourceRasterTileDataManager::updateLayerDescription(std::sh
                 tilesReady.erase(tileData.tileInfo);
 
                 if (identifier == layerDescription->identifier) {
+                    tile.message(MFN(&Tiled2dMapVectorTile::setZoomLevelFade), tileData.zoomLevelFadeInfo);
                     tile.message(MFN(&Tiled2dMapVectorTile::updateRasterLayerDescription), layerDescription, tileData.textureHolder);
                     break;
                 }
@@ -384,6 +512,7 @@ void Tiled2dMapVectorSourceRasterTileDataManager::reloadLayerContent(
                     }
                     tilesReady.erase(tileData.tileInfo);
 
+                    actor.message(MFN(&Tiled2dMapVectorTile::setZoomLevelFade), tileData.zoomLevelFadeInfo);
                     actor.message(MFN(&Tiled2dMapVectorTile::setRasterTileData), tileData.textureHolder);
                 }
             }

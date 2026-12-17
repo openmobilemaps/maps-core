@@ -7,4 +7,5 @@ data class TouchEvent(
     val pointers: ArrayList<io.openmobilemaps.mapscore.shared.graphics.common.Vec2F>,
     val scrollDelta: Float,
     val touchAction: TouchAction,
+    val directTouchScale: Float?,
 )

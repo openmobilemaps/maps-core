@@ -10,12 +10,13 @@ import swiftPMImport.io.openmobilemaps.mapscore.kmp.MCCoord
 import swiftPMImport.io.openmobilemaps.mapscore.kmp.MCFontLoaderInterfaceProtocol
 import swiftPMImport.io.openmobilemaps.mapscore.kmp.MCLayerInterfaceProtocol
 import swiftPMImport.io.openmobilemaps.mapscore.kmp.MCLoaderInterfaceProtocol
+import swiftPMImport.io.openmobilemaps.mapscore.kmp.MCRasterRenderingInterface
 import swiftPMImport.io.openmobilemaps.mapscore.kmp.MCTiled2dMapReadyStateListenerProtocol
 import swiftPMImport.io.openmobilemaps.mapscore.kmp.MCTiled2dMapVectorLayerInterface
 import swiftPMImport.io.openmobilemaps.mapscore.kmp.MCTiled2dMapVectorLayerLocalDataProviderInterfaceProtocol
 import swiftPMImport.io.openmobilemaps.mapscore.kmp.MCTiled2dMapVectorLayerSelectionCallbackInterfaceProtocol
 import swiftPMImport.io.openmobilemaps.mapscore.kmp.MCTiled2dMapVectorLayerSymbolDelegateInterfaceProtocol
-import swiftPMImport.io.openmobilemaps.mapscore.kmp.MCTiled2dMapZoomInfo
+import swiftPMImport.io.openmobilemaps.mapscore.kmp.MCTiled2dMapZoomInfoOverrides
 import swiftPMImport.io.openmobilemaps.mapscore.kmp.MCVectorLayerFeatureCoordInfo
 import swiftPMImport.io.openmobilemaps.mapscore.kmp.MCVectorLayerFeatureInfoValue
 
@@ -29,6 +30,10 @@ actual class KMTiled2dMapVectorLayerInterface actual public constructor(
 ) {
     internal val nativeHandle: Any = nativeHandle
     private val native = nativeHandle as MCTiled2dMapVectorLayerInterface
+
+    actual fun setRasterRendering(layerIdentifier: String, rendering: io.openmobilemaps.mapscore.kmp.KMRasterRenderingInterface?) {
+        native.setRasterRendering(layerIdentifier, rendering?.let { it.asPlatform() })
+    }
 
     actual fun setSelectionDelegate(selectionDelegate: KMTiled2dMapVectorLayerSelectionCallbackInterface?) {
         native.setSelectionDelegate(selectionDelegate?.let { it.asPlatform() })
@@ -87,6 +92,10 @@ actual class KMTiled2dMapVectorLayerInterface actual public constructor(
         native.reloadLocalDataSource(sourceName, geoJson)
     }
 
+    actual fun reloadLocalGeobufDataSource(sourceName: String, data: io.openmobilemaps.mapscore.kmp.KMDataRef) {
+        native.reloadLocalGeobufDataSource(sourceName, data.asPlatform())
+    }
+
     actual fun performClick(coord: io.openmobilemaps.mapscore.kmp.KMCoord) {
         native.performClick(coord.asPlatform())
     }
@@ -94,14 +103,14 @@ actual class KMTiled2dMapVectorLayerInterface actual public constructor(
     actual companion object
     {
 
-        actual fun createFromStyleJson(layerName: String, styleJsonUrl: String, loaders: List<io.openmobilemaps.mapscore.kmp.KMLoaderInterface>, fontLoader: io.openmobilemaps.mapscore.kmp.KMFontLoaderInterface): KMTiled2dMapVectorLayerInterface {
-            val result = MCTiled2dMapVectorLayerInterface.createFromStyleJson(layerName, styleJsonUrl, ArrayList(loaders.map { it.asPlatform() }), fontLoader.asPlatform())
-            return (result as MCTiled2dMapVectorLayerInterface).asKmp()
+        actual fun createFromStyleJson(layerName: String, styleJsonUrl: String, loaders: List<io.openmobilemaps.mapscore.kmp.KMLoaderInterface>, fontLoader: io.openmobilemaps.mapscore.kmp.KMFontLoaderInterface?): KMTiled2dMapVectorLayerInterface? {
+            val result = MCTiled2dMapVectorLayerInterface.createFromStyleJson(layerName, styleJsonUrl, ArrayList(loaders.map { it.asPlatform() }), fontLoader?.let { it.asPlatform() })
+            return result?.let { (it as MCTiled2dMapVectorLayerInterface).asKmp() }
         }
 
-        actual fun createExplicitly(layerName: String, styleJson: String?, localStyleJson: Boolean?, loaders: List<io.openmobilemaps.mapscore.kmp.KMLoaderInterface>, fontLoader: io.openmobilemaps.mapscore.kmp.KMFontLoaderInterface, localDataProvider: KMTiled2dMapVectorLayerLocalDataProviderInterface?, customZoomInfo: io.openmobilemaps.mapscore.kmp.KMTiled2dMapZoomInfo?, symbolDelegate: KMTiled2dMapVectorLayerSymbolDelegateInterface?, sourceUrlParams: HashMap<String, String>?): KMTiled2dMapVectorLayerInterface {
-            val result = MCTiled2dMapVectorLayerInterface.createExplicitly(layerName, styleJson?.let { it }, localStyleJson?.let { platform.Foundation.NSNumber(bool = it) }, ArrayList(loaders.map { it.asPlatform() }), fontLoader.asPlatform(), localDataProvider?.let { it.asPlatform() }, customZoomInfo?.let { it.asPlatform() }, symbolDelegate?.let { it.asPlatform() }, sourceUrlParams?.let { HashMap(it.map { it.key to it.value }.toMap()) })
-            return (result as MCTiled2dMapVectorLayerInterface).asKmp()
+        actual fun createExplicitly(layerName: String, styleJson: String?, localStyleJson: Boolean?, loaders: List<io.openmobilemaps.mapscore.kmp.KMLoaderInterface>, fontLoader: io.openmobilemaps.mapscore.kmp.KMFontLoaderInterface?, localDataProvider: KMTiled2dMapVectorLayerLocalDataProviderInterface?, zoomInfoOverrides: io.openmobilemaps.mapscore.kmp.KMTiled2dMapZoomInfoOverrides?, symbolDelegate: KMTiled2dMapVectorLayerSymbolDelegateInterface?, sourceUrlParams: HashMap<String, String>?): KMTiled2dMapVectorLayerInterface? {
+            val result = MCTiled2dMapVectorLayerInterface.createExplicitly(layerName, styleJson?.let { it }, localStyleJson?.let { platform.Foundation.NSNumber(bool = it) }, ArrayList(loaders.map { it.asPlatform() }), fontLoader?.let { it.asPlatform() }, localDataProvider?.let { it.asPlatform() }, zoomInfoOverrides?.let { it.asPlatform() }, symbolDelegate?.let { it.asPlatform() }, sourceUrlParams?.let { HashMap(it.map { it.key to it.value }.toMap()) })
+            return result?.let { (it as MCTiled2dMapVectorLayerInterface).asKmp() }
         }
     }
 }

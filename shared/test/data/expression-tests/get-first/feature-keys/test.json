@@ -1,0 +1,21 @@
+{
+  "expression": ["get-first", ["get", "keys"]],
+  "inputs": [
+    [{}, {"properties": {"keys": ["abbr", "title"], "title": "Station", "abbr": "S"}}],
+    [{}, {"properties": {"keys": ["title", "abbr"], "title": "Station", "abbr": "S"}}],
+    [{}, {"properties": {"keys": ["absent", "abbr"], "abbr": "S"}}],
+    [{}, {"properties": {"keys": [1, 2]}}],
+    [{}, {"properties": {"keys": "title", "title": "Station"}}],
+    [{}, {"properties": {}}]
+  ],
+  "expected": {
+    "compiled": {
+      "result": "success",
+      "isFeatureConstant": false,
+      "isZoomConstant": true,
+      "type": "value"
+    },
+    "outputs": ["S", "Station", "S", null, null, null],
+    "serialized": ["get-first", ["get", "keys"]]
+  }
+}

@@ -68,6 +68,12 @@ public:
             return;
         }
 
+        if (duration <= 0) {
+            update(1.0);
+            finish();
+            return;
+        }
+
         double progress = std::max(std::min(((double)(currentTimeStamp - (startTime + delay)) / duration), 1.0), 0.0);
 
         double adjustedProgress = interpolator.interpolate(progress);

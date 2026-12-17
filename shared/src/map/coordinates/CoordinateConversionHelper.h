@@ -19,7 +19,6 @@
 #include "string"
 #include <mutex>
 #include <unordered_map>
-#include <vector>
 
 class CoordinateConversionHelper : public CoordinateConversionHelperInterface {
   public:
@@ -48,17 +47,16 @@ class CoordinateConversionHelper : public CoordinateConversionHelperInterface {
   private:
     void addDefaultConverters();
 
+    std::unordered_map<std::tuple<int32_t, int32_t>, std::shared_ptr<CoordinateConverterInterface>> atomicConverters;
     std::unordered_map<std::tuple<int32_t, int32_t>, std::shared_ptr<CoordinateConverterInterface>> fromToConverterMap;
 
-    std::unordered_map<std::tuple<int32_t, int32_t>, std::vector<std::shared_ptr<CoordinateConverterInterface>>>
-        converterHelper;
-
-    std::shared_ptr<CoordinateConverterInterface> renderSystemConverter;
-
-    int32_t mapCoordinateSystemIdentifier;
     bool enforceLtrTtb = false;
 
     std::recursive_mutex converterMutex;
+    // Render-system converters depend on this map's coordinate system and bounds.
+    int32_t lastFrom = -1;
+    int32_t lastTo = -1;
+    std::shared_ptr<CoordinateConverterInterface> lastConverter;
 
-    void precomputeConverterHelper();
+    void rebuildComposedConverters();
 };

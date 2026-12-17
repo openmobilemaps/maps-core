@@ -1,3 +1,4 @@
+@extern "../../external/djinni/support-lib/dataref.yaml"
 @extern "../yaml/graphics_object_interface.yaml"
 @extern "../yaml/compute_object_interface.yaml"
 @extern "../yaml/masking_object_interface.yaml"
@@ -9,6 +10,8 @@
 @extern "../yaml/rect_i.yaml"
 @extern "../yaml/color.yaml"
 @extern "../yaml/texture_filter_type.yaml"
+@extern "../yaml/texture_holder_interface.yaml"
+@extern "../yaml/rect_d.yaml"
 
 scene_interface = interface +c {
     static create(graphics_factory: graphics_object_factory_interface, shader_factory: shader_factory_interface, rendering_context: rendering_context_interface) : scene_interface;
@@ -31,6 +34,14 @@ scene_callback_interface = interface +c +j +o  {
     invalidate();
 }
 
+# Perspective logarithmic-depth settings in render-system units. Disabled for 2D and
+# non-standard custom projections whose homogeneous divisor is not w = -z.
+logarithmic_depth_settings = record {
+    enabled: bool;
+    near_distance: f64;
+    far_distance: f64;
+}
+
 rendering_context_interface = interface +c +j +o {
     # Ensure calling on graphics thread
     on_surface_created();
@@ -40,7 +51,22 @@ rendering_context_interface = interface +c +j +o {
     set_background_color(color: color);
 	set_culling(mode: rendering_cull_mode);
 
-    setup_draw_frame(vp_matrix: i64, origin: vec_3_d, screenPixelAsRealMeterFactor: f64);
+    setup_draw_frame(vp_matrix: i64, origin: vec_3_d, screenPixelAsRealMeterFactor: f64,
+                     logarithmic_depth_settings: logarithmic_depth_settings);
+    # Capture the current depth buffer (called by the renderer between passes); a CPU-readable
+    # copy must afterwards be available via get_depth_snapshot_data.
+    prepare_depth_texture();
+    # Graphics-thread, main-output pass only. Uses same-frame offscreen depth without copying
+    # it into the main buffer. Objects must not write depth or stencil.
+    # Nil restores main depth testing. False means the target is unavailable or unsupported.
+    # Metal uses a depth attachment. OpenGL samples packed depth for compatible screen-space color polygons.
+    set_depth_test_target(target: optional<render_target_interface>): bool;
+    # CPU copy of the last captured depth snapshot as float32 values directly comparable to the
+    # NDC z (z/w) produced by the vp matrix. Row-major, row 0 at NDC y = +1 (top). May be sized
+    # differently than the viewport (see get_depth_snapshot_size) and be one or more frames old.
+    # Empty if no snapshot is available.
+    get_depth_snapshot_data() : DataRef;
+    get_depth_snapshot_size() : vec_2_i;
     pre_render_stencil_mask();
     post_render_stencil_mask();
     clear_stencil_mask(clear_mask: i32);
@@ -52,6 +78,14 @@ rendering_context_interface = interface +c +j +o {
     get_create_offscreen_render_target(name: string): render_target_interface;
     delete_offscreen_render_target(name: string);
     get_offscreen_render_targets(): list<render_target_interface>;
+    # Retained offscreen target with a single 32-bit float channel and a fixed size, used as the
+    # shared terrain height field. Null when the backend has no float render targets.
+    get_create_terrain_height_field_target(name: string, size: vec_2_i): optional<render_target_interface>;
+    # Binds the terrain height field levels for all draped objects of the next frames: one float
+    # texture per level, finest first, with its window in render system coordinates (north-west
+    # corner, width > 0, height < 0). Empty lists unbind the field.
+    # maximum_height is a conservative absolute bound in render units; negative means unknown.
+    set_terrain_height_field(textures: list<texture_holder_interface>, windows: list<rect_d>, maximum_height: f32);
 
     as_open_gl_rendering_context(): optional<open_gl_rendering_context_interface>;
 }
@@ -86,6 +120,13 @@ render_object_interface = interface +c +j +o {
 
 render_target_interface = interface +c +j +o {
 	as_gl_render_target_interface(): optional<open_gl_render_target_interface>;
+    # Opt-in retained target. Existing targets redraw on every frame by default.
+    set_cached(cached: bool);
+    invalidate();
+    needs_render(): bool;
+    did_render();
+    # Graphics-thread only; allocates/resizes a retained target and exposes its color texture.
+    get_texture(size: vec_2_i): optional<texture_holder_interface>;
 }
 
 open_gl_render_target_interface = interface +c +j +o {
@@ -132,5 +173,6 @@ camera_interface = interface +c +j +o {
     get_vp_matrix() : list<f32>;
     get_scaling_factor(): f64;
     get_origin(): vec_3_d;
+    get_logarithmic_depth_settings(): logarithmic_depth_settings;
     viewport_size_changed();
 }

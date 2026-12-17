@@ -14,6 +14,7 @@
 #include "BaseShaderProgramOpenGl.h"
 #include "RenderingContextInterface.h"
 #include "ShaderProgramInterface.h"
+#include <optional>
 
 class StretchInstancedShaderOpenGl : public BaseShaderProgramOpenGl,
                           public StretchInstancedShaderInterface,
@@ -33,6 +34,7 @@ class StretchInstancedShaderOpenGl : public BaseShaderProgramOpenGl,
   protected:
     const bool projectOntoUnitSphere;
     const std::string programName;
+    std::optional<GLint> aspectRatioHandle;
 
     virtual std::string getFragmentShader() override;
 

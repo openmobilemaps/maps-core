@@ -15,9 +15,22 @@ class Polygon2dInterface {
 public:
     virtual ~Polygon2dInterface() = default;
 
+    /**
+     * Read-only depth testing for unmasked screen-space draws. Disabled by default.
+     * Does not affect world-space polygons or mask draws, and never writes depth.
+     */
+    virtual void setScreenSpaceDepthTestEnabled(bool enabled) = 0;
+
     virtual void setVertices(const ::SharedBytes & vertices, const ::SharedBytes & indices, const ::Vec3D & origin, bool is3d) = 0;
 
     virtual void setSubdivisionFactor(int32_t factor) = 0;
+
+    /**
+     * Drapes the object onto the terrain height field bound by the rendering context (3d only): its
+     * vertices are lifted by the field height minus heightOffset (render system units). Disabled
+     * objects stay on the sphere.
+     */
+    virtual void setTerrainDisplacement(bool enabled, float heightOffset) = 0;
 
     virtual /*not-null*/ std::shared_ptr<GraphicsObjectInterface> asGraphicsObject() = 0;
 

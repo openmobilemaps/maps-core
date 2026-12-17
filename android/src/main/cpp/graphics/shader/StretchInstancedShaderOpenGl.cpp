@@ -20,6 +20,11 @@ std::string StretchInstancedShaderOpenGl::getProgramName() { return programName;
 
 void StretchInstancedShaderOpenGl::preRender(const std::shared_ptr<::RenderingContextInterface> &context, bool isScreenSpaceCoords) {
     BaseShaderProgramOpenGl::preRender(context, isScreenSpaceCoords);
+    if (projectOntoUnitSphere) {
+        auto openGlContext = std::static_pointer_cast<OpenGlContext>(context);
+        if (!aspectRatioHandle) aspectRatioHandle = glGetUniformLocation(program, "uAspectRatio");
+        glUniform1f(*aspectRatioHandle, openGlContext->getAspectRatio());
+    }
 }
 
 void StretchInstancedShaderOpenGl::setupProgram(const std::shared_ptr<::RenderingContextInterface> &context) {
@@ -44,6 +49,7 @@ std::string StretchInstancedShaderOpenGl::getVertexShader() {
     return projectOntoUnitSphere ?
            OMMVersionedGlesShaderCodeWithFrameUBO(320 es, 300 es,
                                       uniform vec4 uOriginOffset;
+                                      uniform float uAspectRatio;
 
                                       in vec4 vPosition;
                                       in vec2 texCoordinate;
@@ -67,22 +73,42 @@ std::string StretchInstancedShaderOpenGl::getVertexShader() {
                                       void main() {
                                           float angle = aRotation * 3.14159265 / 180.0;
 
-                                          vec4 earthCenter = uFrameUniforms.vpMatrix * vec4(0.0, 0.0, 0.0, 1.0);
+                                          if (aScale.x < 0.0) {
+                                              vec3 anchor = aPosition + uOriginOffset.xyz;
+                                              vec3 normal = normalize(anchor + uFrameUniforms.origin.xyz);
+                                              vec3 east = cross(vec3(0.0, 1.0, 0.0), normal);
+                                              if (dot(east, east) < 1e-18) east = cross(vec3(0.0, 0.0, 1.0), normal);
+                                              east = normalize(east);
+                                              vec3 south = cross(east, normal);
+                                              vec2 local = vec2(vPosition.x * -aScale.x, -vPosition.y * aScale.y);
+                                              vec2 rotated = vec2(local.x * cos(angle) - local.y * sin(angle),
+                                                                  local.x * sin(angle) + local.y * cos(angle));
+                                              vec3 world = anchor + normal * (1.0 / 6378137.0)
+                                                           + east * rotated.x + south * rotated.y;
+                                              vec4 clip = uFrameUniforms.vpMatrix * vec4(world, 1.0);
+                                              float visible = float(aAlpha > 0.0 && clip.w > 0.0);
+                                              gl_Position = visible > 0.0 ? clip : vec4(-10.0);
+                                              v_texCoordInstance = aTexCoordinate;
+                                              v_texCoord = texCoordinate;
+                                              v_alpha = aAlpha * visible;
+                                              v_stretchScales = aStretchScales;
+                                              v_stretchX = aStretchX;
+                                              v_stretchY = aStretchY;
+                                              return;
+                                          }
+
+                                          vec4 earthCenter = uFrameUniforms.vpMatrix * vec4(-uFrameUniforms.origin.xyz, 1.0);
                                           earthCenter = earthCenter / earthCenter.w;
                                           vec4 screenPosition = uFrameUniforms.vpMatrix * (vec4(aPosition, 1.0) + uOriginOffset);
                                           screenPosition = screenPosition / screenPosition.w;
                                           float mask = float(aAlpha > 0.0) * float(screenPosition.z - earthCenter.z < 0.0);
 
-                                          vec2 scalePosition = vPosition.xy * aScale;
-                                          float sinAngle = sin(angle) * mask;
-                                          float cosAngle = cos(angle) * mask;
-                                          mat4 scaleRotateMatrix = mat4(cosAngle, -sinAngle, 0.0, 0.0,
-                                                                        sinAngle, cosAngle, 0.0, 0.0,
-                                                                        0.0, 0.0, 1.0, 0.0,
-                                                                        scalePosition.x, scalePosition.y, 0.0, 1.0);
+                                          vec2 quad = vPosition.xy * aScale;
+                                          vec2 rotatedQuad = vec2(cos(angle) * quad.x - sin(angle) * quad.y / uAspectRatio,
+                                                                  sin(angle) * quad.x * uAspectRatio + cos(angle) * quad.y);
 
                                           gl_Position = mix(vec4(-10.0, -10.0, -10.0, -10.0),
-                                                            scaleRotateMatrix * screenPosition,
+                                                            vec4(screenPosition.xy + rotatedQuad, 0.0, 1.0),
                                                             mask);
                                           v_texCoordInstance = aTexCoordinate;
                                           v_texCoord = texCoordinate;
@@ -193,8 +219,7 @@ std::string StretchInstancedShaderOpenGl::getFragmentShader() {
                                           // remap final normalized uv to sprite atlas coordinates
                                           texCoordNorm = adjTexCoordIns.xy + adjTexCoordIns.zw * texCoordNorm;
                                           vec4 color = texture(textureSampler, texCoordNorm);
-                                          float a = color.a * v_alpha;
-                                          fragmentColor = vec4(color.rgb * a, a);
+                                          fragmentColor = color * v_alpha;
                                       }
     );
 }

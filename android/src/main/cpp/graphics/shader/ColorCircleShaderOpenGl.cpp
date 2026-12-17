@@ -44,11 +44,13 @@ void ColorCircleShaderOpenGl::preRender(const std::shared_ptr<::RenderingContext
     int fillColorHandle = glGetUniformLocation(program, "fillColor");
     int strokeColorHandle = glGetUniformLocation(program, "strokeColor");
     int innerRadiusHandle = glGetUniformLocation(program, "innerRadius");
+    int sizeTypeHandle = glGetUniformLocation(program, "sizeType");
     {
         std::lock_guard<std::mutex> lock(dataMutex);
         glUniform4fv(fillColorHandle, 1, &fillColor[0]);
         glUniform4fv(strokeColorHandle, 1, &strokeColor[0]);
         glUniform1f(innerRadiusHandle, innerRadius);
+        glUniform1ui(sizeTypeHandle, sizeType == SizeType::SCREEN_PIXEL ? 1u : 0u);
     }
 
     if (projectOntoUnitSphere) {
@@ -81,28 +83,43 @@ void ColorCircleShaderOpenGl::setCircleStyle(float fillRed, float fillGreen, flo
     this->innerRadius = std::max(0.0f, std::min(1.0f, innerRadius));
 }
 
+void ColorCircleShaderOpenGl::setSizeType(SizeType sizeType) {
+    std::lock_guard<std::mutex> lock(dataMutex);
+    this->sizeType = sizeType;
+}
+
 std::string ColorCircleShaderOpenGl::getVertexShader() {
     if (projectOntoUnitSphere) {
         return OMMVersionedGlesShaderCodeWithFrameUBO(320 es, 300 es,
+                                      uniform mat4 umMatrix;
                                       uniform vec4 uOriginOffset;
                                       uniform vec2 viewportSize;
+                                      uniform uint sizeType;
                                       in vec3 vPosition;
                                       in vec2 texCoordinate;
                                       out vec2 v_texcoord;
 
                                       void main() {
-                                          vec4 earthCenter = uFrameUniforms.vpMatrix * vec4(-uFrameUniforms.origin.xyz, 1.0);
-                                          earthCenter = earthCenter / earthCenter.w;
+                                          // 0: map units, 1: screen pixels
+                                          if (sizeType == 1u) {
+                                              vec4 earthCenter = uFrameUniforms.vpMatrix * vec4(-uFrameUniforms.origin.xyz, 1.0);
+                                              earthCenter = earthCenter / earthCenter.w;
 
-                                          vec4 screenPosition = uFrameUniforms.vpMatrix * vec4(uOriginOffset.xyz, 1.0);
-                                          screenPosition = screenPosition / screenPosition.w;
+                                              vec4 screenPosition = uFrameUniforms.vpMatrix * vec4(uOriginOffset.xyz, 1.0);
+                                              screenPosition = screenPosition / screenPosition.w;
 
-                                          float mask = float(screenPosition.z - earthCenter.z < 0.0);
-                                          vec2 safeViewportSize = max(viewportSize, vec2(1.0));
-                                          vec2 screenSize = vPosition.xy * (2.0 / safeViewportSize);
-                                          gl_Position = mix(vec4(-10.0, -10.0, -10.0, -10.0),
-                                                            vec4(screenPosition.xy + screenSize, screenPosition.z, 1.0),
-                                                            mask);
+                                              float mask = float(screenPosition.z - earthCenter.z < 0.0);
+                                              vec2 safeViewportSize = max(viewportSize, vec2(1.0));
+                                              vec2 screenSize = vPosition.xy * (2.0 / safeViewportSize);
+                                              gl_Position = mix(vec4(-10.0, -10.0, -10.0, -10.0),
+                                                                vec4(screenPosition.xy + screenSize, screenPosition.z, 1.0),
+                                                                mask);
+                                          } else {
+                                              mat4 modelToWorldCameraCentric = umMatrix;
+                                              modelToWorldCameraCentric[3] += uOriginOffset;
+                                              gl_Position = uFrameUniforms.vpMatrix *
+                                                            (modelToWorldCameraCentric * vec4(vPosition, 1.0));
+                                          }
                                           v_texcoord = texCoordinate;
                                       }
         );
@@ -111,6 +128,7 @@ std::string ColorCircleShaderOpenGl::getVertexShader() {
     return OMMVersionedGlesShaderCodeWithFrameUBO(320 es, 300 es,
                                       uniform mat4 umMatrix;
                                       uniform vec4 uOriginOffset;
+                                      uniform uint sizeType;
                                       in vec3 vPosition;
                                       in vec2 texCoordinate;
                                       out vec2 v_texcoord;
@@ -120,7 +138,10 @@ std::string ColorCircleShaderOpenGl::getVertexShader() {
                                           modelToWorldCameraCentric[3] += uOriginOffset;
 
                                           vec4 scaledPosition = vec4(vPosition, 1.0);
-                                          scaledPosition.xy *= uFrameUniforms.frameSpecs.x;
+                                          // 0: map units, 1: screen pixels
+                                          if (sizeType == 1u) {
+                                              scaledPosition.xy *= uFrameUniforms.frameSpecs.x;
+                                          }
 
                                           gl_Position = uFrameUniforms.vpMatrix * (modelToWorldCameraCentric * scaledPosition);
                                           v_texcoord = texCoordinate;

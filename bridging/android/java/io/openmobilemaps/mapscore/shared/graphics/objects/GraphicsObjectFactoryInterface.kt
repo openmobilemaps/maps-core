@@ -8,19 +8,41 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 abstract class GraphicsObjectFactoryInterface {
 
+    abstract fun supportsHardwareTessellation(): Boolean
+
+    /**
+     * Whether encoded-image decoding is available on this backend/device.
+     * True permits a decoding attempt; individual images may still require the loader fallback.
+     */
+    abstract fun supportsTextureDecoding(): Boolean
+
+    /**
+     * Decode an encoded image on a computation thread; concurrent calls are allowed.
+     * retainCpuPixels requests retention of exact RGBA pixels where supported.
+     * False allows CPU pixels to be discarded after upload. No fetching/caching.
+     * Null requests the existing load_texture fallback for unsupported data/backends.
+     */
+    abstract fun decodeTexture(data: java.nio.ByteBuffer, retainCpuPixels: Boolean): TextureHolderInterface?
+
+    abstract fun createMutableTextureHolder(rgbaBytes: java.nio.ByteBuffer, width: Int, height: Int): MutableTextureHolderInterface
+
     abstract fun createQuad(shader: io.openmobilemaps.mapscore.shared.graphics.shader.ShaderProgramInterface): Quad2dInterface
 
     abstract fun createTexturedPolygon(shader: io.openmobilemaps.mapscore.shared.graphics.shader.ShaderProgramInterface): TexturedPolygonInterface
 
     abstract fun createQuadTessellated(shader: io.openmobilemaps.mapscore.shared.graphics.shader.ShaderProgramInterface): Quad2dInterface
 
-    abstract fun createQuadTessellatedDisplaced(): Quad2dInterface
+    abstract fun createQuadTessellatedDisplaced(shader: io.openmobilemaps.mapscore.shared.graphics.shader.ShaderProgramInterface): Quad2dInterface
 
     abstract fun createPolygon(shader: io.openmobilemaps.mapscore.shared.graphics.shader.ShaderProgramInterface): Polygon2dInterface
 
     abstract fun createPolygonTessellated(shader: io.openmobilemaps.mapscore.shared.graphics.shader.ShaderProgramInterface): Polygon2dInterface
 
     abstract fun createIcosahedronObject(shader: io.openmobilemaps.mapscore.shared.graphics.shader.ShaderProgramInterface): IcosahedronInterface
+
+    abstract fun createTriangleMesh(shader: io.openmobilemaps.mapscore.shared.graphics.shader.ShaderProgramInterface): TriangleMeshInterface
+
+    abstract fun createRenderTargetComposite(): RenderTargetCompositeInterface?
 
     abstract fun createQuadInstanced(shader: io.openmobilemaps.mapscore.shared.graphics.shader.ShaderProgramInterface): Quad2dInstancedInterface
 
@@ -29,6 +51,8 @@ abstract class GraphicsObjectFactoryInterface {
     abstract fun createLineGroup(shader: io.openmobilemaps.mapscore.shared.graphics.shader.ShaderProgramInterface): LineGroup2dInterface
 
     abstract fun createPolygonGroup(shader: io.openmobilemaps.mapscore.shared.graphics.shader.ShaderProgramInterface): PolygonGroup2dInterface
+
+    abstract fun createPolygonExtrusionPatternGroup(shader: io.openmobilemaps.mapscore.shared.graphics.shader.ShaderProgramInterface): PolygonExtrusionPatternGroup2dInterface
 
     abstract fun createPolygonPatternGroup(shader: io.openmobilemaps.mapscore.shared.graphics.shader.ShaderProgramInterface): PolygonPatternGroup2dInterface
 
@@ -57,6 +81,30 @@ abstract class GraphicsObjectFactoryInterface {
             external fun nativeDestroy(nativeRef: Long)
         }
 
+        override fun supportsHardwareTessellation(): Boolean {
+            assert(!this.destroyed.get()) { error("trying to use a destroyed object") }
+            return native_supportsHardwareTessellation(this.nativeRef)
+        }
+        private external fun native_supportsHardwareTessellation(_nativeRef: Long): Boolean
+
+        override fun supportsTextureDecoding(): Boolean {
+            assert(!this.destroyed.get()) { error("trying to use a destroyed object") }
+            return native_supportsTextureDecoding(this.nativeRef)
+        }
+        private external fun native_supportsTextureDecoding(_nativeRef: Long): Boolean
+
+        override fun decodeTexture(data: java.nio.ByteBuffer, retainCpuPixels: Boolean): TextureHolderInterface? {
+            assert(!this.destroyed.get()) { error("trying to use a destroyed object") }
+            return native_decodeTexture(this.nativeRef, data, retainCpuPixels)
+        }
+        private external fun native_decodeTexture(_nativeRef: Long, data: java.nio.ByteBuffer, retainCpuPixels: Boolean): TextureHolderInterface?
+
+        override fun createMutableTextureHolder(rgbaBytes: java.nio.ByteBuffer, width: Int, height: Int): MutableTextureHolderInterface {
+            assert(!this.destroyed.get()) { error("trying to use a destroyed object") }
+            return native_createMutableTextureHolder(this.nativeRef, rgbaBytes, width, height)
+        }
+        private external fun native_createMutableTextureHolder(_nativeRef: Long, rgbaBytes: java.nio.ByteBuffer, width: Int, height: Int): MutableTextureHolderInterface
+
         override fun createQuad(shader: io.openmobilemaps.mapscore.shared.graphics.shader.ShaderProgramInterface): Quad2dInterface {
             assert(!this.destroyed.get()) { error("trying to use a destroyed object") }
             return native_createQuad(this.nativeRef, shader)
@@ -75,11 +123,11 @@ abstract class GraphicsObjectFactoryInterface {
         }
         private external fun native_createQuadTessellated(_nativeRef: Long, shader: io.openmobilemaps.mapscore.shared.graphics.shader.ShaderProgramInterface): Quad2dInterface
 
-        override fun createQuadTessellatedDisplaced(): Quad2dInterface {
+        override fun createQuadTessellatedDisplaced(shader: io.openmobilemaps.mapscore.shared.graphics.shader.ShaderProgramInterface): Quad2dInterface {
             assert(!this.destroyed.get()) { error("trying to use a destroyed object") }
-            return native_createQuadTessellatedDisplaced(this.nativeRef)
+            return native_createQuadTessellatedDisplaced(this.nativeRef, shader)
         }
-        private external fun native_createQuadTessellatedDisplaced(_nativeRef: Long): Quad2dInterface
+        private external fun native_createQuadTessellatedDisplaced(_nativeRef: Long, shader: io.openmobilemaps.mapscore.shared.graphics.shader.ShaderProgramInterface): Quad2dInterface
 
         override fun createPolygon(shader: io.openmobilemaps.mapscore.shared.graphics.shader.ShaderProgramInterface): Polygon2dInterface {
             assert(!this.destroyed.get()) { error("trying to use a destroyed object") }
@@ -98,6 +146,18 @@ abstract class GraphicsObjectFactoryInterface {
             return native_createIcosahedronObject(this.nativeRef, shader)
         }
         private external fun native_createIcosahedronObject(_nativeRef: Long, shader: io.openmobilemaps.mapscore.shared.graphics.shader.ShaderProgramInterface): IcosahedronInterface
+
+        override fun createTriangleMesh(shader: io.openmobilemaps.mapscore.shared.graphics.shader.ShaderProgramInterface): TriangleMeshInterface {
+            assert(!this.destroyed.get()) { error("trying to use a destroyed object") }
+            return native_createTriangleMesh(this.nativeRef, shader)
+        }
+        private external fun native_createTriangleMesh(_nativeRef: Long, shader: io.openmobilemaps.mapscore.shared.graphics.shader.ShaderProgramInterface): TriangleMeshInterface
+
+        override fun createRenderTargetComposite(): RenderTargetCompositeInterface? {
+            assert(!this.destroyed.get()) { error("trying to use a destroyed object") }
+            return native_createRenderTargetComposite(this.nativeRef)
+        }
+        private external fun native_createRenderTargetComposite(_nativeRef: Long): RenderTargetCompositeInterface?
 
         override fun createQuadInstanced(shader: io.openmobilemaps.mapscore.shared.graphics.shader.ShaderProgramInterface): Quad2dInstancedInterface {
             assert(!this.destroyed.get()) { error("trying to use a destroyed object") }
@@ -122,6 +182,12 @@ abstract class GraphicsObjectFactoryInterface {
             return native_createPolygonGroup(this.nativeRef, shader)
         }
         private external fun native_createPolygonGroup(_nativeRef: Long, shader: io.openmobilemaps.mapscore.shared.graphics.shader.ShaderProgramInterface): PolygonGroup2dInterface
+
+        override fun createPolygonExtrusionPatternGroup(shader: io.openmobilemaps.mapscore.shared.graphics.shader.ShaderProgramInterface): PolygonExtrusionPatternGroup2dInterface {
+            assert(!this.destroyed.get()) { error("trying to use a destroyed object") }
+            return native_createPolygonExtrusionPatternGroup(this.nativeRef, shader)
+        }
+        private external fun native_createPolygonExtrusionPatternGroup(_nativeRef: Long, shader: io.openmobilemaps.mapscore.shared.graphics.shader.ShaderProgramInterface): PolygonExtrusionPatternGroup2dInterface
 
         override fun createPolygonPatternGroup(shader: io.openmobilemaps.mapscore.shared.graphics.shader.ShaderProgramInterface): PolygonPatternGroup2dInterface {
             assert(!this.destroyed.get()) { error("trying to use a destroyed object") }

@@ -7,6 +7,7 @@
 #import "DJIError.h"
 #import "DJIMarshal+Private.h"
 #import "DJIObjcWrapperCache+Private.h"
+#import "DataRef_objc.hpp"
 #include <exception>
 #include <stdexcept>
 #include <utility>
@@ -66,6 +67,20 @@ static_assert(__has_feature(objc_arc), "Djinni requires ARC to be enabled for th
     } DJINNI_TRANSLATE_EXCEPTIONS()
 }
 
+- (nonnull NSData *)getTextureRgbaBytes {
+    try {
+        auto objcpp_result_ = _cppRefHandle.get()->getTextureRgbaBytes();
+        return ::djinni::NativeDataRef::fromCpp(objcpp_result_);
+    } DJINNI_TRANSLATE_EXCEPTIONS()
+}
+
+- (nonnull NSData *)getRetainedTextureRgbaBytes {
+    try {
+        auto objcpp_result_ = _cppRefHandle.get()->getRetainedTextureRgbaBytes();
+        return ::djinni::NativeDataRef::fromCpp(objcpp_result_);
+    } DJINNI_TRANSLATE_EXCEPTIONS()
+}
+
 - (void)clearFromGraphics {
     try {
         _cppRefHandle.get()->clearFromGraphics();
@@ -114,6 +129,20 @@ public:
         @autoreleasepool {
             auto objcpp_result_ = [djinni_private_get_proxied_objc_object() attachToGraphics];
             return ::djinni::I32::toCpp(objcpp_result_);
+        }
+    }
+    ::djinni::DataRef getTextureRgbaBytes() override
+    {
+        @autoreleasepool {
+            auto objcpp_result_ = [djinni_private_get_proxied_objc_object() getTextureRgbaBytes];
+            return ::djinni::NativeDataRef::toCpp(objcpp_result_);
+        }
+    }
+    ::djinni::DataRef getRetainedTextureRgbaBytes() override
+    {
+        @autoreleasepool {
+            auto objcpp_result_ = [djinni_private_get_proxied_objc_object() getRetainedTextureRgbaBytes];
+            return ::djinni::NativeDataRef::toCpp(objcpp_result_);
         }
     }
     void clearFromGraphics() override

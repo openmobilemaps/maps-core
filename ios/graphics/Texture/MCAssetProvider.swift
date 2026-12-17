@@ -75,7 +75,7 @@ open class MCAssetProvider: MCTiled2dMapVectorLayerSymbolDelegateInterface {
                 if let combinedImage = UIGraphicsGetImageFromCurrentImageContext(),
                     let cgImage = combinedImage.cgImage
                 {
-                    results.append(MCTiled2dMapVectorAssetInfo(featureIdentifiersUv: page.uvs, texture: try? TextureHolder(cgImage)))
+                    results.append(MCTiled2dMapVectorAssetInfo(featureIdentifiersUv: page.uvs, texture: try? TextureHolder(cgImage, generateMipmaps: true)))
                 } else {
                     assertionFailure("could not create image atlas")
                 }
@@ -102,7 +102,7 @@ open class MCAssetProvider: MCTiled2dMapVectorLayerSymbolDelegateInterface {
                 combinedImage.unlockFocus()
 
                 if let cgImage = combinedImage.mcCgImage {
-                    results.append(MCTiled2dMapVectorAssetInfo(featureIdentifiersUv: page.uvs, texture: try? TextureHolder(cgImage)))
+                    results.append(MCTiled2dMapVectorAssetInfo(featureIdentifiersUv: page.uvs, texture: try? TextureHolder(cgImage, generateMipmaps: true)))
                 } else {
                     assertionFailure("could not create image atlas")
                 }
