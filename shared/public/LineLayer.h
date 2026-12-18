@@ -111,5 +111,7 @@ protected:
     std::atomic<bool> isLayerClickable = true;
     std::atomic<bool> hasAnimatedLineStyles = false;
 
+    std::optional<uint64_t> terrainRevision;
+
     int32_t renderPassIndex = 0;
 };

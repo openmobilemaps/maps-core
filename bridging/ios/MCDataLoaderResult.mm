@@ -10,12 +10,14 @@
                                 etag:(nullable NSString *)etag
                               status:(MCLoaderStatus)status
                            errorCode:(nullable NSString *)errorCode
+                             refresh:(nullable id<MCDataLoaderResultFutureInterface>)refresh
 {
     if (self = [super init]) {
         _data = data;
         _etag = [etag copy];
         _status = status;
         _errorCode = [errorCode copy];
+        _refresh = refresh;
     }
     return self;
 }
@@ -24,17 +26,19 @@
                                             etag:(nullable NSString *)etag
                                           status:(MCLoaderStatus)status
                                        errorCode:(nullable NSString *)errorCode
+                                         refresh:(nullable id<MCDataLoaderResultFutureInterface>)refresh
 {
     return [[self alloc] initWithData:data
                                  etag:etag
                                status:status
-                            errorCode:errorCode];
+                            errorCode:errorCode
+                              refresh:refresh];
 }
 
 #ifndef DJINNI_DISABLE_DESCRIPTION_METHODS
 - (NSString *)description
 {
-    return [NSString stringWithFormat:@"<%@ %p data:%@ etag:%@ status:%@ errorCode:%@>", self.class, (void *)self, self.data, self.etag, @(self.status), self.errorCode];
+    return [NSString stringWithFormat:@"<%@ %p data:%@ etag:%@ status:%@ errorCode:%@ refresh:%@>", self.class, (void *)self, self.data, self.etag, @(self.status), self.errorCode, self.refresh];
 }
 
 #endif

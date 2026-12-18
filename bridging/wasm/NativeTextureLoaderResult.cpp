@@ -4,6 +4,7 @@
 #include "NativeTextureLoaderResult.h"  // my header
 #include "NativeLoaderStatus.h"
 #include "NativeTextureHolderInterface.h"
+#include "NativeTextureLoaderResultFutureInterface.h"
 
 namespace djinni_generated {
 
@@ -11,7 +12,8 @@ auto NativeTextureLoaderResult::toCpp(const JsType& j) -> CppType {
     return {::djinni::Optional<std::optional, ::djinni_generated::NativeTextureHolderInterface>::Boxed::toCpp(j["data"]),
             ::djinni::Optional<std::optional, ::djinni::String>::Boxed::toCpp(j["etag"]),
             ::djinni_generated::NativeLoaderStatus::Boxed::toCpp(j["status"]),
-            ::djinni::Optional<std::optional, ::djinni::String>::Boxed::toCpp(j["errorCode"])};
+            ::djinni::Optional<std::optional, ::djinni::String>::Boxed::toCpp(j["errorCode"]),
+            ::djinni::Optional<std::optional, ::djinni_generated::NativeTextureLoaderResultFutureInterface>::Boxed::toCpp(j["refresh"])};
 }
 auto NativeTextureLoaderResult::fromCpp(const CppType& c) -> JsType {
     em::val js = em::val::object();
@@ -19,6 +21,7 @@ auto NativeTextureLoaderResult::fromCpp(const CppType& c) -> JsType {
     js.set("etag", ::djinni::Optional<std::optional, ::djinni::String>::Boxed::fromCpp(c.etag));
     js.set("status", ::djinni_generated::NativeLoaderStatus::Boxed::fromCpp(c.status));
     js.set("errorCode", ::djinni::Optional<std::optional, ::djinni::String>::Boxed::fromCpp(c.errorCode));
+    js.set("refresh", ::djinni::Optional<std::optional, ::djinni_generated::NativeTextureLoaderResultFutureInterface>::Boxed::fromCpp(c.refresh));
     return js;
 }
 

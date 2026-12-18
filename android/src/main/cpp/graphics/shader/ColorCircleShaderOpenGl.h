@@ -13,6 +13,7 @@
 #include "BaseShaderProgramOpenGl.h"
 #include "ColorCircleShaderInterface.h"
 #include "ShaderProgramInterface.h"
+#include "SizeType.h"
 #include <array>
 
 class ColorCircleShaderOpenGl : public BaseShaderProgramOpenGl,
@@ -35,6 +36,8 @@ class ColorCircleShaderOpenGl : public BaseShaderProgramOpenGl,
                                 float strokeRed, float strokeGreen, float strokeBlue, float strokeAlpha,
                                 float innerRadius) override;
 
+    virtual void setSizeType(SizeType sizeType) override;
+
   protected:
     std::string getVertexShader() override;
 
@@ -48,4 +51,5 @@ class ColorCircleShaderOpenGl : public BaseShaderProgramOpenGl,
     std::array<float, 4> fillColor = {0.0, 0.0, 0.0, 0.0};
     std::array<float, 4> strokeColor = {0.0, 0.0, 0.0, 0.0};
     float innerRadius = 1.0f;
+    SizeType sizeType = SizeType::MAP_UNIT;
 };

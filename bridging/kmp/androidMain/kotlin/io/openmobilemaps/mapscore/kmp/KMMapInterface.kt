@@ -30,6 +30,15 @@ actual class KMMapInterface actual public constructor(
         return (result as io.openmobilemaps.mapscore.shared.map.scheduling.SchedulerInterface).asKmp()
     }
 
+    actual fun setNetworkMonitor(monitor: io.openmobilemaps.mapscore.kmp.KMNetworkMonitorInterface?) {
+        native.setNetworkMonitor(monitor?.let { it.asPlatform() })
+    }
+
+    actual fun getNetworkMonitor(): io.openmobilemaps.mapscore.kmp.KMNetworkMonitorInterface? {
+        val result = native.getNetworkMonitor()
+        return result?.let { (it as io.openmobilemaps.mapscore.shared.map.network.NetworkMonitorInterface).asKmp() }
+    }
+
     actual fun getRenderingContext(): io.openmobilemaps.mapscore.kmp.KMRenderingContextInterface {
         val result = native.getRenderingContext()
         return (result as io.openmobilemaps.mapscore.shared.graphics.RenderingContextInterface).asKmp()
@@ -43,6 +52,10 @@ actual class KMMapInterface actual public constructor(
     actual fun getCoordinateConverterHelper(): io.openmobilemaps.mapscore.kmp.KMCoordinateConversionHelperInterface {
         val result = native.getCoordinateConverterHelper()
         return (result as io.openmobilemaps.mapscore.shared.map.coordinates.CoordinateConversionHelperInterface).asKmp()
+    }
+
+    actual fun setTerrainSource(source: io.openmobilemaps.mapscore.kmp.KMTerrainSourceInterface?) {
+        native.setTerrainSource(source?.let { it.asPlatform() })
     }
 
     actual fun setCamera(camera: KMMapCameraInterface) {
@@ -80,6 +93,10 @@ actual class KMMapInterface actual public constructor(
     actual fun getLayersIndexed(): List<KMIndexedLayerInterface> {
         val result = native.getLayersIndexed()
         return ArrayList(result.map { (it as io.openmobilemaps.mapscore.shared.map.IndexedLayerInterface).asKmp() })
+    }
+
+    actual fun setReadyStateListener(listener: KMMapReadyCallbackInterface?) {
+        native.setReadyStateListener(listener?.let { it.asPlatform() })
     }
 
     actual fun addLayer(layer: KMLayerInterface) {

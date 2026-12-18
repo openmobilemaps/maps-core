@@ -39,6 +39,21 @@ extension MultiBuffer<simd_float1> {
     }
 }
 
+extension MultiBuffer<simd_float2> {
+    public init(device: MTLDevice) {
+        var initialMutable = simd_float2(2.0, 0.5)
+        let buffers: [MTLBuffer] = (0..<RenderingContext.bufferCount)
+            .compactMap { _ in
+                device
+                    .makeBuffer(
+                        bytes: &initialMutable,
+                        length: MemoryLayout<simd_float2>.stride
+                    )
+            }
+        self.init(buffers: buffers)
+    }
+}
+
 extension MultiBuffer<simd_float4> {
     public init(device: MTLDevice) {
         var initialMutable = simd_float4(0.0, 0.0, 0.0, 0.0)

@@ -3,6 +3,7 @@
 #include "InternedString.h"
 
 #include <mutex>
+#include <optional>
 #include <string>
 #include <unordered_set>
 #include <vector>
@@ -24,12 +25,29 @@ class StringInterner {
     // Thread-safe.
     InternedString add(const std::string &s);
 
+    // Computed property names may come from tile data. A miss must not grow the table.
+    std::optional<InternedString> find(const std::string &name) const {
+        std::lock_guard lock(mutex);
+        auto it = set.find(name);
+        if (it == set.end()) return std::nullopt;
+        return InternedString{it->idx};
+    }
+
     // Batch add(), keeping the lock.
     template <typename InputIterator, typename OutputIterator>
     void add(InputIterator begin, InputIterator end, OutputIterator out) {
         std::lock_guard lock(mutex);
         for (auto it = begin; it != end; it++) {
             *out++ = addLocked(*it);
+        }
+    }
+
+    // Inspect matching feature properties under one lock while tile loaders may intern new keys.
+    template <typename Properties, typename Visitor>
+    void visitPrefixedProperties(const Properties &properties, const std::string &prefix, Visitor visit) const {
+        std::lock_guard lock(mutex);
+        for (const auto &[key, value] : properties) {
+            if (strings[key.id()].starts_with(prefix)) visit(key, value);
         }
     }
 
@@ -57,15 +75,20 @@ class StringInterner {
     }
 
     struct StringRefEqual {
+        using is_transparent = void;
         StringInterner &interner;
 
+        bool operator()(const std::string &lhs, const TableRef &rhs) const { return lhs == interner.resolve(rhs); }
+        bool operator()(const TableRef &lhs, const std::string &rhs) const { return interner.resolve(lhs) == rhs; }
         bool operator()(const TableRef &lhs, const TableRef &rhs) const { return interner.resolve(lhs) == interner.resolve(rhs); }
     };
 
     struct StringRefHash {
+        using is_transparent = void;
         StringInterner &interner;
         const std::hash<std::string> stringHash{};
 
+        std::size_t operator()(const std::string &s) const { return stringHash(s); }
         std::size_t operator()(const TableRef &s) const { return stringHash(interner.resolve(s)); }
     };
 

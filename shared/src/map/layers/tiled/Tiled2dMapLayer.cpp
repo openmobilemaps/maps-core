@@ -39,6 +39,9 @@ void Tiled2dMapLayer::onAdded(const std::shared_ptr<::MapInterface> &mapInterfac
     {
         std::lock_guard<std::recursive_mutex> lock(sourcesMutex);
         for (const auto &sourceInterface: sourceInterfaces) {
+            sourceInterface.syncAccess([](const auto &weakSource) {
+                if (auto source = weakSource.lock()) source->setLayerAttached(true);
+            });
             sourceInterface.message(MFN(&Tiled2dMapSourceInterface::setMinZoomLevelIdentifier), minZoomLevelIdentifier);
             sourceInterface.message(MFN(&Tiled2dMapSourceInterface::setMaxZoomLevelIdentifier), maxZoomLevelIdentifier);
         }
@@ -51,7 +54,7 @@ void Tiled2dMapLayer::onAdded(const std::shared_ptr<::MapInterface> &mapInterfac
         if (scheduler) {
             // TODO: Replace ExecutionEnvironment::GRAPHICS with a dedicated UI thread execution environment
             scheduler->addTask(std::make_shared<LambdaTask>(
-                TaskConfig("Tiled2dMapLayer::notifyListenerBoundsChange", 0, TaskPriority::NORMAL, ExecutionEnvironment::GRAPHICS),
+                TaskConfig("Tiled2dMapLayer_notifyListenerBoundsChange", 0, TaskPriority::NORMAL, ExecutionEnvironment::GRAPHICS),
                 [camera]() {
                     camera->notifyListenerBoundsChange();
                 }
@@ -70,6 +73,13 @@ void Tiled2dMapLayer::onRemoved() {
         }
     }
     mapInterface = nullptr;
+    std::lock_guard<std::recursive_mutex> lock(sourcesMutex);
+    for (const auto &sourceInterface : sourceInterfaces) {
+        // Complete cancellation before the layer can release its source or the scheduler stops.
+        sourceInterface.syncAccess([](const auto &weakSource) {
+            if (auto source = weakSource.lock()) source->setLayerAttached(false);
+        });
+    }
 }
 
 void Tiled2dMapLayer::pause() {

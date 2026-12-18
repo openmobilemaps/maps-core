@@ -21,6 +21,7 @@ class TexturedPolygonOpenGl : public TexturedPolygonInterface {
     explicit TexturedPolygonOpenGl(const std::shared_ptr<::BaseShaderProgramOpenGl> &shader);
 
     void setVertices(const ::SharedBytes &vertices, const ::SharedBytes &indices, const ::Vec3D &origin, bool is3d) override;
+    void setTextureProjection(TextureProjection projection) override;
 
     void setSubdivisionFactor(int32_t factor) override;
 
@@ -29,9 +30,13 @@ class TexturedPolygonOpenGl : public TexturedPolygonInterface {
     void loadTexture(const std::shared_ptr<::RenderingContextInterface> &context,
                      const std::shared_ptr<TextureHolderInterface> &textureHolder) override;
 
-    void loadDualTexture(const std::shared_ptr<::RenderingContextInterface> &context,
-                         const std::shared_ptr<TextureHolderInterface> &textureHolder,
-                         const std::shared_ptr<TextureHolderInterface> &elevationHolder) override;
+    void loadTextures(const std::shared_ptr<::RenderingContextInterface> &context,
+                      const std::shared_ptr<TextureHolderInterface> &textureHolder,
+                      const std::shared_ptr<TextureHolderInterface> &lookupHolder) override;
+
+    // terrain displacement is only meaningful for the tessellated path; the plain (non-tessellated)
+    // Quad2dOpenGl fallback is 2D-only and stays a no-op
+    void setTerrainDisplacement(bool enabled, float heightOffset) override;
 
     void removeTexture() override;
 

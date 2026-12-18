@@ -35,6 +35,11 @@ public:
     // Clears the texture from the graphics system
     virtual void clearFromGraphics() override;
 
+    // CPU readback is not supported for a JS-side image source; not needed here (only used
+    // for raster-dem elevation decoding, which this texture holder is never used for).
+    djinni::DataRef getRetainedTextureRgbaBytes() override { return djinni::DataRef(0); }
+    virtual ::djinni::DataRef getTextureRgbaBytes() override { return ::djinni::DataRef(size_t(0)); }
+
 public:
     // Reap garbage texture holders.
     // MUST be called _only_ on browser main thread.

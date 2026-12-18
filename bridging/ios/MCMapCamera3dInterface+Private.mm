@@ -9,6 +9,7 @@
 #import "MCCamera3dConfig+Private.h"
 #import "MCCoord+Private.h"
 #import "MCMapCamera3dMode+Private.h"
+#import "MCMapCameraInterface+Private.h"
 #include <exception>
 #include <stdexcept>
 #include <utility>
@@ -52,6 +53,67 @@ static_assert(__has_feature(objc_arc), "Djinni requires ARC to be enabled for th
     } DJINNI_TRANSLATE_EXCEPTIONS()
 }
 
+- (void)setVerticalFieldOfView:(nullable NSNumber *)degrees {
+    try {
+        _cppRefHandle.get()->setVerticalFieldOfView(::djinni::Optional<std::optional, ::djinni::F32>::toCpp(degrees));
+    } DJINNI_TRANSLATE_EXCEPTIONS()
+}
+
+- (nullable NSNumber *)getVerticalFieldOfView {
+    try {
+        auto objcpp_result_ = _cppRefHandle.get()->getVerticalFieldOfView();
+        return ::djinni::Optional<std::optional, ::djinni::F32>::fromCpp(objcpp_result_);
+    } DJINNI_TRANSLATE_EXCEPTIONS()
+}
+
+- (void)setPitchLimits:(nullable NSNumber *)minPitchDegrees
+       maxPitchDegrees:(nullable NSNumber *)maxPitchDegrees {
+    try {
+        _cppRefHandle.get()->setPitchLimits(::djinni::Optional<std::optional, ::djinni::F32>::toCpp(minPitchDegrees),
+                                            ::djinni::Optional<std::optional, ::djinni::F32>::toCpp(maxPitchDegrees));
+    } DJINNI_TRANSLATE_EXCEPTIONS()
+}
+
+- (nullable NSNumber *)getMinPitch {
+    try {
+        auto objcpp_result_ = _cppRefHandle.get()->getMinPitch();
+        return ::djinni::Optional<std::optional, ::djinni::F32>::fromCpp(objcpp_result_);
+    } DJINNI_TRANSLATE_EXCEPTIONS()
+}
+
+- (nullable NSNumber *)getMaxPitch {
+    try {
+        auto objcpp_result_ = _cppRefHandle.get()->getMaxPitch();
+        return ::djinni::Optional<std::optional, ::djinni::F32>::fromCpp(objcpp_result_);
+    } DJINNI_TRANSLATE_EXCEPTIONS()
+}
+
+- (float)getPitch {
+    try {
+        auto objcpp_result_ = _cppRefHandle.get()->getPitch();
+        return ::djinni::F32::fromCpp(objcpp_result_);
+    } DJINNI_TRANSLATE_EXCEPTIONS()
+}
+
+- (void)setPitch:(float)pitchDegrees {
+    try {
+        _cppRefHandle.get()->setPitch(::djinni::F32::toCpp(pitchDegrees));
+    } DJINNI_TRANSLATE_EXCEPTIONS()
+}
+
+- (BOOL)isTiltGestureEnabled {
+    try {
+        auto objcpp_result_ = _cppRefHandle.get()->isTiltGestureEnabled();
+        return ::djinni::Bool::fromCpp(objcpp_result_);
+    } DJINNI_TRANSLATE_EXCEPTIONS()
+}
+
+- (void)applyTiltGesture:(float)deltaPoints {
+    try {
+        _cppRefHandle.get()->applyTiltGesture(::djinni::F32::toCpp(deltaPoints));
+    } DJINNI_TRANSLATE_EXCEPTIONS()
+}
+
 - (MCMapCamera3dMode)getCameraMode {
     try {
         auto objcpp_result_ = _cppRefHandle.get()->getCameraMode();
@@ -76,23 +138,42 @@ static_assert(__has_feature(objc_arc), "Djinni requires ARC to be enabled for th
            yawDegrees:(float)yawDegrees
          pitchDegrees:(float)pitchDegrees
           rollDegrees:(float)rollDegrees
-   verticalFovDegrees:(float)verticalFovDegrees
-      nearPlaneMeters:(float)nearPlaneMeters
-       farPlaneMeters:(float)farPlaneMeters {
+   verticalFovDegrees:(float)verticalFovDegrees {
     try {
         _cppRefHandle.get()->setPoseCamera(::djinni_generated::Coord::toCpp(position),
                                            ::djinni::F32::toCpp(yawDegrees),
                                            ::djinni::F32::toCpp(pitchDegrees),
                                            ::djinni::F32::toCpp(rollDegrees),
-                                           ::djinni::F32::toCpp(verticalFovDegrees),
-                                           ::djinni::F32::toCpp(nearPlaneMeters),
-                                           ::djinni::F32::toCpp(farPlaneMeters));
+                                           ::djinni::F32::toCpp(verticalFovDegrees));
+    } DJINNI_TRANSLATE_EXCEPTIONS()
+}
+
+- (void)setPoseCameraWithProjection:(nonnull MCCoord *)position
+                         yawDegrees:(float)yawDegrees
+                       pitchDegrees:(float)pitchDegrees
+                        rollDegrees:(float)rollDegrees
+                 verticalFovDegrees:(float)verticalFovDegrees
+                   projectionMatrix:(nonnull NSArray<NSNumber *> *)projectionMatrix {
+    try {
+        _cppRefHandle.get()->setPoseCameraWithProjection(::djinni_generated::Coord::toCpp(position),
+                                                         ::djinni::F32::toCpp(yawDegrees),
+                                                         ::djinni::F32::toCpp(pitchDegrees),
+                                                         ::djinni::F32::toCpp(rollDegrees),
+                                                         ::djinni::F32::toCpp(verticalFovDegrees),
+                                                         ::djinni::List<::djinni::F32>::toCpp(projectionMatrix));
     } DJINNI_TRANSLATE_EXCEPTIONS()
 }
 
 - (void)clearPoseCamera {
     try {
         _cppRefHandle.get()->clearPoseCamera();
+    } DJINNI_TRANSLATE_EXCEPTIONS()
+}
+
+- (nullable MCCoord *)getPoseCameraPosition {
+    try {
+        auto objcpp_result_ = _cppRefHandle.get()->getPoseCameraPosition();
+        return ::djinni::Optional<std::optional, ::djinni_generated::Coord>::fromCpp(objcpp_result_);
     } DJINNI_TRANSLATE_EXCEPTIONS()
 }
 
@@ -117,6 +198,13 @@ static_assert(__has_feature(objc_arc), "Djinni requires ARC to be enabled for th
 - (void)clearCustomProjectionMatrix {
     try {
         _cppRefHandle.get()->clearCustomProjectionMatrix();
+    } DJINNI_TRANSLATE_EXCEPTIONS()
+}
+
+- (nullable MCMapCameraInterface *)asMapCameraInterface {
+    try {
+        auto objcpp_result_ = _cppRefHandle.get()->asMapCameraInterface();
+        return ::djinni_generated::MapCameraInterface::fromCpp(objcpp_result_);
     } DJINNI_TRANSLATE_EXCEPTIONS()
 }
 

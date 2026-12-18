@@ -3,7 +3,6 @@
 #include "OwnedBytes.h"
 #include "ReleasableAllocator.h"
 #include <cassert>
-#include <cstdlib>
 #include <memory>
 #include <utility>
 #include <vector>
@@ -11,13 +10,13 @@
 class OwnedBytesHelper {
 public:
     template<typename T>
-    static std::pair<std::unique_ptr<T>, size_t> toUniquePtr(const OwnedBytes & bytes) {
+    static std::pair<ReleasableBuffer<T>, size_t> toUniquePtr(const OwnedBytes & bytes) {
         assert(bytes.bytesPerElement == sizeof(T));
         if(bytes.bytesPerElement != sizeof(T)) {
-            std::free((void*)bytes.address);
-            return std::make_pair(nullptr, 0);
+            ::operator delete(reinterpret_cast<void*>(bytes.address));
+            return {nullptr, 0};
         }
-        return std::make_pair(std::unique_ptr<T>(reinterpret_cast<T*>(bytes.address)), bytes.elementCount);
+        return std::make_pair(ReleasableBuffer<T>(reinterpret_cast<T*>(bytes.address)), bytes.elementCount);
     }
 
     template<typename T>
@@ -30,7 +29,7 @@ public:
     
     template<typename T>
     [[nodiscard]] 
-    static OwnedBytes fromUniquePtr(std::unique_ptr<T> ptr, size_t size) {
+    static OwnedBytes fromUniquePtr(ReleasableBuffer<T> ptr, size_t size) {
         const int32_t elementCount = static_cast<int32_t>(size);
         const int32_t bytesPerElement = sizeof(T);
         return OwnedBytes(

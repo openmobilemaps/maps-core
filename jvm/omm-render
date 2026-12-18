@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+jar_path="$script_dir/target/maps-core-4.0.0-SNAPSHOT-cli.jar"
+
+if [[ "$(uname -s)" != "Linux" ]]; then
+    echo "omm-render must run on Linux, for example inside the Linux Docker container." >&2
+    exit 1
+fi
+
+if [[ ! -f "$jar_path" ]]; then
+    echo "Missing $jar_path. Run 'mvn package' in $script_dir first." >&2
+    exit 1
+fi
+
+if [[ -n "${JAVA_HOME:-}" && -x "$JAVA_HOME/bin/java" ]]; then
+    java_command="$JAVA_HOME/bin/java"
+elif command -v java >/dev/null 2>&1; then
+    java_command="$(command -v java)"
+else
+    echo "omm-render requires Java 21 or later." >&2
+    exit 1
+fi
+
+exec "$java_command" -Djava.awt.headless=true -jar "$jar_path" "$@"

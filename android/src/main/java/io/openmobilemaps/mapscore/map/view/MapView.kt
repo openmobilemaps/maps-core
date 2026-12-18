@@ -21,6 +21,7 @@ import androidx.lifecycle.coroutineScope
 import io.openmobilemaps.mapscore.graphics.GlTextureView
 import io.openmobilemaps.mapscore.map.layers.TiledRasterLayer
 import io.openmobilemaps.mapscore.map.layers.TiledVectorLayer
+import io.openmobilemaps.mapscore.map.loader.NetworkMonitor
 import io.openmobilemaps.mapscore.map.scheduling.AndroidSchedulerCallback
 import io.openmobilemaps.mapscore.map.util.MapViewInterface
 import io.openmobilemaps.mapscore.map.util.SaveFrameCallback
@@ -55,6 +56,7 @@ open class MapView @JvmOverloads constructor(context: Context, attrs: AttributeS
 
 	private var touchHandlerDispatcher = Dispatchers.Default.limitedParallelism(1)
 	private var touchHandler: TouchHandlerInterface? = null
+	private val activeTouchIds = ArrayList<Int>()
 	private var touchDisabled = false
 
 	private val saveFrame: AtomicBoolean = AtomicBoolean(false)
@@ -85,9 +87,11 @@ open class MapView @JvmOverloads constructor(context: Context, attrs: AttributeS
 				updateMapViewState(MapViewState.RESUMED)
 			}
 		})
-		mapInterface.setBackgroundColor(Color(1f, 1f, 1f, 1f))
+		mapBackgroundColor = Color(1f, 1f, 1f, 1f)
+		mapInterface.setBackgroundColor(mapBackgroundColor)
 		touchHandler = mapInterface.getTouchHandler()
 		this.mapInterface = mapInterface
+		mapInterface.setNetworkMonitor(NetworkMonitor.getShared(context))
 		updateMapViewState(MapViewState.INITIALIZED)
 	}
 
@@ -110,9 +114,13 @@ open class MapView @JvmOverloads constructor(context: Context, attrs: AttributeS
 
 			getRenderingContext().let { context ->
 				context.getOffscreenRenderTargets().forEach { renderTarget ->
+					if (!renderTarget.needsRender()) return@forEach
 					val openGlRenderTarget = renderTarget.asGlRenderTargetInterface() ?: return@forEach
+					// Allocation failure leaves the target dirty for the next requested frame.
+					if (renderTarget.getTexture(context.getViewportSize()) == null) return@forEach
 					openGlRenderTarget.bindFramebuffer(context)
 					drawOffscreenFrame(renderTarget)
+					renderTarget.didRender()
 					openGlRenderTarget.unbindFramebuffer()
 				}
 			}
@@ -143,8 +151,16 @@ open class MapView @JvmOverloads constructor(context: Context, attrs: AttributeS
 
 	@OnLifecycleEvent(Lifecycle.Event.ON_DESTROY)
 	open fun onDestroy() {
-		updateMapViewState(MapViewState.DESTROYED)
+		destroy()
+	}
+
+	fun destroy() {
+		if (mapViewStateMutable.value == MapViewState.DESTROYED) return
+
+		lifecycle?.removeObserver(this)
 		lifecycle = null
+		lifecycleResumed = false
+		updateMapViewState(MapViewState.DESTROYED)
 		mapInterface?.setCallbackHandler(null)
 		finishGlThread()
 	}
@@ -192,19 +208,36 @@ open class MapView @JvmOverloads constructor(context: Context, attrs: AttributeS
 		}
 
 		if (action != null) {
-			val pointers = ArrayList<Vec2F>(10)
-			for (i in 0 until event.pointerCount) {
-				pointers.add(Vec2F(event.getX(i), event.getY(i)))
+			val direct = event.isFromSource(android.view.InputDevice.SOURCE_TOUCHSCREEN)
+			val pointers = ArrayList<Vec2F>(event.pointerCount)
+			if (direct) {
+				if (event.actionMasked == MotionEvent.ACTION_DOWN) activeTouchIds.clear()
+				if (action == TouchAction.DOWN) activeTouchIds.add(event.getPointerId(event.actionIndex))
+				if (action == TouchAction.UP) activeTouchIds.remove(event.getPointerId(event.actionIndex))
+				if (action == TouchAction.CANCEL) activeTouchIds.clear()
+				for (id in activeTouchIds) {
+					val index = event.findPointerIndex(id)
+					if (index >= 0) pointers.add(Vec2F(event.getX(index), event.getY(index)))
+				}
+			} else {
+				for (i in 0 until event.pointerCount) pointers.add(Vec2F(event.getX(i), event.getY(i)))
 			}
+			val scale = if (direct) resources.displayMetrics.density else null
 			lifecycle?.coroutineScope?.launch(touchHandlerDispatcher) {
-				touchHandler?.onTouchEvent(TouchEvent(pointers, 0.0F,action))
+				touchHandler?.onTouchEvent(TouchEvent(pointers, 0.0F, action, scale))
 			}
 		}
 
 		return true
 	}
 
+	private var mapBackgroundColor = Color(1f, 1f, 1f, 1f)
+
+	/** Last clear color set through this MapView (use this API rather than its raw map interface). */
+	fun getMapBackgroundColor(): Color = mapBackgroundColor
+
 	override fun setBackgroundColor(color: Color) {
+		mapBackgroundColor = color
 		requireMapInterface().setBackgroundColor(color)
 	}
 
@@ -217,7 +250,7 @@ open class MapView @JvmOverloads constructor(context: Context, attrs: AttributeS
 	}
 
 	fun addLayer(layer: TiledVectorLayer) {
-		requireMapInterface().addLayer(layer.layerInterface())
+		layer.layerInterface()?.let { requireMapInterface().addLayer(it) }
 	}
 
 	override fun insertLayerAt(layer: LayerInterface, at: Int) {
@@ -229,7 +262,7 @@ open class MapView @JvmOverloads constructor(context: Context, attrs: AttributeS
 	}
 
 	fun insertLayerAt(layer: TiledVectorLayer, at: Int) {
-		requireMapInterface().insertLayerAt(layer.layerInterface(), at)
+		layer.layerInterface()?.let { requireMapInterface().insertLayerAt(it, at) }
 	}
 
 	override fun insertLayerAbove(layer: LayerInterface, above: LayerInterface) {
@@ -249,7 +282,7 @@ open class MapView @JvmOverloads constructor(context: Context, attrs: AttributeS
 	}
 
 	fun removeLayer(layer: TiledVectorLayer) {
-		requireMapInterface().removeLayer(layer.layerInterface())
+		layer.layerInterface()?.let { requireMapInterface().removeLayer(it) }
 	}
 
 	override fun getCamera(): MapCameraInterface {

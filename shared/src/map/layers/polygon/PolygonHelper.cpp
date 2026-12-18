@@ -133,7 +133,7 @@ uint16_t PolygonHelper::findOrCreateMidpoint(std::unordered_map<uint32_t, uint16
         return it->second;
     }
 
-    if (vertices.size() >= maxVertexCount) {
+    if (vertices.size() >= maxVertexCount - 1) {
         return 0;
     }
 
@@ -150,6 +150,7 @@ uint16_t PolygonHelper::findOrCreateMidpoint(std::unordered_map<uint32_t, uint16
 
 void PolygonHelper::subdivision(std::vector<Vec2D> &vertices, std::vector<uint16_t> &indices, float threshold, uint16_t maxVertexCount) {
     std::unordered_map<uint32_t, uint16_t> midpointCache;
+    const double thresholdSquared = static_cast<double>(threshold) * static_cast<double>(threshold);
 
     size_t offset = 0;
     while (true) {
@@ -160,13 +161,13 @@ void PolygonHelper::subdivision(std::vector<Vec2D> &vertices, std::vector<uint16
             uint16_t v1 = indices[i + 1];
             uint16_t v2 = indices[i + 2];
 
-            float d0 = Vec2DHelper::distance(vertices[v0], vertices[v1]);
-            float d1 = Vec2DHelper::distance(vertices[v1], vertices[v2]);
-            float d2 = Vec2DHelper::distance(vertices[v2], vertices[v0]);
+            const double d0 = Vec2DHelper::distanceSquared(vertices[v0], vertices[v1]);
+            const double d1 = Vec2DHelper::distanceSquared(vertices[v1], vertices[v2]);
+            const double d2 = Vec2DHelper::distanceSquared(vertices[v2], vertices[v0]);
 
-            uint16_t a = d0 > threshold ? findOrCreateMidpoint(midpointCache, vertices, v0, v1, maxVertexCount) : 0;
-            uint16_t b = d1 > threshold ? findOrCreateMidpoint(midpointCache, vertices, v1, v2, maxVertexCount) : 0;
-            uint16_t c = d2 > threshold ? findOrCreateMidpoint(midpointCache, vertices, v2, v0, maxVertexCount) : 0;
+            uint16_t a = d0 > thresholdSquared ? findOrCreateMidpoint(midpointCache, vertices, v0, v1, maxVertexCount) : 0;
+            uint16_t b = d1 > thresholdSquared ? findOrCreateMidpoint(midpointCache, vertices, v1, v2, maxVertexCount) : 0;
+            uint16_t c = d2 > thresholdSquared ? findOrCreateMidpoint(midpointCache, vertices, v2, v0, maxVertexCount) : 0;
 
             if (a > 0 && b > 0 && c > 0) {
                 indices[i + 0] = v0; indices[i + 1] = a; indices[i + 2] = c;

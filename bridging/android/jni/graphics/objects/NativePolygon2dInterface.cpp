@@ -18,6 +18,14 @@ NativePolygon2dInterface::JavaProxy::JavaProxy(JniType j) : Handle(::djinni::jni
 
 NativePolygon2dInterface::JavaProxy::~JavaProxy() = default;
 
+void NativePolygon2dInterface::JavaProxy::setScreenSpaceDepthTestEnabled(bool c_enabled) {
+    auto jniEnv = ::djinni::jniGetThreadEnv();
+    ::djinni::JniLocalScope jscope(jniEnv, 10);
+    const auto& data = ::djinni::JniClass<::djinni_generated::NativePolygon2dInterface>::get();
+    jniEnv->CallVoidMethod(Handle::get().get(), data.method_setScreenSpaceDepthTestEnabled,
+                           ::djinni::get(::djinni::Bool::fromCpp(jniEnv, c_enabled)));
+    ::djinni::jniExceptionCheck(jniEnv);
+}
 void NativePolygon2dInterface::JavaProxy::setVertices(const ::SharedBytes & c_vertices, const ::SharedBytes & c_indices, const ::Vec3D & c_origin, bool c_is3d) {
     auto jniEnv = ::djinni::jniGetThreadEnv();
     ::djinni::JniLocalScope jscope(jniEnv, 10);
@@ -35,6 +43,15 @@ void NativePolygon2dInterface::JavaProxy::setSubdivisionFactor(int32_t c_factor)
     const auto& data = ::djinni::JniClass<::djinni_generated::NativePolygon2dInterface>::get();
     jniEnv->CallVoidMethod(Handle::get().get(), data.method_setSubdivisionFactor,
                            ::djinni::get(::djinni::I32::fromCpp(jniEnv, c_factor)));
+    ::djinni::jniExceptionCheck(jniEnv);
+}
+void NativePolygon2dInterface::JavaProxy::setTerrainDisplacement(bool c_enabled, float c_heightOffset) {
+    auto jniEnv = ::djinni::jniGetThreadEnv();
+    ::djinni::JniLocalScope jscope(jniEnv, 10);
+    const auto& data = ::djinni::JniClass<::djinni_generated::NativePolygon2dInterface>::get();
+    jniEnv->CallVoidMethod(Handle::get().get(), data.method_setTerrainDisplacement,
+                           ::djinni::get(::djinni::Bool::fromCpp(jniEnv, c_enabled)),
+                           ::djinni::get(::djinni::F32::fromCpp(jniEnv, c_heightOffset)));
     ::djinni::jniExceptionCheck(jniEnv);
 }
 /*not-null*/ std::shared_ptr<::GraphicsObjectInterface> NativePolygon2dInterface::JavaProxy::asGraphicsObject() {
@@ -61,6 +78,14 @@ CJNIEXPORT void JNICALL Java_io_openmobilemaps_mapscore_shared_graphics_objects_
     } JNI_TRANSLATE_EXCEPTIONS_RETURN(jniEnv, )
 }
 
+CJNIEXPORT void JNICALL Java_io_openmobilemaps_mapscore_shared_graphics_objects_Polygon2dInterface_00024CppProxy_native_1setScreenSpaceDepthTestEnabled(JNIEnv* jniEnv, jobject /*this*/, jlong nativeRef, jboolean j_enabled)
+{
+    try {
+        const auto& ref = ::djinni::objectFromHandleAddress<::Polygon2dInterface>(nativeRef);
+        ref->setScreenSpaceDepthTestEnabled(::djinni::Bool::toCpp(jniEnv, j_enabled));
+    } JNI_TRANSLATE_EXCEPTIONS_RETURN(jniEnv, )
+}
+
 CJNIEXPORT void JNICALL Java_io_openmobilemaps_mapscore_shared_graphics_objects_Polygon2dInterface_00024CppProxy_native_1setVertices(JNIEnv* jniEnv, jobject /*this*/, jlong nativeRef, ::djinni_generated::NativeSharedBytes::JniType j_vertices, ::djinni_generated::NativeSharedBytes::JniType j_indices, ::djinni_generated::NativeVec3D::JniType j_origin, jboolean j_is3d)
 {
     try {
@@ -77,6 +102,15 @@ CJNIEXPORT void JNICALL Java_io_openmobilemaps_mapscore_shared_graphics_objects_
     try {
         const auto& ref = ::djinni::objectFromHandleAddress<::Polygon2dInterface>(nativeRef);
         ref->setSubdivisionFactor(::djinni::I32::toCpp(jniEnv, j_factor));
+    } JNI_TRANSLATE_EXCEPTIONS_RETURN(jniEnv, )
+}
+
+CJNIEXPORT void JNICALL Java_io_openmobilemaps_mapscore_shared_graphics_objects_Polygon2dInterface_00024CppProxy_native_1setTerrainDisplacement(JNIEnv* jniEnv, jobject /*this*/, jlong nativeRef, jboolean j_enabled, jfloat j_heightOffset)
+{
+    try {
+        const auto& ref = ::djinni::objectFromHandleAddress<::Polygon2dInterface>(nativeRef);
+        ref->setTerrainDisplacement(::djinni::Bool::toCpp(jniEnv, j_enabled),
+                                    ::djinni::F32::toCpp(jniEnv, j_heightOffset));
     } JNI_TRANSLATE_EXCEPTIONS_RETURN(jniEnv, )
 }
 

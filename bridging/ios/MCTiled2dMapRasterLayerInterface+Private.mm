@@ -10,8 +10,10 @@
 #import "MCLayerInterface+Private.h"
 #import "MCLoaderInterface+Private.h"
 #import "MCMaskingObjectInterface+Private.h"
+#import "MCRasterRenderingInterface+Private.h"
 #import "MCRasterShaderStyle+Private.h"
 #import "MCShaderProgramInterface+Private.h"
+#import "MCTavIndexInterface+Private.h"
 #import "MCTextureFilterType+Private.h"
 #import "MCTiled2dMapLayerConfig+Private.h"
 #import "MCTiled2dMapRasterLayerCallbackInterface+Private.h"
@@ -71,13 +73,11 @@ static_assert(__has_feature(objc_arc), "Djinni requires ARC to be enabled for th
     } DJINNI_TRANSLATE_EXCEPTIONS()
 }
 
-+ (nullable MCTiled2dMapRasterLayerInterface *)createDisplaced:(nullable id<MCTiled2dMapLayerConfig>)layerConfig
-                                               elevationConfig:(nullable id<MCTiled2dMapLayerConfig>)elevationConfig
-                                                       loaders:(nonnull NSArray<id<MCLoaderInterface>> *)loaders {
++ (nullable MCTiled2dMapRasterLayerInterface *)createWithSamplingVisualization:(nullable id<MCTiled2dMapLayerConfig>)layerConfig
+                                                                       loaders:(nonnull NSArray<id<MCLoaderInterface>> *)loaders {
     try {
-        auto objcpp_result_ = ::Tiled2dMapRasterLayerInterface::createDisplaced(::djinni_generated::Tiled2dMapLayerConfig::toCpp(layerConfig),
-                                                                                ::djinni_generated::Tiled2dMapLayerConfig::toCpp(elevationConfig),
-                                                                                ::djinni::List<::djinni_generated::LoaderInterface>::toCpp(loaders));
+        auto objcpp_result_ = ::Tiled2dMapRasterLayerInterface::createWithSamplingVisualization(::djinni_generated::Tiled2dMapLayerConfig::toCpp(layerConfig),
+                                                                                                ::djinni::List<::djinni_generated::LoaderInterface>::toCpp(loaders));
         return ::djinni_generated::Tiled2dMapRasterLayerInterface::fromCpp(objcpp_result_);
     } DJINNI_TRANSLATE_EXCEPTIONS()
 }
@@ -121,6 +121,12 @@ static_assert(__has_feature(objc_arc), "Djinni requires ARC to be enabled for th
     } DJINNI_TRANSLATE_EXCEPTIONS()
 }
 
+- (void)setRendering:(nullable MCRasterRenderingInterface *)rendering {
+    try {
+        _cppRefHandle.get()->setRendering(::djinni::Optional<std::optional, ::djinni_generated::RasterRenderingInterface>::toCpp(rendering));
+    } DJINNI_TRANSLATE_EXCEPTIONS()
+}
+
 - (void)setStyle:(nonnull MCRasterShaderStyle *)style {
     try {
         _cppRefHandle.get()->setStyle(::djinni_generated::RasterShaderStyle::toCpp(style));
@@ -155,6 +161,18 @@ static_assert(__has_feature(objc_arc), "Djinni requires ARC to be enabled for th
 - (void)setZoomLevelScaleFactor:(float)value {
     try {
         _cppRefHandle.get()->setZoomLevelScaleFactor(::djinni::F32::toCpp(value));
+    } DJINNI_TRANSLATE_EXCEPTIONS()
+}
+
+- (void)setTileAvailability:(nullable MCTavIndexInterface *)availability {
+    try {
+        _cppRefHandle.get()->setTileAvailability(::djinni::Optional<std::optional, ::djinni_generated::TavIndexInterface>::toCpp(availability));
+    } DJINNI_TRANSLATE_EXCEPTIONS()
+}
+
+- (void)setTileAvailabilityUrl:(nullable NSString *)url {
+    try {
+        _cppRefHandle.get()->setTileAvailabilityUrl(::djinni::Optional<std::optional, ::djinni::String>::toCpp(url));
     } DJINNI_TRANSLATE_EXCEPTIONS()
 }
 

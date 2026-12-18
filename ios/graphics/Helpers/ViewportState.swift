@@ -8,10 +8,8 @@
  *  SPDX-License-Identifier: MPL-2.0
  */
 
-import Atomics
-
 final class ViewportState {
-    private let packedViewport = ManagedAtomic<UInt64>(0)
+    private let packedViewport = AtomicValue<UInt64>(0)
 
     // MARK: - Writing
 
@@ -36,11 +34,11 @@ final class ViewportState {
     private func store(x: Int32, y: Int32) {
         let ux = UInt64(UInt32(bitPattern: x))
         let uy = UInt64(UInt32(bitPattern: y))
-        packedViewport.store((ux << 32) | uy, ordering: .relaxed)
+        packedViewport.store((ux << 32) | uy)
     }
 
     private func load() -> (Int32, Int32) {
-        let packed = packedViewport.load(ordering: .relaxed)
+        let packed = packedViewport.load()
         let x = Int32(bitPattern: UInt32(packed >> 32))
         let y = Int32(bitPattern: UInt32(packed & 0xFFFF_FFFF))
         return (x, y)

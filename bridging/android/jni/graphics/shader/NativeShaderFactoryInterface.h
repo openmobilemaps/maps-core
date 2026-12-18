@@ -47,6 +47,8 @@ private:
         /*not-null*/ std::shared_ptr<::ColorCircleShaderInterface> createColorCircleShader() override;
         /*not-null*/ std::shared_ptr<::ColorCircleShaderInterface> createUnitSphereColorCircleShader() override;
         /*not-null*/ std::shared_ptr<::PolygonGroupShaderInterface> createPolygonGroupShader(bool isStriped, bool unitSphere) override;
+        /*not-null*/ std::shared_ptr<::PolygonGroupShaderInterface> createPolygonExtrusionGroupShader(bool unitSphere) override;
+        /*not-null*/ std::shared_ptr<::PolygonGroupShaderInterface> createPolygonExtrusionPatternGroupShader(bool unitSphere) override;
         /*not-null*/ std::shared_ptr<::PolygonPatternGroupShaderInterface> createPolygonPatternGroupShader(bool fadeInPattern, bool unitSphere) override;
         /*not-null*/ std::shared_ptr<::TextShaderInterface> createTextShader() override;
         /*not-null*/ std::shared_ptr<::TextInstancedShaderInterface> createTextInstancedShader() override;
@@ -54,13 +56,21 @@ private:
         /*not-null*/ std::shared_ptr<::RasterShaderInterface> createRasterShader() override;
         /*not-null*/ std::shared_ptr<::RasterShaderInterface> createUnitSphereRasterShader() override;
         /*not-null*/ std::shared_ptr<::RasterShaderInterface> createQuadTessellatedShader() override;
+        /*not-null*/ std::shared_ptr<::RasterShaderInterface> createQuadTessellatedDisplacedShader() override;
+        /*not-null*/ std::shared_ptr<::ColorShaderInterface> createQuadTessellatedDisplacedColorShader() override;
+        /*not-null*/ std::shared_ptr<::RasterShaderInterface> createRasterSamplingVisualizationShader() override;
+        /*not-null*/ std::shared_ptr<::RasterShaderInterface> createUnitSphereRasterSamplingVisualizationShader() override;
+        /*not-null*/ std::shared_ptr<::RasterShaderInterface> createQuadTessellatedSamplingVisualizationShader() override;
+        /*not-null*/ std::shared_ptr<::RasterShaderInterface> createQuadTessellatedDisplacedSamplingVisualizationShader() override;
         /*not-null*/ std::shared_ptr<::StretchShaderInterface> createStretchShader() override;
         /*not-null*/ std::shared_ptr<::StretchInstancedShaderInterface> createStretchInstancedShader(bool unitSphere) override;
         /*not-null*/ std::shared_ptr<::ColorShaderInterface> createIcosahedronColorShader() override;
+        /*not-null*/ std::shared_ptr<::MeshLitShaderInterface> createMeshLitShader() override;
         /*not-null*/ std::shared_ptr<::SphereEffectShaderInterface> createSphereEffectShader() override;
         /*not-null*/ std::shared_ptr<::SkySphereShaderInterface> createSkySphereShader() override;
         /*not-null*/ std::shared_ptr<::SkySphereShaderInterface> createSkySphereLocalShader() override;
         /*not-null*/ std::shared_ptr<::ElevationInterpolationShaderInterface> createElevationInterpolationShader() override;
+        /*nullable*/ std::shared_ptr<::TerrainHeightFieldBlitShaderInterface> createTerrainHeightFieldBlitShader() override;
 
     private:
         friend ::djinni::JniInterface<::ShaderFactoryInterface, ::djinni_generated::NativeShaderFactoryInterface>;
@@ -81,6 +91,8 @@ private:
     const jmethodID method_createColorCircleShader { ::djinni::jniGetMethodID(clazz.get(), "createColorCircleShader", "()Lio/openmobilemaps/mapscore/shared/graphics/shader/ColorCircleShaderInterface;") };
     const jmethodID method_createUnitSphereColorCircleShader { ::djinni::jniGetMethodID(clazz.get(), "createUnitSphereColorCircleShader", "()Lio/openmobilemaps/mapscore/shared/graphics/shader/ColorCircleShaderInterface;") };
     const jmethodID method_createPolygonGroupShader { ::djinni::jniGetMethodID(clazz.get(), "createPolygonGroupShader", "(ZZ)Lio/openmobilemaps/mapscore/shared/graphics/shader/PolygonGroupShaderInterface;") };
+    const jmethodID method_createPolygonExtrusionGroupShader { ::djinni::jniGetMethodID(clazz.get(), "createPolygonExtrusionGroupShader", "(Z)Lio/openmobilemaps/mapscore/shared/graphics/shader/PolygonGroupShaderInterface;") };
+    const jmethodID method_createPolygonExtrusionPatternGroupShader { ::djinni::jniGetMethodID(clazz.get(), "createPolygonExtrusionPatternGroupShader", "(Z)Lio/openmobilemaps/mapscore/shared/graphics/shader/PolygonGroupShaderInterface;") };
     const jmethodID method_createPolygonPatternGroupShader { ::djinni::jniGetMethodID(clazz.get(), "createPolygonPatternGroupShader", "(ZZ)Lio/openmobilemaps/mapscore/shared/graphics/shader/PolygonPatternGroupShaderInterface;") };
     const jmethodID method_createTextShader { ::djinni::jniGetMethodID(clazz.get(), "createTextShader", "()Lio/openmobilemaps/mapscore/shared/graphics/shader/TextShaderInterface;") };
     const jmethodID method_createTextInstancedShader { ::djinni::jniGetMethodID(clazz.get(), "createTextInstancedShader", "()Lio/openmobilemaps/mapscore/shared/graphics/shader/TextInstancedShaderInterface;") };
@@ -88,13 +100,21 @@ private:
     const jmethodID method_createRasterShader { ::djinni::jniGetMethodID(clazz.get(), "createRasterShader", "()Lio/openmobilemaps/mapscore/shared/graphics/shader/RasterShaderInterface;") };
     const jmethodID method_createUnitSphereRasterShader { ::djinni::jniGetMethodID(clazz.get(), "createUnitSphereRasterShader", "()Lio/openmobilemaps/mapscore/shared/graphics/shader/RasterShaderInterface;") };
     const jmethodID method_createQuadTessellatedShader { ::djinni::jniGetMethodID(clazz.get(), "createQuadTessellatedShader", "()Lio/openmobilemaps/mapscore/shared/graphics/shader/RasterShaderInterface;") };
+    const jmethodID method_createQuadTessellatedDisplacedShader { ::djinni::jniGetMethodID(clazz.get(), "createQuadTessellatedDisplacedShader", "()Lio/openmobilemaps/mapscore/shared/graphics/shader/RasterShaderInterface;") };
+    const jmethodID method_createQuadTessellatedDisplacedColorShader { ::djinni::jniGetMethodID(clazz.get(), "createQuadTessellatedDisplacedColorShader", "()Lio/openmobilemaps/mapscore/shared/graphics/shader/ColorShaderInterface;") };
+    const jmethodID method_createRasterSamplingVisualizationShader { ::djinni::jniGetMethodID(clazz.get(), "createRasterSamplingVisualizationShader", "()Lio/openmobilemaps/mapscore/shared/graphics/shader/RasterShaderInterface;") };
+    const jmethodID method_createUnitSphereRasterSamplingVisualizationShader { ::djinni::jniGetMethodID(clazz.get(), "createUnitSphereRasterSamplingVisualizationShader", "()Lio/openmobilemaps/mapscore/shared/graphics/shader/RasterShaderInterface;") };
+    const jmethodID method_createQuadTessellatedSamplingVisualizationShader { ::djinni::jniGetMethodID(clazz.get(), "createQuadTessellatedSamplingVisualizationShader", "()Lio/openmobilemaps/mapscore/shared/graphics/shader/RasterShaderInterface;") };
+    const jmethodID method_createQuadTessellatedDisplacedSamplingVisualizationShader { ::djinni::jniGetMethodID(clazz.get(), "createQuadTessellatedDisplacedSamplingVisualizationShader", "()Lio/openmobilemaps/mapscore/shared/graphics/shader/RasterShaderInterface;") };
     const jmethodID method_createStretchShader { ::djinni::jniGetMethodID(clazz.get(), "createStretchShader", "()Lio/openmobilemaps/mapscore/shared/graphics/shader/StretchShaderInterface;") };
     const jmethodID method_createStretchInstancedShader { ::djinni::jniGetMethodID(clazz.get(), "createStretchInstancedShader", "(Z)Lio/openmobilemaps/mapscore/shared/graphics/shader/StretchInstancedShaderInterface;") };
     const jmethodID method_createIcosahedronColorShader { ::djinni::jniGetMethodID(clazz.get(), "createIcosahedronColorShader", "()Lio/openmobilemaps/mapscore/shared/graphics/shader/ColorShaderInterface;") };
+    const jmethodID method_createMeshLitShader { ::djinni::jniGetMethodID(clazz.get(), "createMeshLitShader", "()Lio/openmobilemaps/mapscore/shared/graphics/shader/MeshLitShaderInterface;") };
     const jmethodID method_createSphereEffectShader { ::djinni::jniGetMethodID(clazz.get(), "createSphereEffectShader", "()Lio/openmobilemaps/mapscore/shared/graphics/shader/SphereEffectShaderInterface;") };
     const jmethodID method_createSkySphereShader { ::djinni::jniGetMethodID(clazz.get(), "createSkySphereShader", "()Lio/openmobilemaps/mapscore/shared/graphics/shader/SkySphereShaderInterface;") };
     const jmethodID method_createSkySphereLocalShader { ::djinni::jniGetMethodID(clazz.get(), "createSkySphereLocalShader", "()Lio/openmobilemaps/mapscore/shared/graphics/shader/SkySphereShaderInterface;") };
     const jmethodID method_createElevationInterpolationShader { ::djinni::jniGetMethodID(clazz.get(), "createElevationInterpolationShader", "()Lio/openmobilemaps/mapscore/shared/graphics/shader/ElevationInterpolationShaderInterface;") };
+    const jmethodID method_createTerrainHeightFieldBlitShader { ::djinni::jniGetMethodID(clazz.get(), "createTerrainHeightFieldBlitShader", "()Lio/openmobilemaps/mapscore/shared/graphics/shader/TerrainHeightFieldBlitShaderInterface;") };
 };
 
 } // namespace djinni_generated

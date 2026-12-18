@@ -7,11 +7,15 @@
 #import "DJIError.h"
 #import "DJIMarshal+Private.h"
 #import "DJIObjcWrapperCache+Private.h"
+#import "DataRef_objc.hpp"
 #import "MCColor+Private.h"
+#import "MCLogarithmicDepthSettings+Private.h"
 #import "MCOpenGlRenderingContextInterface+Private.h"
+#import "MCRectD+Private.h"
 #import "MCRectI+Private.h"
 #import "MCRenderTargetInterface+Private.h"
 #import "MCRenderingCullMode+Private.h"
+#import "MCTextureHolderInterface+Private.h"
 #import "MCVec2I+Private.h"
 #import "MCVec3D+Private.h"
 #include <exception>
@@ -71,11 +75,40 @@ static_assert(__has_feature(objc_arc), "Djinni requires ARC to be enabled for th
 
 - (void)setupDrawFrame:(int64_t)vpMatrix
                 origin:(nonnull MCVec3D *)origin
-screenPixelAsRealMeterFactor:(double)screenPixelAsRealMeterFactor {
+screenPixelAsRealMeterFactor:(double)screenPixelAsRealMeterFactor
+logarithmicDepthSettings:(nonnull MCLogarithmicDepthSettings *)logarithmicDepthSettings {
     try {
         _cppRefHandle.get()->setupDrawFrame(::djinni::I64::toCpp(vpMatrix),
                                             ::djinni_generated::Vec3D::toCpp(origin),
-                                            ::djinni::F64::toCpp(screenPixelAsRealMeterFactor));
+                                            ::djinni::F64::toCpp(screenPixelAsRealMeterFactor),
+                                            ::djinni_generated::LogarithmicDepthSettings::toCpp(logarithmicDepthSettings));
+    } DJINNI_TRANSLATE_EXCEPTIONS()
+}
+
+- (void)prepareDepthTexture {
+    try {
+        _cppRefHandle.get()->prepareDepthTexture();
+    } DJINNI_TRANSLATE_EXCEPTIONS()
+}
+
+- (BOOL)setDepthTestTarget:(nullable id<MCRenderTargetInterface>)target {
+    try {
+        auto objcpp_result_ = _cppRefHandle.get()->setDepthTestTarget(::djinni::Optional<std::optional, ::djinni_generated::RenderTargetInterface>::toCpp(target));
+        return ::djinni::Bool::fromCpp(objcpp_result_);
+    } DJINNI_TRANSLATE_EXCEPTIONS()
+}
+
+- (nonnull NSData *)getDepthSnapshotData {
+    try {
+        auto objcpp_result_ = _cppRefHandle.get()->getDepthSnapshotData();
+        return ::djinni::NativeDataRef::fromCpp(objcpp_result_);
+    } DJINNI_TRANSLATE_EXCEPTIONS()
+}
+
+- (nonnull MCVec2I *)getDepthSnapshotSize {
+    try {
+        auto objcpp_result_ = _cppRefHandle.get()->getDepthSnapshotSize();
+        return ::djinni_generated::Vec2I::fromCpp(objcpp_result_);
     } DJINNI_TRANSLATE_EXCEPTIONS()
 }
 
@@ -131,6 +164,25 @@ screenPixelAsRealMeterFactor:(double)screenPixelAsRealMeterFactor {
     } DJINNI_TRANSLATE_EXCEPTIONS()
 }
 
+- (nullable id<MCRenderTargetInterface>)getCreateTerrainHeightFieldTarget:(nonnull NSString *)name
+                                                                     size:(nonnull MCVec2I *)size {
+    try {
+        auto objcpp_result_ = _cppRefHandle.get()->getCreateTerrainHeightFieldTarget(::djinni::String::toCpp(name),
+                                                                                     ::djinni_generated::Vec2I::toCpp(size));
+        return ::djinni::Optional<std::optional, ::djinni_generated::RenderTargetInterface>::fromCpp(objcpp_result_);
+    } DJINNI_TRANSLATE_EXCEPTIONS()
+}
+
+- (void)setTerrainHeightField:(nonnull NSArray<id<MCTextureHolderInterface>> *)textures
+                      windows:(nonnull NSArray<MCRectD *> *)windows
+                maximumHeight:(float)maximumHeight {
+    try {
+        _cppRefHandle.get()->setTerrainHeightField(::djinni::List<::djinni_generated::TextureHolderInterface>::toCpp(textures),
+                                                   ::djinni::List<::djinni_generated::RectD>::toCpp(windows),
+                                                   ::djinni::F32::toCpp(maximumHeight));
+    } DJINNI_TRANSLATE_EXCEPTIONS()
+}
+
 - (nullable id<MCOpenGlRenderingContextInterface>)asOpenGlRenderingContext {
     try {
         auto objcpp_result_ = _cppRefHandle.get()->asOpenGlRenderingContext();
@@ -178,12 +230,40 @@ public:
             [djinni_private_get_proxied_objc_object() setCulling:(::djinni::Enum<::RenderingCullMode, MCRenderingCullMode>::fromCpp(c_mode))];
         }
     }
-    void setupDrawFrame(int64_t c_vpMatrix, const ::Vec3D & c_origin, double c_screenPixelAsRealMeterFactor) override
+    void setupDrawFrame(int64_t c_vpMatrix, const ::Vec3D & c_origin, double c_screenPixelAsRealMeterFactor, const ::LogarithmicDepthSettings & c_logarithmicDepthSettings) override
     {
         @autoreleasepool {
             [djinni_private_get_proxied_objc_object() setupDrawFrame:(::djinni::I64::fromCpp(c_vpMatrix))
                                                               origin:(::djinni_generated::Vec3D::fromCpp(c_origin))
-                                        screenPixelAsRealMeterFactor:(::djinni::F64::fromCpp(c_screenPixelAsRealMeterFactor))];
+                                        screenPixelAsRealMeterFactor:(::djinni::F64::fromCpp(c_screenPixelAsRealMeterFactor))
+                                            logarithmicDepthSettings:(::djinni_generated::LogarithmicDepthSettings::fromCpp(c_logarithmicDepthSettings))];
+        }
+    }
+    void prepareDepthTexture() override
+    {
+        @autoreleasepool {
+            [djinni_private_get_proxied_objc_object() prepareDepthTexture];
+        }
+    }
+    bool setDepthTestTarget(const /*nullable*/ std::shared_ptr<::RenderTargetInterface> & c_target) override
+    {
+        @autoreleasepool {
+            auto objcpp_result_ = [djinni_private_get_proxied_objc_object() setDepthTestTarget:(::djinni::Optional<std::optional, ::djinni_generated::RenderTargetInterface>::fromCpp(c_target))];
+            return ::djinni::Bool::toCpp(objcpp_result_);
+        }
+    }
+    ::djinni::DataRef getDepthSnapshotData() override
+    {
+        @autoreleasepool {
+            auto objcpp_result_ = [djinni_private_get_proxied_objc_object() getDepthSnapshotData];
+            return ::djinni::NativeDataRef::toCpp(objcpp_result_);
+        }
+    }
+    ::Vec2I getDepthSnapshotSize() override
+    {
+        @autoreleasepool {
+            auto objcpp_result_ = [djinni_private_get_proxied_objc_object() getDepthSnapshotSize];
+            return ::djinni_generated::Vec2I::toCpp(objcpp_result_);
         }
     }
     void preRenderStencilMask() override
@@ -235,6 +315,22 @@ public:
         @autoreleasepool {
             auto objcpp_result_ = [djinni_private_get_proxied_objc_object() getOffscreenRenderTargets];
             return ::djinni::List<::djinni_generated::RenderTargetInterface>::toCpp(objcpp_result_);
+        }
+    }
+    /*nullable*/ std::shared_ptr<::RenderTargetInterface> getCreateTerrainHeightFieldTarget(const std::string & c_name, const ::Vec2I & c_size) override
+    {
+        @autoreleasepool {
+            auto objcpp_result_ = [djinni_private_get_proxied_objc_object() getCreateTerrainHeightFieldTarget:(::djinni::String::fromCpp(c_name))
+                                                                                                         size:(::djinni_generated::Vec2I::fromCpp(c_size))];
+            return ::djinni::Optional<std::optional, ::djinni_generated::RenderTargetInterface>::toCpp(objcpp_result_);
+        }
+    }
+    void setTerrainHeightField(const std::vector</*not-null*/ std::shared_ptr<::TextureHolderInterface>> & c_textures, const std::vector<::RectD> & c_windows, float c_maximumHeight) override
+    {
+        @autoreleasepool {
+            [djinni_private_get_proxied_objc_object() setTerrainHeightField:(::djinni::List<::djinni_generated::TextureHolderInterface>::fromCpp(c_textures))
+                                                                    windows:(::djinni::List<::djinni_generated::RectD>::fromCpp(c_windows))
+                                                              maximumHeight:(::djinni::F32::fromCpp(c_maximumHeight))];
         }
     }
     /*nullable*/ std::shared_ptr<::OpenGlRenderingContextInterface> asOpenGlRenderingContext() override

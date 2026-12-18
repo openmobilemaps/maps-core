@@ -28,6 +28,13 @@ struct NativeMapCameraListenerInterface : ::djinni::JsInterface<::MapCameraListe
     static void onMapInteraction(const CppType& self);
     static void onCameraChange(const CppType& self, const em::val& w_viewMatrix,const em::val& w_projectionMatrix,const em::val& w_origin,float w_verticalFov,float w_horizontalFov,float w_width,float w_height,float w_focusPointAltitude,const em::val& w_focusPointPosition,float w_zoom);
 
+    struct JsProxy: ::djinni::JsProxyBase, ::MapCameraListenerInterface, ::djinni::InstanceTracker<JsProxy> {
+        JsProxy(const em::val& v) : JsProxyBase(v) {}
+        void onVisibleBoundsChanged(const ::RectCoord & visibleBounds,double zoom) override;
+        void onRotationChanged(float angle) override;
+        void onMapInteraction() override;
+        void onCameraChange(const std::vector<float> & viewMatrix,const std::vector<float> & projectionMatrix,const ::Vec3D & origin,float verticalFov,float horizontalFov,float width,float height,float focusPointAltitude,const ::Coord & focusPointPosition,float zoom) override;
+    };
 };
 
 } // namespace djinni_generated

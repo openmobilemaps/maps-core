@@ -16,16 +16,19 @@
 
 class TessellatedRasterShaderOpenGl : public RasterShaderOpenGl {
 public:
-    TessellatedRasterShaderOpenGl(bool projectOntoUnitSphere);
+    TessellatedRasterShaderOpenGl(bool projectOntoUnitSphere, bool visualizeSampling = false,
+                                  bool allowDepthFreeProgram = false);
 
     std::string getProgramName() override;
 
-    void setupProgram(const std::shared_ptr<RenderingContextInterface> &context) override;
-
     void setTexturedPolygonMode();
+    bool requiresDepthTest() const { return depthTestRequired; }
 
 protected:
-    explicit TessellatedRasterShaderOpenGl(const std::string &programName);
+    TessellatedRasterShaderOpenGl(const std::string &programName, bool visualizeSampling,
+                                  bool allowDepthFreeProgram, bool requireDepthTest);
+
+    GLuint createRasterProgram(bool writeFragmentDepth) override;
 
     std::string getVertexShader() override;
 
@@ -37,7 +40,11 @@ protected:
     virtual std::string getGeometryShader();
 #endif
 
-private:
+protected:
     bool texturedPolygonMode = false;
     std::string texturedPolygonProgramName;
+    float clipPositionScale = 1.0f;
+
+private:
+    const bool depthTestRequired = false;
 };

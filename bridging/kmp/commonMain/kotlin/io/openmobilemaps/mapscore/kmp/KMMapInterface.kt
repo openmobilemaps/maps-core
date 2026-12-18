@@ -13,11 +13,17 @@ expect class KMMapInterface constructor(nativeHandle: Any) {
 
     fun getScheduler(): io.openmobilemaps.mapscore.kmp.KMSchedulerInterface
 
+    fun setNetworkMonitor(monitor: io.openmobilemaps.mapscore.kmp.KMNetworkMonitorInterface?)
+
+    fun getNetworkMonitor(): io.openmobilemaps.mapscore.kmp.KMNetworkMonitorInterface?
+
     fun getRenderingContext(): io.openmobilemaps.mapscore.kmp.KMRenderingContextInterface
 
     fun getMapConfig(): KMMapConfig
 
     fun getCoordinateConverterHelper(): io.openmobilemaps.mapscore.kmp.KMCoordinateConversionHelperInterface
+
+    fun setTerrainSource(source: io.openmobilemaps.mapscore.kmp.KMTerrainSourceInterface?)
 
     fun setCamera(camera: KMMapCameraInterface)
 
@@ -34,6 +40,8 @@ expect class KMMapInterface constructor(nativeHandle: Any) {
     fun getLayers(): List<KMLayerInterface>
 
     fun getLayersIndexed(): List<KMIndexedLayerInterface>
+
+    fun setReadyStateListener(listener: KMMapReadyCallbackInterface?)
 
     fun addLayer(layer: KMLayerInterface)
 

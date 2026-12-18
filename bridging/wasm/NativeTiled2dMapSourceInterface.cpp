@@ -7,12 +7,14 @@
 #include "NativeLayerReadyState.h"
 #include "NativeMapCamera3dMode.h"
 #include "NativeRectCoord.h"
+#include "NativeTavIndexInterface.h"
 #include "NativeVec3D.h"
 
 namespace djinni_generated {
 
 em::val NativeTiled2dMapSourceInterface::cppProxyMethods() {
     static const em::val methods = em::val::array(std::vector<std::string> {
+        "setLayerAttached",
         "onVisibleBoundsChanged",
         "onCameraChange",
         "setMinZoomLevelIdentifier",
@@ -23,6 +25,7 @@ em::val NativeTiled2dMapSourceInterface::cppProxyMethods() {
         "pause",
         "resume",
         "setTileLoadingPaused",
+        "setTileAvailability",
         "isReadyToRenderOffscreen",
         "setErrorManager",
         "forceReload",
@@ -31,6 +34,14 @@ em::val NativeTiled2dMapSourceInterface::cppProxyMethods() {
     return methods;
 }
 
+void NativeTiled2dMapSourceInterface::setLayerAttached(const CppType& self, bool w_attached) {
+    try {
+        self->setLayerAttached(::djinni::Bool::toCpp(w_attached));
+    }
+    catch(const std::exception& e) {
+        return ::djinni::ExceptionHandlingTraits<void>::handleNativeException(e);
+    }
+}
 void NativeTiled2dMapSourceInterface::onVisibleBoundsChanged(const CppType& self, const em::val& w_visibleBounds,int32_t w_curT,double w_zoom) {
     try {
         self->onVisibleBoundsChanged(::djinni_generated::NativeRectCoord::toCpp(w_visibleBounds),
@@ -126,6 +137,14 @@ void NativeTiled2dMapSourceInterface::setTileLoadingPaused(const CppType& self, 
         return ::djinni::ExceptionHandlingTraits<void>::handleNativeException(e);
     }
 }
+void NativeTiled2dMapSourceInterface::setTileAvailability(const CppType& self, const em::val& w_availability) {
+    try {
+        self->setTileAvailability(::djinni::Optional<std::optional, ::djinni_generated::NativeTavIndexInterface>::toCpp(w_availability));
+    }
+    catch(const std::exception& e) {
+        return ::djinni::ExceptionHandlingTraits<void>::handleNativeException(e);
+    }
+}
 int32_t NativeTiled2dMapSourceInterface::isReadyToRenderOffscreen(const CppType& self) {
     try {
         auto r = self->isReadyToRenderOffscreen();
@@ -164,6 +183,7 @@ EMSCRIPTEN_BINDINGS(_tiled_2d_map_source_interface) {
     em::class_<::Tiled2dMapSourceInterface>("Tiled2dMapSourceInterface")
         .smart_ptr<std::shared_ptr<::Tiled2dMapSourceInterface>>("Tiled2dMapSourceInterface")
         .function("nativeDestroy", &NativeTiled2dMapSourceInterface::nativeDestroy)
+        .function("setLayerAttached", NativeTiled2dMapSourceInterface::setLayerAttached)
         .function("onVisibleBoundsChanged", NativeTiled2dMapSourceInterface::onVisibleBoundsChanged)
         .function("onCameraChange", NativeTiled2dMapSourceInterface::onCameraChange)
         .function("setMinZoomLevelIdentifier", NativeTiled2dMapSourceInterface::setMinZoomLevelIdentifier)
@@ -174,6 +194,7 @@ EMSCRIPTEN_BINDINGS(_tiled_2d_map_source_interface) {
         .function("pause", NativeTiled2dMapSourceInterface::pause)
         .function("resume", NativeTiled2dMapSourceInterface::resume)
         .function("setTileLoadingPaused", NativeTiled2dMapSourceInterface::setTileLoadingPaused)
+        .function("setTileAvailability", NativeTiled2dMapSourceInterface::setTileAvailability)
         .function("isReadyToRenderOffscreen", NativeTiled2dMapSourceInterface::isReadyToRenderOffscreen)
         .function("setErrorManager", NativeTiled2dMapSourceInterface::setErrorManager)
         .function("forceReload", NativeTiled2dMapSourceInterface::forceReload)

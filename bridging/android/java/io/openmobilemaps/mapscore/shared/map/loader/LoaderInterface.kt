@@ -8,13 +8,15 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 abstract class LoaderInterface {
 
-    abstract fun loadTexture(url: String, etag: String?): TextureLoaderResult
+    abstract fun loadTexture(url: String, etag: String?, generateMipmaps: Boolean, premultiplyAlpha: Boolean): TextureLoaderResult
 
     abstract fun loadData(url: String, etag: String?): DataLoaderResult
 
-    abstract fun loadTextureAsync(url: String, etag: String?): com.snapchat.djinni.Future<TextureLoaderResult>
+    abstract fun loadTextureAsync(url: String, etag: String?, generateMipmaps: Boolean, premultiplyAlpha: Boolean): com.snapchat.djinni.Future<TextureLoaderResult>
 
     abstract fun loadDataAsync(url: String, etag: String?): com.snapchat.djinni.Future<DataLoaderResult>
+
+    abstract fun hasCached(url: String): Boolean?
 
     abstract fun cancel(url: String)
 
@@ -33,11 +35,11 @@ abstract class LoaderInterface {
             external fun nativeDestroy(nativeRef: Long)
         }
 
-        override fun loadTexture(url: String, etag: String?): TextureLoaderResult {
+        override fun loadTexture(url: String, etag: String?, generateMipmaps: Boolean, premultiplyAlpha: Boolean): TextureLoaderResult {
             assert(!this.destroyed.get()) { error("trying to use a destroyed object") }
-            return native_loadTexture(this.nativeRef, url, etag)
+            return native_loadTexture(this.nativeRef, url, etag, generateMipmaps, premultiplyAlpha)
         }
-        private external fun native_loadTexture(_nativeRef: Long, url: String, etag: String?): TextureLoaderResult
+        private external fun native_loadTexture(_nativeRef: Long, url: String, etag: String?, generateMipmaps: Boolean, premultiplyAlpha: Boolean): TextureLoaderResult
 
         override fun loadData(url: String, etag: String?): DataLoaderResult {
             assert(!this.destroyed.get()) { error("trying to use a destroyed object") }
@@ -45,17 +47,23 @@ abstract class LoaderInterface {
         }
         private external fun native_loadData(_nativeRef: Long, url: String, etag: String?): DataLoaderResult
 
-        override fun loadTextureAsync(url: String, etag: String?): com.snapchat.djinni.Future<TextureLoaderResult> {
+        override fun loadTextureAsync(url: String, etag: String?, generateMipmaps: Boolean, premultiplyAlpha: Boolean): com.snapchat.djinni.Future<TextureLoaderResult> {
             assert(!this.destroyed.get()) { error("trying to use a destroyed object") }
-            return native_loadTextureAsync(this.nativeRef, url, etag)
+            return native_loadTextureAsync(this.nativeRef, url, etag, generateMipmaps, premultiplyAlpha)
         }
-        private external fun native_loadTextureAsync(_nativeRef: Long, url: String, etag: String?): com.snapchat.djinni.Future<TextureLoaderResult>
+        private external fun native_loadTextureAsync(_nativeRef: Long, url: String, etag: String?, generateMipmaps: Boolean, premultiplyAlpha: Boolean): com.snapchat.djinni.Future<TextureLoaderResult>
 
         override fun loadDataAsync(url: String, etag: String?): com.snapchat.djinni.Future<DataLoaderResult> {
             assert(!this.destroyed.get()) { error("trying to use a destroyed object") }
             return native_loadDataAsync(this.nativeRef, url, etag)
         }
         private external fun native_loadDataAsync(_nativeRef: Long, url: String, etag: String?): com.snapchat.djinni.Future<DataLoaderResult>
+
+        override fun hasCached(url: String): Boolean? {
+            assert(!this.destroyed.get()) { error("trying to use a destroyed object") }
+            return native_hasCached(this.nativeRef, url)
+        }
+        private external fun native_hasCached(_nativeRef: Long, url: String): Boolean?
 
         override fun cancel(url: String) {
             assert(!this.destroyed.get()) { error("trying to use a destroyed object") }

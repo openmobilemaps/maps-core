@@ -14,8 +14,7 @@
 
 TexturedPolygonOpenGl::TexturedPolygonOpenGl(const std::shared_ptr<::BaseShaderProgramOpenGl> &shader) {
     auto tessellatedShader = std::dynamic_pointer_cast<TessellatedRasterShaderOpenGl>(shader);
-    auto displacedShader = std::dynamic_pointer_cast<TessellatedDisplacedRasterShaderOpenGl>(shader);
-    if (tessellatedShader && !displacedShader) {
+    if (tessellatedShader) {
         tessellatedGraphicsObject = std::make_shared<TexturedPolygon2dTessellatedOpenGl>(tessellatedShader);
     } else {
         quadGraphicsObject = std::make_shared<Quad2dOpenGl>(shader);
@@ -31,6 +30,14 @@ void TexturedPolygonOpenGl::setVertices(const ::SharedBytes &vertices,
     } else if (quadGraphicsObject) {
         quadGraphicsObject->setCustomGeometry(vertices, indices, origin, is3d);
     }
+}
+
+void TexturedPolygonOpenGl::setTextureProjection(TextureProjection projection) {
+    if (tessellatedGraphicsObject) {
+        tessellatedGraphicsObject->setTextureProjection(projection);
+    }
+    // The non-tessellated quad fallback renders the precomputed vertices without
+    // subdivision, so there is no interpolation to warp.
 }
 
 void TexturedPolygonOpenGl::setSubdivisionFactor(int32_t factor) {
@@ -58,14 +65,21 @@ void TexturedPolygonOpenGl::loadTexture(const std::shared_ptr<::RenderingContext
     }
 }
 
-void TexturedPolygonOpenGl::loadDualTexture(const std::shared_ptr<::RenderingContextInterface> &context,
-                                              const std::shared_ptr<TextureHolderInterface> &textureHolder,
-                                              const std::shared_ptr<TextureHolderInterface> &elevationHolder) {
+void TexturedPolygonOpenGl::loadTextures(const std::shared_ptr<::RenderingContextInterface> &context,
+                                         const std::shared_ptr<TextureHolderInterface> &textureHolder,
+                                         const std::shared_ptr<TextureHolderInterface> &lookupHolder) {
     if (tessellatedGraphicsObject) {
-        tessellatedGraphicsObject->loadDualTexture(context, textureHolder, elevationHolder);
+        tessellatedGraphicsObject->loadTextures(context, textureHolder, lookupHolder);
     } else if (quadGraphicsObject) {
-        quadGraphicsObject->loadDualTexture(context, textureHolder, elevationHolder);
+        quadGraphicsObject->loadTextures(context, textureHolder, lookupHolder);
     }
+}
+
+void TexturedPolygonOpenGl::setTerrainDisplacement(bool enabled, float heightOffset) {
+    if (tessellatedGraphicsObject) {
+        tessellatedGraphicsObject->setTerrainDisplacement(enabled, heightOffset);
+    }
+    // the non-tessellated quad fallback has no terrain displacement (see header comment)
 }
 
 void TexturedPolygonOpenGl::removeTexture() {

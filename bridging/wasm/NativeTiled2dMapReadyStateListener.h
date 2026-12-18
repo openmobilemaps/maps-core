@@ -25,6 +25,10 @@ struct NativeTiled2dMapReadyStateListener : ::djinni::JsInterface<::Tiled2dMapRe
 
     static void stateUpdate(const CppType& self, int32_t w_state);
 
+    struct JsProxy: ::djinni::JsProxyBase, ::Tiled2dMapReadyStateListener, ::djinni::InstanceTracker<JsProxy> {
+        JsProxy(const em::val& v) : JsProxyBase(v) {}
+        void stateUpdate(::LayerReadyState state) override;
+    };
 };
 
 } // namespace djinni_generated

@@ -44,3 +44,47 @@ void BaseGraphicsObjectOpenGl::disableDepthTest() {
     glDepthMask(GL_FALSE);
     glDisable(GL_DEPTH_TEST);
 }
+
+void BaseGraphicsObjectOpenGl::enableElevationDepthTest() {
+    glEnable(GL_DEPTH_TEST);
+    glDepthFunc(GL_LEQUAL);
+    glDepthMask(GL_FALSE);
+}
+
+void BaseGraphicsObjectOpenGl::applyMaskStencilState(bool isMasked, const RenderPassConfig &renderPass, bool isMaskInversed) {
+    GLuint stencilMask = 0;
+    GLuint validTarget = 0;
+    GLenum zpass = GL_KEEP;
+    if (isMasked) {
+        if (renderPass.stencilReadMask != 0) {
+            stencilMask = static_cast<GLuint>(renderPass.stencilReadMask);
+            validTarget = isMaskInversed ? 0 : static_cast<GLuint>(renderPass.stencilReadReference);
+        } else {
+            stencilMask += 128;
+            validTarget = isMaskInversed ? 0 : 128;
+        }
+    }
+    const bool tracksCoverage = isMasked && renderPass.stencilWriteMask != 0;
+    if (tracksCoverage) {
+        // Coverage compares against zero, then sets only the coverage bit on depth pass.
+        zpass = GL_INVERT;
+    } else if (renderPass.isPassMasked) {
+        stencilMask |= 127;
+        zpass = GL_INCR;
+    }
+
+    if (stencilMask != 0) {
+        glStencilMask(tracksCoverage ? static_cast<GLuint>(renderPass.stencilWriteMask) : 0xFF);
+        glStencilFunc(GL_EQUAL, validTarget, stencilMask);
+        glStencilOp(GL_KEEP, GL_KEEP, zpass);
+    }
+}
+
+void BaseGraphicsObjectOpenGl::setElevationPolygonOffset(bool enabled, float factor, float units) {
+    if (enabled) {
+        glEnable(GL_POLYGON_OFFSET_FILL);
+        glPolygonOffset(factor, units);
+    } else {
+        glDisable(GL_POLYGON_OFFSET_FILL);
+    }
+}

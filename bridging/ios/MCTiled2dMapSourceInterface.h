@@ -6,11 +6,15 @@
 #import "MCLayerReadyState.h"
 #import "MCMapCamera3dMode.h"
 #import "MCRectCoord.h"
+#import "MCTavIndexInterface.h"
 #import "MCVec3D.h"
 #import <Foundation/Foundation.h>
 
 
 @interface MCTiled2dMapSourceInterface : NSObject
+
+/** Detaching cancels pending tile loads; attaching allows fresh tile selection. */
+- (void)setLayerAttached:(BOOL)attached;
 
 - (void)onVisibleBoundsChanged:(nonnull MCRectCoord *)visibleBounds
                           curT:(int32_t)curT
@@ -45,6 +49,13 @@
 
 /** Debug helper: pauses tile selection/loading independently of the pause()/resume() lifecycle state. */
 - (void)setTileLoadingPaused:(BOOL)paused;
+
+/**
+ * Answers "does this tile exist" up front, so tiles the source does not have are never
+ * requested and the deepest level that does cover an area is loaded in their place.
+ * Pass nothing to go back to discovering absent tiles by request.
+ */
+- (void)setTileAvailability:(nullable MCTavIndexInterface *)availability;
 
 - (MCLayerReadyState)isReadyToRenderOffscreen;
 

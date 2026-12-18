@@ -10,6 +10,7 @@
 
 #include "Tiled2dMapVectorSourceVectorTileDataManager.h"
 #include "PolygonCompare.h"
+#include "LineVectorLayerDescription.h"
 #include "Tiled2dMapVectorLayer.h"
 #include "TessellationSettings.h"
 #include "Tiled2dMapVectorTile.h"
@@ -25,6 +26,15 @@ Tiled2dMapVectorSourceVectorTileDataManager::Tiled2dMapVectorSourceVectorTileDat
 : Tiled2dMapVectorSourceTileDataManager(vectorLayer, mapDescription, layerConfig, source, readyManager, featureStateManager),
 vectorSource(vectorSource) {}
 
+void Tiled2dMapVectorSourceVectorTileDataManager::setTerrainHeightField(const std::shared_ptr<TerrainHeightField> &heightField) {
+    const bool maskSubdivisionChanged = static_cast<bool>(this->heightField) != static_cast<bool>(heightField);
+    Tiled2dMapVectorSourceTileDataManager::setTerrainHeightField(heightField);
+    if (maskSubdivisionChanged) {
+        // republish the tiles so their masks are rebuilt with the terrain subdivision (maskSubdivisionFactorFor)
+        vectorSource.message(MFN(&Tiled2dMapVectorSource::notifyTilesUpdates));
+    }
+}
+
 void Tiled2dMapVectorSourceVectorTileDataManager::onVectorTilesUpdated(const std::string &sourceName,
                                                                        VectorSet<Tiled2dMapVectorTileInfo> currentTileInfos) {
     if (updateFlag.test_and_set()) {
@@ -34,6 +44,7 @@ void Tiled2dMapVectorSourceVectorTileDataManager::onVectorTilesUpdated(const std
     latestTileInfos = std::move(currentTileInfos);
 
     auto mapInterface = this->mapInterface.lock();
+    if (mapInterface) mapInterface->invalidate();
     {
         auto graphicsFactory = mapInterface ? mapInterface->getGraphicsObjectFactory() : nullptr;
         auto coordinateConverterHelper = mapInterface ? mapInterface->getCoordinateConverterHelper() : nullptr;
@@ -47,7 +58,6 @@ void Tiled2dMapVectorSourceVectorTileDataManager::onVectorTilesUpdated(const std
 
         // Just insert pointers here since we will only access the objects inside this method where we know that latestTileInfos is retained
         std::vector<const Tiled2dMapVectorTileInfo*> tilesToAdd;
-        std::vector<const Tiled2dMapVectorTileInfo*> tilesToKeep;
         std::unordered_set<Tiled2dMapVersionedTileInfo> tilesToRemove;
         std::unordered_map<Tiled2dMapVersionedTileInfo, TileState> tileStateUpdates;
         std::unordered_map<Tiled2dMapVersionedTileInfo, Tiled2dMapLayerMaskWrapper> newTileMasks;
@@ -60,7 +70,6 @@ void Tiled2dMapVectorSourceVectorTileDataManager::onVectorTilesUpdated(const std
                 if (tiles.count(vectorTileInfo.tileInfo) == 0) {
                     tilesToAdd.push_back(&vectorTileInfo);
                 } else {
-                    tilesToKeep.push_back(&vectorTileInfo);
                     if (vectorTileInfo.state == TileState::IN_SETUP) {
                         // Tile has been cleared in source, but is still available here
                         if (tilesReadyControlSet.find(vectorTileInfo.tileInfo) == tilesReadyControlSet.end()) {
@@ -85,27 +94,35 @@ void Tiled2dMapVectorSourceVectorTileDataManager::onVectorTilesUpdated(const std
                 }
             }
 
-            for (const auto &tileEntry: tilesToKeep) {
+            for (const auto &tileEntry: latestTileInfos) {
 
-                auto tileStateIt = tileStateMap.find(tileEntry->tileInfo);
-                if (tileStateIt == tileStateMap.end() || tileStateIt->second != tileEntry->state) {
-                    tileStateUpdates[tileEntry->tileInfo] = tileEntry->state;
+                auto tileStateIt = tileStateMap.find(tileEntry.tileInfo);
+                if (tileStateIt == tileStateMap.end() || tileStateIt->second != tileEntry.state) {
+                    tileStateUpdates[tileEntry.tileInfo] = tileEntry.state;
                 }
 
+                const int maskFactor = is3D ? maskSubdivisionFactorFor(tileEntry.tileInfo.tileInfo)
+                                            : POLYGON_MASK_SUBDIVISION_FACTOR;
+                const int maskSegments = 1 << maskFactor;
+                int existingMaskSegments = 0;
                 size_t existingPolygonHash = 0;
-                auto it = tileMaskMap.find(tileEntry->tileInfo);
-                if (it != tileMaskMap.end()) {
-                    existingPolygonHash = it->second.getPolygonHash();
+                const auto pending = tileMasksToSetup.find(tileEntry.tileInfo);
+                const auto installed = tileMaskMap.find(tileEntry.tileInfo);
+                const auto existing = pending != tileMasksToSetup.end() ? &pending->second
+                                    : installed != tileMaskMap.end() ? &installed->second : nullptr;
+                if (existing) {
+                    existingPolygonHash = existing->getPolygonHash();
+                    existingMaskSegments = existing->getMeshSegments();
                 }
 
-                const size_t hash = std::hash<std::vector<::PolygonCoord>>()(tileEntry->masks);
+                const size_t hash = std::hash<std::vector<::PolygonCoord>>()(tileEntry.masks);
 
-                if (hash != existingPolygonHash) {
+                if (hash != existingPolygonHash || maskSegments != existingMaskSegments) {
 
                     const auto &tileMask = std::make_shared<PolygonMaskObject>(graphicsFactory,
                                                                                coordinateConverterHelper,
                                                                                is3D);
-                    auto convertedTileBounds = coordinateConverterHelper->convertRectToRenderSystem(tileEntry->tileInfo.tileInfo.bounds);
+                    auto convertedTileBounds = coordinateConverterHelper->convertRectToRenderSystem(tileEntry.tileInfo.tileInfo.bounds);
                     
                     double cx = (convertedTileBounds.bottomRight.x + convertedTileBounds.topLeft.x) / 2.0;
                     double cy = (convertedTileBounds.bottomRight.y + convertedTileBounds.topLeft.y) / 2.0;
@@ -115,24 +132,20 @@ void Tiled2dMapVectorSourceVectorTileDataManager::onVectorTilesUpdated(const std
 
                     Vec3D origin(rx, ry, rz);
                     
-                #if HARDWARE_TESSELLATION_SUPPORTED
-                    std::optional<float> subdivisionFactor = std::nullopt;
+                    std::optional<float> subdivision = std::nullopt;
                     if (is3D) {
-                        subdivisionFactor = std::optional<float>(float(POLYGON_MASK_SUBDIVISION_FACTOR));
+                        if (graphicsFactory->supportsHardwareTessellation()) {
+                            subdivision = float(maskFactor);
+                        } else {
+                            subdivision = std::min(
+                                std::abs(convertedTileBounds.bottomRight.x - convertedTileBounds.topLeft.x) /
+                                    maskSegments,
+                                (M_PI * 2.0) / maskSegments);
+                        }
                     }
-                    tileMask->setPolygons(tileEntry->masks, origin, subdivisionFactor);
-                #else
-                    std::optional<float> maxSegmentLength = std::nullopt;
-                    if (is3D) {
-                        maxSegmentLength = std::min(
-                            std::abs(convertedTileBounds.bottomRight.x - convertedTileBounds.topLeft.x) / std::pow(2, POLYGON_MASK_SUBDIVISION_FACTOR),
-                            (M_PI * 2.0) / std::pow(2, POLYGON_MASK_SUBDIVISION_FACTOR));
-                    }
-                    
-                    tileMask->setPolygons(tileEntry->masks, origin, maxSegmentLength);
-                #endif
+                    tileMask->setPolygons(tileEntry.masks, origin, subdivision);
 
-                    newTileMasks[tileEntry->tileInfo] = Tiled2dMapLayerMaskWrapper(tileMask, hash);
+                    newTileMasks[tileEntry.tileInfo] = Tiled2dMapLayerMaskWrapper(tileMask, hash, maskSegments);
                 }
             }
 
@@ -144,7 +157,6 @@ void Tiled2dMapVectorSourceVectorTileDataManager::onVectorTilesUpdated(const std
 
                 tiles[tile->tileInfo] = {};
                 assert(tileStateMap.count(tile->tileInfo) == 0);
-                tileStateUpdates[tile->tileInfo] = tile->state;
 
                 for (int32_t index = 0; index < mapDescription->layers.size(); index++) {
                     auto const &layer = mapDescription->layers.at(index);
@@ -184,7 +196,9 @@ void Tiled2dMapVectorSourceVectorTileDataManager::onVectorTilesUpdated(const std
                                      indexControlSet.empty() ? 0 : 1);
             }
 
-            this->tileMasksToSetup = std::unordered_map<Tiled2dMapVersionedTileInfo, Tiled2dMapLayerMaskWrapper>(newTileMasks);
+            for (const auto &[tile, mask] : newTileMasks) {
+                tileMasksToSetup.insert_or_assign(tile, mask);
+            }
             this->tilesToRemove = std::unordered_set<Tiled2dMapVersionedTileInfo>(tilesToRemove);
             this->tileStateUpdates = std::unordered_map<Tiled2dMapVersionedTileInfo, TileState>(tileStateUpdates);
         }
@@ -192,10 +206,19 @@ void Tiled2dMapVectorSourceVectorTileDataManager::onVectorTilesUpdated(const std
         auto castedMe = std::static_pointer_cast<Tiled2dMapVectorSourceTileDataManager>(shared_from_this());
         auto selfActor = WeakActor<Tiled2dMapVectorSourceTileDataManager>(mailbox, castedMe);
         noPendingUpdateMasks.clear();
+        selfActor.messagePrecisely(MailboxDuplicationStrategy::replaceNewest, MailboxExecutionEnvironment::graphics,
+                                   MFN(&Tiled2dMapVectorSourceTileDataManager::update));
     }
-    mapInterface->invalidate();
 }
 
+
+void Tiled2dMapVectorSourceVectorTileDataManager::onTerrainDisplacementChanged() {
+    if (terrainMasksNeedUpdate()) {
+        // Reuse normal replacement/setup only when the mask density changes.
+        onVectorTilesUpdated(source, latestTileInfos.copy());
+    }
+    Tiled2dMapVectorSourceTileDataManager::onTerrainDisplacementChanged();
+}
 
 void Tiled2dMapVectorSourceVectorTileDataManager::onTileCompletelyReady(const Tiled2dMapVersionedTileInfo &tileInfo) {
     readyManager.message(MFN(&Tiled2dMapVectorReadyManager::setReady), readyManagerIndex, tileInfo, 1);
@@ -206,6 +229,31 @@ void Tiled2dMapVectorSourceVectorTileDataManager::updateLayerDescription(std::sh
                                                                    bool needsTileReplace) {
     auto mapInterface = this->mapInterface.lock();
     if (!mapInterface) {
+        return;
+    }
+
+    bool reloadForFullLineVertices = false;
+    if (layerDescription->source == source && layerDescription->getType() == VectorLayerType::line &&
+        std::static_pointer_cast<LineVectorLayerDescription>(layerDescription)->style.usesLineDistance()) {
+        std::lock_guard<std::recursive_mutex> updateLock(updateMutex);
+        reloadForFullLineVertices = std::any_of(geometryCaches.begin(), geometryCaches.end(), [&](const auto &entry) {
+            return entry.second->compactLineVertices(layerDescription->sourceLayer);
+        });
+        if (reloadForFullLineVertices) geometryCaches.clear();
+    }
+
+    if (reloadForFullLineVertices) {
+        // A style edit can introduce distances after compact meshes were uploaded.
+        // Recreate this source's actors together, so existing solid consumers move
+        // to the same full meshes rather than retaining a second compact copy.
+        std::vector<std::tuple<std::shared_ptr<VectorLayerDescription>, int32_t>> layers;
+        for (size_t index = 0; index < mapDescription->layers.size(); ++index) {
+            const auto &candidate = mapDescription->layers[index];
+            if (candidate->source == source && candidate->getType() != VectorLayerType::symbol) {
+                layers.emplace_back(candidate, static_cast<int32_t>(index));
+            }
+        }
+        reloadLayerContent(layers);
         return;
     }
 

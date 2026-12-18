@@ -5,6 +5,10 @@ package io.openmobilemaps.mapscore.kmp
 
 expect class KMLineGroupShaderInterface constructor(nativeHandle: Any) {
 
+    fun setGradient(colors: io.openmobilemaps.mapscore.kmp.KMSharedBytes)
+
+    fun setLineTrim(properties: io.openmobilemaps.mapscore.kmp.KMSharedBytes)
+
     fun setStyles(styles: io.openmobilemaps.mapscore.kmp.KMSharedBytes)
 
     fun setDashingScaleFactor(factor: Float)

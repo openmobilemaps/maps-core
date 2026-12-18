@@ -42,11 +42,14 @@
         #if canImport(UIKit)
             private var touchForwardingGestureRecognizer: TouchForwardingGestureRecognizer!
             private var pinch: UIPinchGestureRecognizer!
+            private var rotation: UIRotationGestureRecognizer!
             private var pan: UIPanGestureRecognizer!
+            private var activeGestureCount: Int = 0
         #elseif canImport(AppKit) && !canImport(UIKit)
             private var magnificationGestureRecognizer: NSMagnificationGestureRecognizer!
             private var panGestureRecognizer: NSPanGestureRecognizer!
             private var clickGestureRecognizer: NSClickGestureRecognizer!
+            private var secondaryTiltCamera: MCMapCamera3dInterface?
         #endif
 
         public weak var sizeDelegate: MCMapSizeDelegate?
@@ -84,17 +87,20 @@
             )
         }
 
+        /// - Parameter samplingVisualization: When set, raster imagery renders as the sampling
+        ///   density visualization configured by these settings instead of its colors.
         public init(
             mapConfig: MCMapConfig = MCMapConfig(
                 mapCoordinateSystem: MCCoordinateSystemFactory.getEpsg3857System()),
-            pixelsPerInch: Float? = nil, is3D: Bool = false
+            pixelsPerInch: Float? = nil, is3D: Bool = false,
+            samplingVisualization: SamplingVisualizationSettings? = nil
         ) {
 
             let renderingContext = RenderingContext()
             guard
                 let mapInterface = MCMapInterface.create(
                     GraphicsFactory(),
-                    shaderFactory: ShaderFactory(),
+                    shaderFactory: ShaderFactory(samplingVisualization: samplingVisualization),
                     renderingContext: renderingContext,
                     mapConfig: mapConfig,
                     scheduler: MCThreadPoolScheduler.create(),
@@ -110,6 +116,8 @@
             #if canImport(UIKit)
                 self.pinch = UIPinchGestureRecognizer(
                     target: self, action: #selector(pinched))
+                self.rotation = UIRotationGestureRecognizer(
+                    target: self, action: #selector(rotated))
                 self.pan = UIPanGestureRecognizer(
                     target: self, action: #selector(panned))
             #endif
@@ -157,16 +165,23 @@
                 isMultipleTouchEnabled = true
             #endif
 
-            preferredFramesPerSecond = 120
+            preferredFramesPerSecond = 60
 
             sampleCount = 1  // samples per pixel
 
             presentsWithTransaction = true
 
             callbackHandler.invalidateCallback = { [weak self] in
-                self?.invalidate()
+                // Tile/planner completion can request a frame from a worker.
+                // MTKView state must only be changed on the main thread.
+                if Thread.isMainThread {
+                    self?.invalidate()
+                } else {
+                    DispatchQueue.main.async { [weak self] in self?.invalidate() }
+                }
             }
             mapInterface.setCallbackHandler(callbackHandler)
+            mapInterface.setNetworkMonitor(MCNetworkMonitor.shared)
 
             touchHandler.mapView = self
 
@@ -207,6 +222,7 @@
                     target: self,
                     action: #selector(macPanned)
                 )
+                panGestureRecognizer.buttonMask = 0x1
                 addGestureRecognizer(panGestureRecognizer)
 
                 clickGestureRecognizer = NSClickGestureRecognizer(
@@ -230,6 +246,14 @@
                     self, selector: #selector(didEnterBackground),
                     name: UIApplication.didEnterBackgroundNotification,
                     object: nil)
+                NotificationCenter.default.addObserver(
+                    self, selector: #selector(powerStateDidChange),
+                    name: .NSProcessInfoPowerStateDidChange,
+                    object: nil)
+                NotificationCenter.default.addObserver(
+                    self, selector: #selector(didReceiveMemoryWarning),
+                    name: UIApplication.didReceiveMemoryWarningNotification,
+                    object: nil)
             #endif
         }
 
@@ -241,6 +265,18 @@
 
             @objc func didEnterBackground() {
                 backgroundDisable = true
+            }
+
+            @objc nonisolated func didReceiveMemoryWarning() {
+                // Drops decoded tiles kept for turning back; visible tiles stay loaded.
+                MCTileCacheMemory.trim()
+            }
+
+            @objc nonisolated func powerStateDidChange() {
+                // Power-state notifications can arrive off-main. Hop before accessing UI state.
+                Task { @MainActor [weak self] in
+                    self?.updateFrameRate()
+                }
             }
 
             open override func willMove(toWindow newWindow: UIWindow?) {
@@ -340,7 +376,6 @@
             renderSemaphore.wait()
 
             renderingContext.beginFrame()
-            mapInterface.prepare()
 
             // Shared lib stuff
             if sizeChanged {
@@ -348,6 +383,7 @@
                 sizeDelegate?.sizeChanged()
                 sizeChanged = false
             }
+            mapInterface.prepare()
 
             guard
                 let commandBuffer = MetalContext.current.commandQueue
@@ -356,19 +392,29 @@
                 self.renderSemaphore.signal()
                 return
             }
+            renderingContext.commandBuffer = commandBuffer
 
             let offscreenTargets = renderingContext.getOffscreenRenderTargets().compactMap { $0 as? RenderTargetTexture }
 
-            for offscreenTarget in offscreenTargets {
-                let renderEncoder = offscreenTarget.prepareOffscreenEncoder(
-                    commandBuffer,
-                    size: view.drawableSize.vec2,
-                    context: renderingContext
-                )!
+            var renderedTargets: [RenderTargetTexture] = []
+            for offscreenTarget in offscreenTargets where offscreenTarget.needsRender() {
+                guard
+                    let renderEncoder = offscreenTarget.prepareOffscreenEncoder(
+                        commandBuffer,
+                        size: view.drawableSize.vec2,
+                        context: renderingContext
+                    )
+                else {
+                    self.renderSemaphore.signal()
+                    return
+                }
                 renderingContext.encoder = renderEncoder
                 renderingContext.renderTarget = offscreenTarget
+                renderingContext.isDepthPrepass = offscreenTarget.isDepthPrepass
                 mapInterface.drawOffscreenFrame(offscreenTarget)
-                renderEncoder.endEncoding()
+                renderedTargets.append(offscreenTarget)
+                renderingContext.isDepthPrepass = false
+                renderingContext.encoder?.endEncoding()
             }
 
             if mapInterface.getNeedsCompute() {
@@ -390,6 +436,10 @@
             }
 
             ensureMainDepthAttachment(renderPassDescriptor, drawableSize: view.drawableSize)
+            renderingContext.prepareMainRenderPass(
+                commandBuffer: commandBuffer,
+                descriptor: renderPassDescriptor
+            )
 
             guard let renderEncoder = commandBuffer.makeRenderCommandEncoder(descriptor: renderPassDescriptor) else {
                 self.renderSemaphore.signal()
@@ -401,7 +451,7 @@
 
             mapInterface.drawFrame()
 
-            renderEncoder.endEncoding()
+            renderingContext.encoder?.endEncoding()
 
             commandBuffer.addCompletedHandler { @Sendable [weak renderSemaphore] _ in
                 renderSemaphore?.signal()
@@ -410,6 +460,7 @@
             // if we want to save the drawable (image rendering), we commit and wait synchronously
             // until the command buffer completes, also we don't present it
             if self.renderToImage {
+                renderedTargets.forEach { $0.didRender() }
                 commandBuffer.commit()
                 commandBuffer.waitUntilCompleted()
             } else {
@@ -419,6 +470,7 @@
                     return
                 }
 
+                renderedTargets.forEach { $0.didRender() }
                 commandBuffer.commit()
                 commandBuffer.waitUntilScheduled()
                 drawable.present()
@@ -434,10 +486,14 @@
             // Respect the MTKView's configured clear color so offscreen thumbnails composite over
             // the host's requested background instead of an opaque black, which otherwise bleeds
             // through transparent edges in the base style and renders as darkened terrain.
-            return self.renderToImageRenderPass?.getRenderpass(size: self.drawableSize, clearColor: self.clearColor)
+            return self.renderToImageRenderPass?
+                .getRenderpass(
+                    size: self.drawableSize,
+                    clearColor: self.clearColor,
+                    outputMode: .color)
         }
 
-        private func ensureMainDepthAttachment(
+        func ensureMainDepthAttachment(
             _ renderPassDescriptor: MTLRenderPassDescriptor,
             drawableSize: CGSize
         ) {
@@ -487,6 +543,15 @@
             descriptor.storageMode = .private
             descriptor.usage = [.renderTarget]
             return MetalContext.current.device.makeTexture(descriptor: descriptor)
+        }
+
+        /// Captures the current Metal frame without changing the viewport or camera pose.
+        /// Call while the app is active; returns nil if the drawable is not ready.
+        @MainActor public func captureCurrentFrame() -> MCPlatformImage? {
+            guard canRenderToImageNow, drawableSize.width > 0, drawableSize.height > 0 else { return nil }
+            let wasPaused = isPaused
+            defer { isPaused = wasPaused }
+            return renderToImageResult()
         }
 
         @objc public func renderToImage(
@@ -630,7 +695,7 @@
             public override func gestureRecognizerShouldBegin(
                 _ gestureRecognizer: UIGestureRecognizer
             ) -> Bool {
-                if gestureRecognizer == pinch || gestureRecognizer == pan {
+                if gestureRecognizer == pinch || gestureRecognizer == rotation || gestureRecognizer == pan {
                     var isiOSAppOnMac = ProcessInfo.processInfo.isMacCatalystApp
                     if #available(iOS 14.0, *) {
                         isiOSAppOnMac =
@@ -652,6 +717,36 @@
                 touchHandler.handlePan(panGestureRecognizer: gestureRecognizer)
             }
 
+            open override func rightMouseDown(with event: NSEvent) {
+                guard panGestureRecognizer.isEnabled, let camera = camera3d, camera.isTiltGestureEnabled() else {
+                    secondaryTiltCamera = nil
+                    super.rightMouseDown(with: event)
+                    return
+                }
+                secondaryTiltCamera = camera
+            }
+
+            open override func rightMouseDragged(with event: NSEvent) {
+                guard let camera = secondaryTiltCamera else {
+                    super.rightMouseDragged(with: event)
+                    return
+                }
+                guard panGestureRecognizer.isEnabled, camera === camera3d, camera.isTiltGestureEnabled() else {
+                    secondaryTiltCamera = nil
+                    return
+                }
+                // NSEvent mouse deltas are logical points, matching the shared tilt sensitivity.
+                camera.applyTiltGesture(Float(event.deltaY))
+            }
+
+            open override func rightMouseUp(with event: NSEvent) {
+                guard secondaryTiltCamera != nil else {
+                    super.rightMouseUp(with: event)
+                    return
+                }
+                secondaryTiltCamera = nil
+            }
+
             @objc func clicked(_ gestureRecognizer: NSClickGestureRecognizer) {
                 guard gestureRecognizer.state == .ended else { return }
                 let point = gestureRecognizer.location(in: self)
@@ -661,7 +756,9 @@
             open override func scrollWheel(with event: NSEvent) {
                 super.scrollWheel(with: event)
                 let point = convert(event.locationInWindow, from: nil)
-                touchHandler.handleScroll(point: point, deltaY: event.scrollingDeltaY)
+                touchHandler.handleScroll(
+                    point: point,
+                    deltaY: event.scrollingDeltaY * (event.hasPreciseScrollingDeltas ? 2 : 3))
             }
         }
     #endif
@@ -673,6 +770,11 @@
 
         public var camera3d: MCMapCamera3dInterface? {
             mapInterface.camera3d
+        }
+
+        /// Overrides style terrain. Passing nil restores style terrain, or flat rendering.
+        @objc public func setTerrainSource(_ source: MCTerrainSourceInterface?) {
+            mapInterface.setTerrainSource(source)
         }
 
         public func add(layer: MCLayerInterface?) {
@@ -742,6 +844,11 @@
                 pinch.allowedTouchTypes = []
                 self.addGestureRecognizer(pinch)
 
+                rotation.delegate = self
+                rotation.delaysTouchesBegan = false
+                rotation.allowedTouchTypes = []
+                self.addGestureRecognizer(rotation)
+
                 pan.delegate = self
                 if #available(iOS 13.4, *) {
                     pan.allowedScrollTypesMask = .continuous
@@ -751,6 +858,7 @@
                 self.addGestureRecognizer(pan)
 
                 pan.require(toFail: pinch)
+                pan.require(toFail: rotation)
             }
 
             public func gestureRecognizer(
@@ -758,21 +866,122 @@
                 shouldRecognizeSimultaneouslyWith otherGestureRecognizer:
                     UIGestureRecognizer
             ) -> Bool {
-                true
+                // Trackpad events bypass TouchForwardingGestureRecognizer's touch-based
+                // navigation arbitration. A map transform must not also pop this screen.
+                if isIndirectMapGesture(gestureRecognizer) && isNavigationPopGesture(otherGestureRecognizer) {
+                    return false
+                }
+                return true
+            }
+
+            public func gestureRecognizer(
+                _ gestureRecognizer: UIGestureRecognizer,
+                shouldBeRequiredToFailBy otherGestureRecognizer: UIGestureRecognizer
+            ) -> Bool {
+                // The navigation gesture waits for the map gesture to fail. This is a
+                // dynamic relationship, so removing/reparenting the map needs no cleanup.
+                isIndirectMapGesture(gestureRecognizer) && isNavigationPopGesture(otherGestureRecognizer)
+            }
+
+            private func isIndirectMapGesture(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+                gestureRecognizer.view === self
+                    && (gestureRecognizer === pan || gestureRecognizer === pinch || gestureRecognizer === rotation)
+            }
+
+            private func isNavigationPopGesture(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+                var responder: UIResponder? = self
+                while let current = responder {
+                    if let controller = current as? UIViewController,
+                        let navigation = (controller as? UINavigationController) ?? controller.navigationController
+                    {
+                        if gestureRecognizer === navigation.interactivePopGestureRecognizer {
+                            return true
+                        }
+                        if #available(iOS 26.0, *),
+                            gestureRecognizer === navigation.interactiveContentPopGestureRecognizer
+                        {
+                            return true
+                        }
+                    }
+                    responder = current.next
+                }
+                return false
+            }
+
+            @available(iOS 13.4, *)
+            public func gestureRecognizer(
+                _ gestureRecognizer: UIGestureRecognizer, shouldReceive event: UIEvent
+            ) -> Bool {
+                var isMac = ProcessInfo.processInfo.isMacCatalystApp
+                if #available(iOS 14.0, *) { isMac = isMac || ProcessInfo.processInfo.isiOSAppOnMac }
+                guard isMac else { return true }
+                if gestureRecognizer === pan, event.type == .touches {
+                    // Primary mouse drags retain the existing raw-touch path.
+                    return false
+                }
+                if gestureRecognizer === touchForwardingGestureRecognizer, event.buttonMask.contains(.secondary) {
+                    // A secondary drag must not also pan through raw touch forwarding.
+                    return false
+                }
+                return true
             }
 
             public func gestureRecognizer(
                 _ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch
             ) -> Bool {
+                // Overlaid controls (including their internal subviews) own their touches.
+                var touchedView = touch.view
+                while let view = touchedView, view !== self {
+                    if view is UIControl { return false }
+                    touchedView = view.superview
+                }
                 return true
             }
 
             @objc func pinched(_ gestureRecognizer: UIPinchGestureRecognizer) {
+                setInteracting(gestureRecognizer.state)
                 self.touchHandler.handlePinch(pinchGestureRecognizer: gestureRecognizer)
             }
 
             @objc func panned(_ gestureRecognizer: UIPanGestureRecognizer) {
+                setInteracting(gestureRecognizer.state)
                 self.touchHandler.handlePan(panGestureRecognizer: gestureRecognizer)
+            }
+
+            /// Forward from `UIWindow.sendEvent(_:)` before calling super, or use `MCMapWindow`.
+            /// Catalyst filters secondary mouse drags before delivering them to recognizers.
+            /// Returns true while this map consumes a secondary-button tilt stream.
+            @available(iOS 13.4, *)
+            @discardableResult
+            public func handleSecondaryMouseEvent(_ event: UIEvent) -> Bool {
+                var isMac = ProcessInfo.processInfo.isMacCatalystApp
+                if #available(iOS 14.0, *) { isMac = isMac || ProcessInfo.processInfo.isiOSAppOnMac }
+                guard isMac, event.type == .touches else { return false }
+                guard let phase = touchHandler.handleSecondaryMouseEvent(event, enabled: pan?.isEnabled == true) else { return false }
+                setInteracting(phase)
+                return true
+            }
+
+            @objc func rotated(_ gestureRecognizer: UIRotationGestureRecognizer) {
+                setInteracting(gestureRecognizer.state)
+                self.touchHandler.handleRotation(rotationGestureRecognizer: gestureRecognizer)
+            }
+
+            private func setInteracting(_ state: UIGestureRecognizer.State) {
+                switch state {
+                    case .began:
+                        activeGestureCount += 1
+                    case .ended, .cancelled, .failed:
+                        activeGestureCount = max(0, activeGestureCount - 1)
+                    default:
+                        return
+                }
+                updateFrameRate()
+            }
+
+            fileprivate func updateFrameRate() {
+                let wantsHighRate = activeGestureCount > 0 && !ProcessInfo.processInfo.isLowPowerModeEnabled
+                preferredFramesPerSecond = wantsHighRate ? 120 : 60
             }
 
             @available(iOS 13.4, *)

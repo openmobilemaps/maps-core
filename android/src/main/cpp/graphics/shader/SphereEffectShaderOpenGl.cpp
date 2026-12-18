@@ -80,37 +80,9 @@ std::string SphereEffectShaderOpenGl::getFragmentShader() {
                                                   float y1 = v_texcoord.x;
                                                   float y2 = -v_texcoord.y;
 
-                                                  // Extract elements of an inverse projection matrix for better readability
-                                                  float a11 = vCoefficients[0][0];
-                                                  float a12 = vCoefficients[1][0];
-                                                  float a13 = vCoefficients[2][0];
-                                                  float a14 = vCoefficients[3][0];
-                                                  float a21 = vCoefficients[0][1];
-                                                  float a22 = vCoefficients[1][1];
-                                                  float a23 = vCoefficients[2][1];
-                                                  float a24 = vCoefficients[3][1];
-                                                  float a31 = vCoefficients[0][2];
-                                                  float a32 = vCoefficients[1][2];
-                                                  float a33 = vCoefficients[2][2];
-                                                  float a34 = vCoefficients[3][2];
-                                                  float a41 = vCoefficients[0][3];
-                                                  float a42 = vCoefficients[1][3];
-                                                  float a43 = vCoefficients[2][3];
-                                                  float a44 = vCoefficients[3][3];
-
-                                                  float k1 = y1 * a11 + y2 * a12 + a14;
-                                                  float k2 = y1 * a21 + y2 * a22 + a24;
-                                                  float k3 = y1 * a31 + y2 * a32 + a34;
-                                                  float k4 = y1 * a41 + y2 * a42 + a44;
-
-                                                  float l1 = a13 * a13 + a23 * a23 + a33 * a33;
-                                                  float l2 = 2.0 * k1 * a13 + 2.0 * k2 * a23 + 2.0 * k3 * a33;
-                                                  float l3 = k1 * k1+k2 * k2+k3 * k3;
-
-                                                  float divident = l2 * l2 - 4.0 * l1 * l3;
-                                                  float divisor = 4.0 * (l2 - (l3 / k4) * a43 - (l1 / a43) * k4);
-                                                  float Rsq = ((divident / k4) / a43) / divisor;
-                                                  float R = sqrt(Rsq);
+                                                  // CPU-prepared local rays avoid cancellation near the globe.
+                                                  vec3 direction = normalize(y1 * vCoefficients[0].xyz + y2 * vCoefficients[1].xyz + vCoefficients[2].xyz);
+                                                  float R = length(cross(vCoefficients[3].xyz, direction));
 
                                                   float L = clamp((R - 1.0) * 5.0, -1.0, 1.0);
 

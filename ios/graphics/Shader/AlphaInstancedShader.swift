@@ -30,6 +30,10 @@ class AlphaInstancedShader: BaseShader, @unchecked Sendable {
         guard let pipeline = activePipeline else { return }
 
         context.setRenderPipelineStateIfNeeded(pipeline)
+        if isUnitSphere {
+            var aspectRatio = context.aspectRatio
+            encoder.setVertexBytes(&aspectRatio, length: MemoryLayout<Float>.stride, index: 11)
+        }
     }
 }
 

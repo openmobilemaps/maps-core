@@ -8,6 +8,7 @@
 #import "DJIMarshal+Private.h"
 #import "DJIObjcWrapperCache+Private.h"
 #import "MCGraphicsObjectInterface+Private.h"
+#import "MCIndexedGeometryInterface+Private.h"
 #import "MCRenderingContextInterface+Private.h"
 #import "MCSharedBytes+Private.h"
 #import "MCTextureHolderInterface+Private.h"
@@ -35,6 +36,19 @@ static_assert(__has_feature(objc_arc), "Djinni requires ARC to be enabled for th
         _cppRefHandle.assign(cppRef);
     }
     return self;
+}
+
+- (nullable id<MCIndexedGeometryInterface>)getGeometry {
+    try {
+        auto objcpp_result_ = _cppRefHandle.get()->getGeometry();
+        return ::djinni::Optional<std::optional, ::djinni_generated::IndexedGeometryInterface>::fromCpp(objcpp_result_);
+    } DJINNI_TRANSLATE_EXCEPTIONS()
+}
+
+- (void)setGeometry:(nullable id<MCIndexedGeometryInterface>)geometry {
+    try {
+        _cppRefHandle.get()->setGeometry(::djinni_generated::IndexedGeometryInterface::toCpp(geometry));
+    } DJINNI_TRANSLATE_EXCEPTIONS()
 }
 
 - (void)setVertices:(nonnull MCSharedBytes *)vertices
@@ -85,6 +99,14 @@ static_assert(__has_feature(objc_arc), "Djinni requires ARC to be enabled for th
     } DJINNI_TRANSLATE_EXCEPTIONS()
 }
 
+- (void)setTerrainDisplacement:(BOOL)enabled
+                  heightOffset:(float)heightOffset {
+    try {
+        _cppRefHandle.get()->setTerrainDisplacement(::djinni::Bool::toCpp(enabled),
+                                                    ::djinni::F32::toCpp(heightOffset));
+    } DJINNI_TRANSLATE_EXCEPTIONS()
+}
+
 - (nullable id<MCGraphicsObjectInterface>)asGraphicsObject {
     try {
         auto objcpp_result_ = _cppRefHandle.get()->asGraphicsObject();
@@ -101,6 +123,19 @@ class PolygonPatternGroup2dInterface::ObjcProxy final
     friend class ::djinni_generated::PolygonPatternGroup2dInterface;
 public:
     using ObjcProxyBase::ObjcProxyBase;
+    /*nullable*/ std::shared_ptr<::IndexedGeometryInterface> getGeometry() override
+    {
+        @autoreleasepool {
+            auto objcpp_result_ = [djinni_private_get_proxied_objc_object() getGeometry];
+            return ::djinni::Optional<std::optional, ::djinni_generated::IndexedGeometryInterface>::toCpp(objcpp_result_);
+        }
+    }
+    void setGeometry(const /*not-null*/ std::shared_ptr<::IndexedGeometryInterface> & c_geometry) override
+    {
+        @autoreleasepool {
+            [djinni_private_get_proxied_objc_object() setGeometry:(::djinni_generated::IndexedGeometryInterface::fromCpp(c_geometry))];
+        }
+    }
     void setVertices(const ::SharedBytes & c_vertices, const ::SharedBytes & c_indices, const ::Vec3D & c_origin) override
     {
         @autoreleasepool {
@@ -144,6 +179,13 @@ public:
     {
         @autoreleasepool {
             [djinni_private_get_proxied_objc_object() removeTexture];
+        }
+    }
+    void setTerrainDisplacement(bool c_enabled, float c_heightOffset) override
+    {
+        @autoreleasepool {
+            [djinni_private_get_proxied_objc_object() setTerrainDisplacement:(::djinni::Bool::fromCpp(c_enabled))
+                                                                heightOffset:(::djinni::F32::fromCpp(c_heightOffset))];
         }
     }
     /*not-null*/ std::shared_ptr<::GraphicsObjectInterface> asGraphicsObject() override

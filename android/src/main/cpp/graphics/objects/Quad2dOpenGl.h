@@ -9,6 +9,7 @@
  */
 
 #pragma once
+#include "TerrainMeshOpenGl.h"
 
 #include "BaseGraphicsObjectOpenGl.h"
 #include "GraphicsObjectInterface.h"
@@ -22,6 +23,8 @@
 #include "opengl_wrapper.h"
 #include <mutex>
 #include <vector>
+
+class RasterShaderOpenGl;
 
 class Quad2dOpenGl : public BaseGraphicsObjectOpenGl,
                      public MaskingObjectInterface,
@@ -51,6 +54,7 @@ class Quad2dOpenGl : public BaseGraphicsObjectOpenGl,
                         double screenPixelAsRealMeterFactor, bool isScreenSpaceCoords) override;
 
     virtual void setFrame(const ::Quad3dD &frame, const ::RectD &textureCoordinates, const Vec3D &origin, bool is3D) override;
+    void setTextureProjection(TextureProjection projection) override;
 
     void setSubdivisionFactor(int32_t factor) override;
 
@@ -59,14 +63,12 @@ class Quad2dOpenGl : public BaseGraphicsObjectOpenGl,
     virtual void loadTexture(const std::shared_ptr<::RenderingContextInterface> &context,
                              const std::shared_ptr<TextureHolderInterface> &textureHolder) override;
 
-    virtual void loadDualTexture(const std::shared_ptr<::RenderingContextInterface> &context,
-                                 const std::shared_ptr<TextureHolderInterface> &textureHolder,
-                                 const std::shared_ptr<TextureHolderInterface> &elevationHolder) override;
-
     virtual void loadTextures(const std::shared_ptr<::RenderingContextInterface> &context,
                               const std::shared_ptr<TextureHolderInterface> &textureHolder,
-                              const std::shared_ptr<TextureHolderInterface> &lookupHolder,
-                              const std::shared_ptr<TextureHolderInterface> &elevationHolder) override;
+                              const std::shared_ptr<TextureHolderInterface> &lookupHolder) override;
+
+    // terrain displacement is only supported by Quad2dTessellatedDisplacedOpenGl
+    virtual void setTerrainDisplacement(bool enabled, float heightOffset) override {}
 
     virtual void removeTexture() override;
 
@@ -81,11 +83,15 @@ class Quad2dOpenGl : public BaseGraphicsObjectOpenGl,
 protected:
     void setCustomGeometry(const ::SharedBytes &vertices, const ::SharedBytes &indices, const ::Vec3D &origin, bool is3d);
 
+    // High subdivision can use the mesh path even without elevation.
+    // Setters that change the depth test decision must reset ready so setup selects the right program.
+    bool usesDepthTest() const { return is3d && terrain.enabled(); }
+
     void computeGeometry(bool texCoordsOnly);
 
     void updateCustomTextureCoords();
 
-    void prepareGlData(int program);
+    void prepareGlData(int program, OpenGlContext &context);
 
     void prepareTextureCoordsGlData(int program);
 
@@ -96,8 +102,8 @@ protected:
     virtual void prepareTextureDraw(int mProgram);
 
     std::shared_ptr<BaseShaderProgramOpenGl> shaderProgram;
-    std::string programName;
-    int program;
+    int program = 0;
+    std::shared_ptr<RasterShaderOpenGl> depthFreeRasterShader;
 
     bool glDataBuffersGenerated = false;
     bool texCoordBufferGenerated = false;
@@ -112,11 +118,14 @@ protected:
     GLuint textureCoordsBuffer;
     std::vector<GLfloat> textureCoords;
     std::vector<GLfloat> unscaledTextureCoords;
-    GLuint indexBuffer;
-    std::vector<GLushort> indices;
+    GLuint privateIndexBuffer = 0;
+    GLsizei indexCount = 0;
+    std::vector<GLushort> customIndices;
     Vec3D quadOrigin = Vec3D(0.0, 0.0, 0.0);
 
+    TerrainMeshOpenGl terrain;
     bool is3d = false;
+    bool webMercator = false;
     int32_t subdivisionFactor = 0;
 
     TextureAttachment textureAttachment;

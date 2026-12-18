@@ -29,3 +29,6 @@ target_include_directories(mapscore_web PUBLIC
 openmobilemaps__target_default_compile_options(mapscore_web)
 target_link_libraries(mapscore_web PUBLIC mapscore)
 target_compile_options(mapscore_web PRIVATE -sUSE_PTHREADS=1)
+
+# The pinned Djinni WASM support uses mutexes without including <mutex>.
+target_compile_options(mapscore_web PUBLIC -include mutex)

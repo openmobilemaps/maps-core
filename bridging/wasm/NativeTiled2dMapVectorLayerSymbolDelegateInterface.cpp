@@ -25,6 +25,13 @@ em::val NativeTiled2dMapVectorLayerSymbolDelegateInterface::getCustomAssetsFor(c
     }
 }
 
+std::vector<::Tiled2dMapVectorAssetInfo> NativeTiled2dMapVectorLayerSymbolDelegateInterface::JsProxy::getCustomAssetsFor(const std::vector<::VectorLayerFeatureInfo> & featureInfos,const std::string & layerIdentifier) {
+    auto ret = callMethod("getCustomAssetsFor", ::djinni::List<::djinni_generated::NativeVectorLayerFeatureInfo>::fromCpp(featureInfos),
+                                                ::djinni::String::fromCpp(layerIdentifier));
+    checkError(ret);
+    return ::djinni::List<::djinni_generated::NativeTiled2dMapVectorAssetInfo>::toCpp(ret);
+}
+
 EMSCRIPTEN_BINDINGS(_tiled_2d_map_vector_layer_symbol_delegate_interface) {
     em::class_<::Tiled2dMapVectorLayerSymbolDelegateInterface>("Tiled2dMapVectorLayerSymbolDelegateInterface")
         .smart_ptr<std::shared_ptr<::Tiled2dMapVectorLayerSymbolDelegateInterface>>("Tiled2dMapVectorLayerSymbolDelegateInterface")

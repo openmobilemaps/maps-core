@@ -15,13 +15,32 @@ import MapCoreSharedModule
 class PolygonGroupShader: BaseShader, @unchecked Sendable {
     var polygonStyleBuffer: MTLBuffer?
 
+    let isExtruded: Bool
+
     let isStriped: Bool
     let isUnitSphere: Bool
+    let isTessellated: Bool
 
-    init(isStriped: Bool, isUnitSphere: Bool = false) {
+    convenience init(isStriped: Bool, isUnitSphere: Bool = false, isExtruded: Bool = false) {
+        let isTessellated = isUnitSphere && MetalContext.current.device.supportsHardwareTessellation
+
+        let shader: PipelineType
+        if isExtruded {
+            shader = isTessellated ? .polygonExtrusionGroupTessellatedShader : .polygonExtrusionGroupShader
+        } else if isTessellated {
+            shader = isStriped ? .polygonStripedGroupTessellatedShader : .polygonGroupTessellatedShader
+        } else {
+            shader = isStriped ? .polygonStripedGroupShader : .polygonGroupShader
+        }
+        self.init(isStriped: isStriped, isUnitSphere: isUnitSphere, isExtruded: isExtruded, pipeline: shader)
+    }
+
+    init(isStriped: Bool, isUnitSphere: Bool, isExtruded: Bool, pipeline: PipelineType) {
+        self.isExtruded = isExtruded
         self.isStriped = isStriped
         self.isUnitSphere = isUnitSphere
-        super.init(shader: isStriped ? .polygonStripedGroupShader : .polygonGroupShader)
+        self.isTessellated = isUnitSphere && MetalContext.current.device.supportsHardwareTessellation
+        super.init(shader: pipeline)
     }
 
     override func setupProgram(_: MCRenderingContextInterface?) {
@@ -37,6 +56,11 @@ class PolygonGroupShader: BaseShader, @unchecked Sendable {
 
         context.setRenderPipelineStateIfNeeded(pipeline)
         encoder.setFragmentBuffer(polygonStyleBuffer, offset: 0, index: 1)
+        if isExtruded {
+            encoder.setVertexBuffer(polygonStyleBuffer, offset: 0, index: 1)
+            var sphere = isUnitSphere
+            encoder.setVertexBytes(&sphere, length: MemoryLayout<Bool>.stride, index: 7)
+        }
     }
 }
 

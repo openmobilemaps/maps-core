@@ -6,15 +6,28 @@
 #include "SharedBytes.h"
 #include "Vec3D.h"
 #include <memory>
+#include <optional>
 
 class GraphicsObjectInterface;
+class IndexedGeometryInterface;
 class MaskingObjectInterface;
 
 class PolygonGroup2dInterface {
 public:
     virtual ~PolygonGroup2dInterface() = default;
 
+    virtual /*nullable*/ std::shared_ptr<IndexedGeometryInterface> getGeometry() = 0;
+
+    virtual void setGeometry(const /*not-null*/ std::shared_ptr<IndexedGeometryInterface> & geometry) = 0;
+
     virtual void setVertices(const ::SharedBytes & vertices, const ::SharedBytes & indices, const ::Vec3D & origin) = 0;
+
+    /**
+     * Drapes the object onto the terrain height field bound by the rendering context (3d only): its
+     * vertices are lifted by the field height minus heightOffset (render system units). Disabled
+     * objects stay on the sphere.
+     */
+    virtual void setTerrainDisplacement(bool enabled, float heightOffset) = 0;
 
     virtual /*not-null*/ std::shared_ptr<GraphicsObjectInterface> asGraphicsObject() = 0;
 

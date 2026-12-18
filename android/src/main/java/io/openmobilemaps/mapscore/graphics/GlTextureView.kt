@@ -14,6 +14,7 @@ import android.content.Context
 import android.graphics.SurfaceTexture
 import android.opengl.GLSurfaceView
 import android.util.AttributeSet
+import android.view.Choreographer
 import android.view.TextureView
 import android.view.TextureView.SurfaceTextureListener
 import io.openmobilemaps.mapscore.shared.map.PerformanceLoggerInterface
@@ -22,7 +23,7 @@ import io.openmobilemaps.mapscore.shared.map.PerformanceLoggerInterface
 open class GlTextureView @JvmOverloads constructor(context: Context, attrs: AttributeSet? = null, defStyleAttr: Int = 0) :
 	TextureView(
 		context, attrs, defStyleAttr
-	), SurfaceTextureListener {
+	), SurfaceTextureListener, Choreographer.FrameCallback {
 
 	init {
 		surfaceTextureListener = this
@@ -41,6 +42,10 @@ open class GlTextureView @JvmOverloads constructor(context: Context, attrs: Attr
 	private var shouldResume = false
 	private var performanceLoggers: List<PerformanceLoggerInterface> = emptyList()
 
+	private val choreographer = Choreographer.getInstance()
+	private val frameCallbackLock = Any()
+	private var frameCallbackScheduled = false
+
 	override fun onSurfaceTextureAvailable(surfaceTexture: SurfaceTexture, width: Int, height: Int) {
 		val glThread = this.glThread
 		this.glThread = glThread?.apply {
@@ -53,7 +58,8 @@ open class GlTextureView @JvmOverloads constructor(context: Context, attrs: Attr
 			onResumeCallback = this::onGlThreadResume,
 			onPauseCallback = this::onGlThreadPause,
 			onFinishingCallback = this::onGlThreadFinishing,
-			usePbufferSurface = false
+			usePbufferSurface = false,
+			onRenderRequested = this::requestFrameCallback
 		).apply {
 			surface = surfaceTexture
 			onWindowResize(getWidth(), getHeight())
@@ -71,6 +77,7 @@ open class GlTextureView @JvmOverloads constructor(context: Context, attrs: Attr
 			pendingTaskQueue.removeFirstOrNull()?.let { queueEvent(it.first, it.second) }
 		}
 		surfaceAvailable = true
+		requestFrameCallback()
 	}
 
 	override fun onSurfaceTextureSizeChanged(surface: SurfaceTexture, width: Int, height: Int) {
@@ -80,7 +87,34 @@ open class GlTextureView @JvmOverloads constructor(context: Context, attrs: Attr
 	override fun onSurfaceTextureDestroyed(surface: SurfaceTexture): Boolean {
 		surfaceAvailable = false
 		glThread?.doPause(clearSurface = true)
+		stopFrameCallback()
 		return false
+	}
+
+	override fun doFrame(frameTimeNanos: Long) {
+		synchronized(frameCallbackLock) {
+			if (shouldResume && surfaceAvailable && glThread?.signalFrameAndCheckShouldContinue(frameTimeNanos) == true) {
+				choreographer.postFrameCallback(this)
+			} else {
+				frameCallbackScheduled = false
+			}
+		}
+	}
+
+	private fun requestFrameCallback() {
+		synchronized(frameCallbackLock) {
+			if (!frameCallbackScheduled) {
+				frameCallbackScheduled = true
+				choreographer.postFrameCallback(this)
+			}
+		}
+	}
+
+	private fun stopFrameCallback() {
+		synchronized(frameCallbackLock) {
+			choreographer.removeFrameCallback(this)
+			frameCallbackScheduled = false
+		}
 	}
 
 	protected open fun onGlThreadResume() {}
@@ -121,20 +155,26 @@ open class GlTextureView @JvmOverloads constructor(context: Context, attrs: Attr
 	fun pauseGlThread(clearSurface: Boolean = false) {
 		shouldResume = false
 		glThread?.doPause(clearSurface)
+		stopFrameCallback()
 	}
 
 	fun resumeGlThread() {
-		glThread?.doResume()
 		shouldResume = true
+		if (surfaceAvailable) {
+			glThread?.doResume()
+			requestFrameCallback()
+		}
 	}
 
 	fun finishGlThread() {
+		shouldResume = false
 		val glThread = glThread
 		this.glThread = null
 		glThread?.apply {
 			renderer = null
 			finish()
 		}
+		stopFrameCallback()
 	}
 
 	open fun setPerformanceLoggers(performanceLoggers: List<PerformanceLoggerInterface>) {

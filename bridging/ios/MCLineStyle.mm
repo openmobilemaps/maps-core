@@ -12,6 +12,7 @@
                                  blur:(float)blur
                             widthType:(MCSizeType)widthType
                                 width:(float)width
+                             gapWidth:(float)gapWidth
                             dashArray:(nonnull NSArray<NSNumber *> *)dashArray
                              dashFade:(float)dashFade
                    dashAnimationSpeed:(float)dashAnimationSpeed
@@ -28,6 +29,7 @@
         _blur = blur;
         _widthType = widthType;
         _width = width;
+        _gapWidth = gapWidth;
         _dashArray = [dashArray copy];
         _dashFade = dashFade;
         _dashAnimationSpeed = dashAnimationSpeed;
@@ -46,6 +48,7 @@
                                       blur:(float)blur
                                  widthType:(MCSizeType)widthType
                                      width:(float)width
+                                  gapWidth:(float)gapWidth
                                  dashArray:(nonnull NSArray<NSNumber *> *)dashArray
                                   dashFade:(float)dashFade
                         dashAnimationSpeed:(float)dashAnimationSpeed
@@ -61,6 +64,7 @@
                                   blur:blur
                              widthType:widthType
                                  width:width
+                              gapWidth:gapWidth
                              dashArray:dashArray
                               dashFade:dashFade
                     dashAnimationSpeed:dashAnimationSpeed
@@ -74,7 +78,7 @@
 #ifndef DJINNI_DISABLE_DESCRIPTION_METHODS
 - (NSString *)description
 {
-    return [NSString stringWithFormat:@"<%@ %p color:%@ gapColor:%@ opacity:%@ blur:%@ widthType:%@ width:%@ dashArray:%@ dashFade:%@ dashAnimationSpeed:%@ lineCap:%@ lineJoin:%@ offset:%@ dotted:%@ dottedSkew:%@>", self.class, (void *)self, self.color, self.gapColor, @(self.opacity), @(self.blur), @(self.widthType), @(self.width), self.dashArray, @(self.dashFade), @(self.dashAnimationSpeed), @(self.lineCap), @(self.lineJoin), @(self.offset), @(self.dotted), @(self.dottedSkew)];
+    return [NSString stringWithFormat:@"<%@ %p color:%@ gapColor:%@ opacity:%@ blur:%@ widthType:%@ width:%@ gapWidth:%@ dashArray:%@ dashFade:%@ dashAnimationSpeed:%@ lineCap:%@ lineJoin:%@ offset:%@ dotted:%@ dottedSkew:%@>", self.class, (void *)self, self.color, self.gapColor, @(self.opacity), @(self.blur), @(self.widthType), @(self.width), @(self.gapWidth), self.dashArray, @(self.dashFade), @(self.dashAnimationSpeed), @(self.lineCap), @(self.lineJoin), @(self.offset), @(self.dotted), @(self.dottedSkew)];
 }
 
 #endif

@@ -7,6 +7,7 @@
 package io.openmobilemaps.mapscore.kmp
 
 import swiftPMImport.io.openmobilemaps.mapscore.kmp.MCCameraInterfaceProtocol
+import swiftPMImport.io.openmobilemaps.mapscore.kmp.MCLogarithmicDepthSettings
 import swiftPMImport.io.openmobilemaps.mapscore.kmp.MCVec3D
 
 import kotlin.experimental.ExperimentalObjCName
@@ -23,6 +24,8 @@ actual interface KMCameraInterface
     actual fun getScalingFactor(): Double
 
     actual fun getOrigin(): io.openmobilemaps.mapscore.kmp.KMVec3D
+
+    actual fun getLogarithmicDepthSettings(): KMLogarithmicDepthSettings
 
     actual fun viewportSizeChanged()
 }
@@ -45,6 +48,11 @@ private class KMCameraInterfacePlatformWrapper(internal val nativeHandle: MCCame
         return (result as MCVec3D).asKmp()
     }
 
+    override fun getLogarithmicDepthSettings(): KMLogarithmicDepthSettings {
+        val result = nativeHandle.getLogarithmicDepthSettings()
+        return (result as MCLogarithmicDepthSettings).asKmp()
+    }
+
     override fun viewportSizeChanged() {
         nativeHandle.viewportSizeChanged()
     }
@@ -65,6 +73,11 @@ private class KMCameraInterfacePlatformProxy(private val delegate: KMCameraInter
 
     override fun getOrigin(): MCVec3D {
         val result = delegate.getOrigin()
+        return result.asPlatform()
+    }
+
+    override fun getLogarithmicDepthSettings(): MCLogarithmicDepthSettings {
+        val result = delegate.getLogarithmicDepthSettings()
         return result.asPlatform()
     }
 

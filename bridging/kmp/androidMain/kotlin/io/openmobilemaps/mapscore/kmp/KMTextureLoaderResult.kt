@@ -8,11 +8,13 @@ actual class KMTextureLoaderResult actual public constructor(
     etag: String?,
     status: KMLoaderStatus,
     errorCode: String?,
+    refresh: KMTextureLoaderResultFutureInterface?,
 ) {
     actual val data: io.openmobilemaps.mapscore.kmp.KMTextureHolderInterface? = data
     actual val etag: String? = etag
     actual val status: KMLoaderStatus = status
     actual val errorCode: String? = errorCode
+    actual val refresh: KMTextureLoaderResultFutureInterface? = refresh
 }
 
 public fun KMTextureLoaderResult.asPlatform(): io.openmobilemaps.mapscore.shared.map.loader.TextureLoaderResult = io.openmobilemaps.mapscore.shared.map.loader.TextureLoaderResult(
@@ -20,10 +22,12 @@ public fun KMTextureLoaderResult.asPlatform(): io.openmobilemaps.mapscore.shared
     etag = etag?.let { it },
     status = status.asPlatform(),
     errorCode = errorCode?.let { it },
+    refresh = refresh?.let { it.asPlatform() },
 )
 public fun io.openmobilemaps.mapscore.shared.map.loader.TextureLoaderResult.asKmp(): KMTextureLoaderResult = KMTextureLoaderResult(
     data = this.data?.let { (it as io.openmobilemaps.mapscore.shared.graphics.objects.TextureHolderInterface).asKmp() },
     etag = this.etag?.let { it },
     status = (this.status as io.openmobilemaps.mapscore.shared.map.loader.LoaderStatus).asKmp(),
     errorCode = this.errorCode?.let { it },
+    refresh = this.refresh?.let { (it as io.openmobilemaps.mapscore.shared.map.loader.TextureLoaderResultFutureInterface).asKmp() },
 )

@@ -8,6 +8,7 @@
 #include "LayerReadyState.h"
 #include "MapCamera3dMode.h"
 #include "RectCoord.h"
+#include "TavIndexInterface.h"
 #include "Vec3D.h"
 #include <cstdint>
 #include <memory>
@@ -17,6 +18,9 @@
 class Tiled2dMapSourceInterface {
 public:
     virtual ~Tiled2dMapSourceInterface() = default;
+
+    /** Detaching cancels pending tile loads; attaching allows fresh tile selection. */
+    virtual void setLayerAttached(bool attached) = 0;
 
     virtual void onVisibleBoundsChanged(const ::RectCoord & visibleBounds, int32_t curT, double zoom) = 0;
 
@@ -38,6 +42,13 @@ public:
 
     /** Debug helper: pauses tile selection/loading independently of the pause()/resume() lifecycle state. */
     virtual void setTileLoadingPaused(bool paused) = 0;
+
+    /**
+     * Answers "does this tile exist" up front, so tiles the source does not have are never
+     * requested and the deepest level that does cover an area is loaded in their place.
+     * Pass nothing to go back to discovering absent tiles by request.
+     */
+    virtual void setTileAvailability(const /*nullable*/ std::shared_ptr<::TavIndexInterface> & availability) = 0;
 
     virtual ::LayerReadyState isReadyToRenderOffscreen() = 0;
 

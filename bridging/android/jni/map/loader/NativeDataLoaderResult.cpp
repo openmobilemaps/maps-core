@@ -4,6 +4,7 @@
 #include "NativeDataLoaderResult.h"  // my header
 #include "DataRef_jni.hpp"
 #include "Marshal.hpp"
+#include "NativeDataLoaderResultFutureInterface.h"
 #include "NativeLoaderStatus.h"
 
 namespace djinni_generated {
@@ -18,19 +19,21 @@ auto NativeDataLoaderResult::fromCpp(JNIEnv* jniEnv, const CppType& c) -> ::djin
                                                            ::djinni::get(::djinni::Optional<std::optional, ::djinni::NativeDataRef>::fromCpp(jniEnv, c.data)),
                                                            ::djinni::get(::djinni::Optional<std::optional, ::djinni::String>::fromCpp(jniEnv, c.etag)),
                                                            ::djinni::get(::djinni_generated::NativeLoaderStatus::fromCpp(jniEnv, c.status)),
-                                                           ::djinni::get(::djinni::Optional<std::optional, ::djinni::String>::fromCpp(jniEnv, c.errorCode)))};
+                                                           ::djinni::get(::djinni::Optional<std::optional, ::djinni::String>::fromCpp(jniEnv, c.errorCode)),
+                                                           ::djinni::get(::djinni::Optional<std::optional, ::djinni_generated::NativeDataLoaderResultFutureInterface>::fromCpp(jniEnv, c.refresh)))};
     ::djinni::jniExceptionCheck(jniEnv);
     return r;
 }
 
 auto NativeDataLoaderResult::toCpp(JNIEnv* jniEnv, JniType j) -> CppType {
-    ::djinni::JniLocalScope jscope(jniEnv, 5);
+    ::djinni::JniLocalScope jscope(jniEnv, 6);
     assert(j != nullptr);
     const auto& data = ::djinni::JniClass<NativeDataLoaderResult>::get();
     return {::djinni::Optional<std::optional, ::djinni::NativeDataRef>::toCpp(jniEnv, jniEnv->GetObjectField(j, data.field_data)),
             ::djinni::Optional<std::optional, ::djinni::String>::toCpp(jniEnv, (jstring)jniEnv->GetObjectField(j, data.field_etag)),
             ::djinni_generated::NativeLoaderStatus::toCpp(jniEnv, jniEnv->GetObjectField(j, data.field_status)),
-            ::djinni::Optional<std::optional, ::djinni::String>::toCpp(jniEnv, (jstring)jniEnv->GetObjectField(j, data.field_errorCode))};
+            ::djinni::Optional<std::optional, ::djinni::String>::toCpp(jniEnv, (jstring)jniEnv->GetObjectField(j, data.field_errorCode)),
+            ::djinni::Optional<std::optional, ::djinni_generated::NativeDataLoaderResultFutureInterface>::toCpp(jniEnv, jniEnv->GetObjectField(j, data.field_refresh))};
 }
 
 } // namespace djinni_generated

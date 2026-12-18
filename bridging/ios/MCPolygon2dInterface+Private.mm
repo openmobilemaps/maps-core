@@ -35,6 +35,12 @@ static_assert(__has_feature(objc_arc), "Djinni requires ARC to be enabled for th
     return self;
 }
 
+- (void)setScreenSpaceDepthTestEnabled:(BOOL)enabled {
+    try {
+        _cppRefHandle.get()->setScreenSpaceDepthTestEnabled(::djinni::Bool::toCpp(enabled));
+    } DJINNI_TRANSLATE_EXCEPTIONS()
+}
+
 - (void)setVertices:(nonnull MCSharedBytes *)vertices
             indices:(nonnull MCSharedBytes *)indices
              origin:(nonnull MCVec3D *)origin
@@ -50,6 +56,14 @@ static_assert(__has_feature(objc_arc), "Djinni requires ARC to be enabled for th
 - (void)setSubdivisionFactor:(int32_t)factor {
     try {
         _cppRefHandle.get()->setSubdivisionFactor(::djinni::I32::toCpp(factor));
+    } DJINNI_TRANSLATE_EXCEPTIONS()
+}
+
+- (void)setTerrainDisplacement:(BOOL)enabled
+                  heightOffset:(float)heightOffset {
+    try {
+        _cppRefHandle.get()->setTerrainDisplacement(::djinni::Bool::toCpp(enabled),
+                                                    ::djinni::F32::toCpp(heightOffset));
     } DJINNI_TRANSLATE_EXCEPTIONS()
 }
 
@@ -76,6 +90,12 @@ class Polygon2dInterface::ObjcProxy final
     friend class ::djinni_generated::Polygon2dInterface;
 public:
     using ObjcProxyBase::ObjcProxyBase;
+    void setScreenSpaceDepthTestEnabled(bool c_enabled) override
+    {
+        @autoreleasepool {
+            [djinni_private_get_proxied_objc_object() setScreenSpaceDepthTestEnabled:(::djinni::Bool::fromCpp(c_enabled))];
+        }
+    }
     void setVertices(const ::SharedBytes & c_vertices, const ::SharedBytes & c_indices, const ::Vec3D & c_origin, bool c_is3d) override
     {
         @autoreleasepool {
@@ -89,6 +109,13 @@ public:
     {
         @autoreleasepool {
             [djinni_private_get_proxied_objc_object() setSubdivisionFactor:(::djinni::I32::fromCpp(c_factor))];
+        }
+    }
+    void setTerrainDisplacement(bool c_enabled, float c_heightOffset) override
+    {
+        @autoreleasepool {
+            [djinni_private_get_proxied_objc_object() setTerrainDisplacement:(::djinni::Bool::fromCpp(c_enabled))
+                                                                heightOffset:(::djinni::F32::fromCpp(c_heightOffset))];
         }
     }
     /*not-null*/ std::shared_ptr<::GraphicsObjectInterface> asGraphicsObject() override

@@ -23,4 +23,17 @@ struct Vertex3D: Equatable {
         vertexDescriptor.layouts[0].stride = MemoryLayout<SIMD4<Float>>.stride
         return vertexDescriptor
     }()
+
+    nonisolated(unsafe) static let tessellatedDescriptor: MTLVertexDescriptor = {
+        let vertexDescriptor = MTLVertexDescriptor()
+
+        vertexDescriptor.attributes[0].bufferIndex = 0
+        vertexDescriptor.attributes[0].format = .float4
+        vertexDescriptor.attributes[0].offset = 0
+
+        vertexDescriptor.layouts[0].stride = MemoryLayout<SIMD4<Float>>.stride
+        vertexDescriptor.layouts[0].stepRate = 1
+        vertexDescriptor.layouts[0].stepFunction = .perPatchControlPoint
+        return vertexDescriptor
+    }()
 }

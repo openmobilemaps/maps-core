@@ -1,0 +1,1 @@
+{"type":"Feature","id":42,"properties":{"name":"route"},"geometry":{"type":"LineString","coordinates":[[-10,10],[0,10],[10,10]]}}

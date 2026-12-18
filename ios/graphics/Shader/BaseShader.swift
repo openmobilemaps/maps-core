@@ -13,12 +13,34 @@ import MapCoreSharedModule
 @preconcurrency import Metal
 
 open class BaseShader: MCShaderProgramInterface, @unchecked Sendable {
-    open var blendMode: MCBlendMode = .NORMAL
+    private let requestedBlendMode = AtomicValue<Int>(MCBlendMode.NORMAL.rawValue)
+
+    open var blendMode: MCBlendMode {
+        get {
+            // Only the enum value is published; pipeline objects remain render-owned.
+            return MCBlendMode(rawValue: requestedBlendMode.load()) ?? .NORMAL
+        }
+        set {
+            requestedBlendMode.store(newValue.rawValue)
+        }
+    }
     internal let shader: PipelineType
 
+    // Pipeline state is owned by the serialized graphics path, never by setBlendMode.
+    private var pipelineBlendMode: MCBlendMode = .NORMAL
+    private var pipelineType: PipelineType?
     open var pipeline: MTLRenderPipelineState?
     open var maskPipeline: MTLRenderPipelineState?
     private var usesMaskPipeline = false
+    /// Backend pipeline layout, set by the terrain graphics object before drawing.
+    public var terrainTessellationEnabled = false {
+        didSet {
+            if oldValue != terrainTessellationEnabled {
+                pipeline = nil
+                maskPipeline = nil
+            }
+        }
+    }
 
     public init(shader: PipelineType) {
         self.shader = shader
@@ -33,24 +55,53 @@ open class BaseShader: MCShaderProgramInterface, @unchecked Sendable {
     }
 
     open func setupProgram(_: MCRenderingContextInterface?) {
-        if pipeline == nil {
-            pipeline = MetalContext.current.pipelineLibrary.value(Pipeline(type: shader, blendMode: blendMode))
+        preparePipeline(type: shader)
+    }
+
+    // Called only on the graphics path. Snapshot the requested mode once for both caches.
+    internal func preparePipeline(type: PipelineType) {
+        if pipelineType != type {
+            pipelineType = type
+            pipeline = nil
+            maskPipeline = nil
         }
+        _ = activePipeline
     }
 
     open func setupMaskProgram(_: MCRenderingContextInterface?) {
-        if maskPipeline == nil {
-            maskPipeline = MetalContext.current.pipelineLibrary.value(Pipeline(type: shader, blendMode: blendMode, colorWriteMask: .none))
-        }
         usesMaskPipeline = true
+        _ = activePipeline
     }
 
     open func finishMaskProgram() {
         usesMaskPipeline = false
     }
 
+    /// Key of the color pipeline that activePipeline resolves, nil while drawing a mask.
+    internal var activeColorPipelineKey: Pipeline? {
+        guard !usesMaskPipeline else { return nil }
+        return Pipeline(type: pipelineType ?? shader, blendMode: pipelineBlendMode, terrainTessellation: terrainTessellationEnabled)
+    }
+
     internal var activePipeline: MTLRenderPipelineState? {
-        usesMaskPipeline ? maskPipeline : pipeline
+        let requested = blendMode
+        if pipelineBlendMode != requested {
+            pipelineBlendMode = requested
+            pipeline = nil
+            maskPipeline = nil
+        }
+        if usesMaskPipeline {
+            if maskPipeline == nil {
+                maskPipeline = MetalContext.current.pipelineLibrary.value(
+                    Pipeline(type: pipelineType ?? shader, blendMode: pipelineBlendMode, colorWriteMask: .none, terrainTessellation: terrainTessellationEnabled))
+            }
+            return maskPipeline
+        }
+        if pipeline == nil {
+            pipeline = MetalContext.current.pipelineLibrary.value(
+                Pipeline(type: pipelineType ?? shader, blendMode: pipelineBlendMode, terrainTessellation: terrainTessellationEnabled))
+        }
+        return pipeline
     }
 
     open func preRender(
@@ -74,20 +125,8 @@ open class BaseShader: MCShaderProgramInterface, @unchecked Sendable {
     }
 
     open func setBlendMode(_ newBlendMode: MCBlendMode) {
-        let updateBlock = { @MainActor in
-            guard newBlendMode != self.blendMode else { return }
-            self.blendMode = newBlendMode
-            self.pipeline = nil
-            self.maskPipeline = nil
-        }
-
-        if Thread.isMainThread {
-            MainActor.assumeIsolated {
-                updateBlock()
-            }
-        } else {
-            DispatchQueue.main.async(execute: updateBlock)
-        }
+        // Publication is synchronous; only the graphics path touches pipeline objects.
+        blendMode = newBlendMode
     }
 }
 

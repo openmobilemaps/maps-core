@@ -8,9 +8,11 @@ expect class KMDataLoaderResult(
     etag: String?,
     status: KMLoaderStatus,
     errorCode: String?,
+    refresh: KMDataLoaderResultFutureInterface?,
 ) {
     val data: io.openmobilemaps.mapscore.kmp.KMDataRef?
     val etag: String?
     val status: KMLoaderStatus
     val errorCode: String?
+    val refresh: KMDataLoaderResultFutureInterface?
 }

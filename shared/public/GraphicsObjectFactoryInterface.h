@@ -3,24 +3,50 @@
 
 #pragma once
 
+#include "DataRef.hpp"
 #include "ShaderProgramInterface.h"
+#include <cstdint>
 #include <memory>
+#include <optional>
 
 class IcosahedronInterface;
 class LineGroup2dInterface;
+class MutableTextureHolderInterface;
 class Polygon2dInterface;
+class PolygonExtrusionPatternGroup2dInterface;
 class PolygonGroup2dInterface;
 class PolygonPatternGroup2dInterface;
 class Quad2dInstancedInterface;
 class Quad2dInterface;
 class Quad2dStretchedInstancedInterface;
+class RenderTargetCompositeInterface;
 class TextInstancedInterface;
 class TextInterface;
+class TextureHolderInterface;
 class TexturedPolygonInterface;
+class TriangleMeshInterface;
 
 class GraphicsObjectFactoryInterface {
 public:
     virtual ~GraphicsObjectFactoryInterface() = default;
+
+    virtual bool supportsHardwareTessellation() = 0;
+
+    /**
+     * Whether encoded-image decoding is available on this backend/device.
+     * True permits a decoding attempt; individual images may still require the loader fallback.
+     */
+    virtual bool supportsTextureDecoding() = 0;
+
+    /**
+     * Decode an encoded image on a computation thread; concurrent calls are allowed.
+     * retainCpuPixels requests retention of exact RGBA pixels where supported.
+     * False allows CPU pixels to be discarded after upload. No fetching/caching.
+     * Null requests the existing load_texture fallback for unsupported data/backends.
+     */
+    virtual /*nullable*/ std::shared_ptr<TextureHolderInterface> decodeTexture(const ::djinni::DataRef & data, bool retainCpuPixels) = 0;
+
+    virtual /*not-null*/ std::shared_ptr<MutableTextureHolderInterface> createMutableTextureHolder(const ::djinni::DataRef & rgbaBytes, int32_t width, int32_t height) = 0;
 
     virtual /*not-null*/ std::shared_ptr<Quad2dInterface> createQuad(const /*not-null*/ std::shared_ptr<::ShaderProgramInterface> & shader) = 0;
 
@@ -28,13 +54,17 @@ public:
 
     virtual /*not-null*/ std::shared_ptr<Quad2dInterface> createQuadTessellated(const /*not-null*/ std::shared_ptr<::ShaderProgramInterface> & shader) = 0;
 
-    virtual /*not-null*/ std::shared_ptr<Quad2dInterface> createQuadTessellatedDisplaced() = 0;
+    virtual /*not-null*/ std::shared_ptr<Quad2dInterface> createQuadTessellatedDisplaced(const /*not-null*/ std::shared_ptr<::ShaderProgramInterface> & shader) = 0;
 
     virtual /*not-null*/ std::shared_ptr<Polygon2dInterface> createPolygon(const /*not-null*/ std::shared_ptr<::ShaderProgramInterface> & shader) = 0;
 
     virtual /*not-null*/ std::shared_ptr<Polygon2dInterface> createPolygonTessellated(const /*not-null*/ std::shared_ptr<::ShaderProgramInterface> & shader) = 0;
 
     virtual /*not-null*/ std::shared_ptr<IcosahedronInterface> createIcosahedronObject(const /*not-null*/ std::shared_ptr<::ShaderProgramInterface> & shader) = 0;
+
+    virtual /*not-null*/ std::shared_ptr<TriangleMeshInterface> createTriangleMesh(const /*not-null*/ std::shared_ptr<::ShaderProgramInterface> & shader) = 0;
+
+    virtual /*nullable*/ std::shared_ptr<RenderTargetCompositeInterface> createRenderTargetComposite() = 0;
 
     virtual /*not-null*/ std::shared_ptr<Quad2dInstancedInterface> createQuadInstanced(const /*not-null*/ std::shared_ptr<::ShaderProgramInterface> & shader) = 0;
 
@@ -43,6 +73,8 @@ public:
     virtual /*not-null*/ std::shared_ptr<LineGroup2dInterface> createLineGroup(const /*not-null*/ std::shared_ptr<::ShaderProgramInterface> & shader) = 0;
 
     virtual /*not-null*/ std::shared_ptr<PolygonGroup2dInterface> createPolygonGroup(const /*not-null*/ std::shared_ptr<::ShaderProgramInterface> & shader) = 0;
+
+    virtual /*not-null*/ std::shared_ptr<PolygonExtrusionPatternGroup2dInterface> createPolygonExtrusionPatternGroup(const /*not-null*/ std::shared_ptr<::ShaderProgramInterface> & shader) = 0;
 
     virtual /*not-null*/ std::shared_ptr<PolygonPatternGroup2dInterface> createPolygonPatternGroup(const /*not-null*/ std::shared_ptr<::ShaderProgramInterface> & shader) = 0;
 

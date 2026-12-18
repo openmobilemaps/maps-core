@@ -43,7 +43,7 @@ final class Quad2dStretchedInstanced: BaseGraphicsObject, @unchecked Sendable {
         super
             .init(
                 device: metalContext.device,
-                sampler: metalContext.samplerLibrary.value(Sampler.magLinear.rawValue)!,
+                sampler: metalContext.samplerLibrary.value(Sampler.mipLinear.rawValue)!,
                 label: label)
     }
 
@@ -143,15 +143,7 @@ final class Quad2dStretchedInstanced: BaseGraphicsObject, @unchecked Sendable {
 
         encoder.setVertexBuffer(alphaBuffer, offset: 0, index: 6)
 
-        let originOffsetBuffer = originOffsetBuffers.getNextBuffer(context)
-        if let bufferPointer = originOffsetBuffer?.contents().assumingMemoryBound(to: simd_float4.self) {
-            bufferPointer.pointee.x = Float(originOffset.x - origin.x)
-            bufferPointer.pointee.y = Float(originOffset.y - origin.y)
-            bufferPointer.pointee.z = Float(originOffset.z - origin.z)
-        } else {
-            fatalError()
-        }
-        encoder.setVertexBuffer(originOffsetBuffer, offset: 0, index: 7)
+        setOriginOffsetBytes(encoder: encoder, origin: origin, index: 7)
 
         encoder.setFragmentBuffer(stretchInfoBuffer, offset: 0, index: 1)
 
@@ -241,37 +233,37 @@ extension Quad2dStretchedInstanced: MCQuad2dStretchedInstancedInterface {
 
     func setPositions(_ positions: MCSharedBytes) {
         lock.withCritical {
-            positionsBuffer.copyOrCreate(from: positions, device: device)
+            positionsBuffer.replaceWithNewBuffer(from: positions, makeBuffer: device.makeBuffer(from:))
         }
     }
 
     func setScales(_ scales: MCSharedBytes) {
         lock.withCritical {
-            scalesBuffer.copyOrCreate(from: scales, device: device)
+            scalesBuffer.replaceWithNewBuffer(from: scales, makeBuffer: device.makeBuffer(from:))
         }
     }
 
     func setRotations(_ rotations: MCSharedBytes) {
         lock.withCritical {
-            rotationsBuffer.copyOrCreate(from: rotations, device: device)
+            rotationsBuffer.replaceWithNewBuffer(from: rotations, makeBuffer: device.makeBuffer(from:))
         }
     }
 
     func setTextureCoordinates(_ textureCoordinates: MCSharedBytes) {
         lock.withCritical {
-            textureCoordinatesBuffer.copyOrCreate(from: textureCoordinates, device: device)
+            textureCoordinatesBuffer.replaceWithNewBuffer(from: textureCoordinates, makeBuffer: device.makeBuffer(from:))
         }
     }
 
     func setAlphas(_ values: MCSharedBytes) {
         lock.withCritical {
-            alphaBuffer.copyOrCreate(from: values, device: device)
+            alphaBuffer.replaceWithNewBuffer(from: values, makeBuffer: device.makeBuffer(from:))
         }
     }
 
     func setStretchInfos(_ values: MCSharedBytes) {
         lock.withCritical {
-            stretchInfoBuffer.copyOrCreate(from: values, device: device)
+            stretchInfoBuffer.replaceWithNewBuffer(from: values, makeBuffer: device.makeBuffer(from:))
         }
     }
 

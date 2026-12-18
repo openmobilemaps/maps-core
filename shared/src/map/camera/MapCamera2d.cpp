@@ -502,6 +502,10 @@ Vec3D MapCamera2d::getOrigin() {
     return origin;
 }
 
+LogarithmicDepthSettings MapCamera2d::getLogarithmicDepthSettings() {
+    return LogarithmicDepthSettings(false, 1.0, 2.0);
+}
+
 std::optional<::RectCoord> MapCamera2d::getLastVpMatrixViewBounds() {
     std::lock_guard<std::recursive_mutex> lock(vpDataMutex);
     return lastVpBounds;

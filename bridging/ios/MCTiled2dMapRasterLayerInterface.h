@@ -7,10 +7,12 @@
 #import "MCMaskingObjectInterface.h"
 #import "MCRasterShaderStyle.h"
 #import "MCShaderProgramInterface.h"
+#import "MCTavIndexInterface.h"
 #import "MCTextureFilterType.h"
 #import "MCTiled2dMapLayerConfig.h"
 #import "MCTiled2dMapReadyStateListener.h"
 #import <Foundation/Foundation.h>
+@class MCRasterRenderingInterface;
 @class MCTiled2dMapRasterLayerInterface;
 @protocol MCTiled2dMapRasterLayerCallbackInterface;
 
@@ -27,14 +29,21 @@
                                                         loaders:(nonnull NSArray<id<MCLoaderInterface>> *)loaders
                                                          shader:(nullable id<MCShaderProgramInterface>)shader;
 
-/** the loaders are tried in their respective order, if the first loader returns the error code NOOP the second will be tried and so on */
+/**
+ * the loaders are tried in their respective order, if the first loader returns the error code NOOP the second will be tried and so on
+ * Automatically follows the map-wide height field on supported 3D backends.
+ * Without terrain, uses the ordinary raster pipeline. Terrain may be added or removed after attachment.
+ */
 + (nullable MCTiled2dMapRasterLayerInterface *)create:(nullable id<MCTiled2dMapLayerConfig>)layerConfig
                                               loaders:(nonnull NSArray<id<MCLoaderInterface>> *)loaders;
 
-/** the loaders are tried in their respective order, if the first loader returns the error code NOOP the second will be tried and so on */
-+ (nullable MCTiled2dMapRasterLayerInterface *)createDisplaced:(nullable id<MCTiled2dMapLayerConfig>)layerConfig
-                                               elevationConfig:(nullable id<MCTiled2dMapLayerConfig>)elevationConfig
-                                                       loaders:(nonnull NSArray<id<MCLoaderInterface>> *)loaders;
+/**
+ * Creates a raster layer that visualizes source texels per screen pixel.
+ * Like create, automatically follows the map-wide height field on supported 3D backends.
+ * Green is 1:1, blue is magnified source imagery, and red is minified source imagery.
+ */
++ (nullable MCTiled2dMapRasterLayerInterface *)createWithSamplingVisualization:(nullable id<MCTiled2dMapLayerConfig>)layerConfig
+                                                                       loaders:(nonnull NSArray<id<MCLoaderInterface>> *)loaders;
 
 - (nullable id<MCLayerInterface>)asLayerInterface;
 
@@ -48,6 +57,9 @@
 
 - (float)getAlpha;
 
+/** Set before attachment; null uses ordinary imagery. */
+- (void)setRendering:(nullable MCRasterRenderingInterface *)rendering;
+
 - (void)setStyle:(nonnull MCRasterShaderStyle *)style;
 
 - (nonnull MCRasterShaderStyle *)getStyle;
@@ -58,6 +70,8 @@
  * When enabled and the layer config's zoom info has mask_tile set, tiles are built from
  * the tile mask polygons themselves (earcut-tessellated geometry) instead of a rectangular
  * quad clipped via the stencil buffer. Has no effect when zoom_info.mask_tile is false.
+ * Defaults to mask geometry with active supported terrain, and stencil masking otherwise.
+ * An explicit setting is preserved when terrain is added or removed.
  */
 - (void)setUseMaskTileGeometry:(BOOL)enabled;
 
@@ -66,6 +80,23 @@
 
 /** Runtime LOD control. Higher values request more detailed tiles earlier; lower values request coarser tiles. */
 - (void)setZoomLevelScaleFactor:(float)value;
+
+/**
+ * Attaches a TAV availability index to this layer's tile source, so tiles the source does not
+ * have are never requested. Safe to call before the layer is added to a map; it is applied to
+ * the source once that exists. For a displaced layer the index has to describe the tiles the
+ * layer can actually load. DEM availability is configured on the map terrain source.
+ */
+- (void)setTileAvailability:(nullable MCTavIndexInterface *)availability;
+
+/**
+ * Loads and parses a TAV index asynchronously through this layer's loaders (including NOOP fallback).
+ * Available on regular, displaced and outline raster layers, before or after attachment.
+ * A new URL, null or set_tile_availability supersedes any pending request. Null clears the index.
+ * On failure, tiles remain available for discovery by request; call again to retry.
+ * DEM availability is configured independently on the map terrain source.
+ */
+- (void)setTileAvailabilityUrl:(nullable NSString *)url;
 
 - (void)setMinZoomLevelIdentifier:(nullable NSNumber *)value;
 
@@ -81,6 +112,12 @@
 
 - (nullable id<MCTiled2dMapLayerConfig>)getConfig;
 
+/**
+ * Base subdivision exponent, adjusted by each tile's detail offset.
+ * Raster and displaced raster layers clamp the resulting exponent to 0...5 (1...32 subdivisions).
+ * Specialized layers may use a higher limit. Out-of-range values saturate after tile adjustment;
+ * they never select a different subdivision mode. This does not affect shading.
+ */
 - (void)set3dSubdivisionFactor:(int32_t)factor;
 
 - (void)setBlendMode:(MCBlendMode)blendMode;

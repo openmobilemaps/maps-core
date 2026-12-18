@@ -10,6 +10,7 @@
 
 #include "TextureAttachment.h"
 
+#include "RawTextureHolderOpenGl.h"
 #include "TextureHolderInterface.h"
 #include <cassert>
 
@@ -27,6 +28,12 @@ bool TextureAttachment::isAttached() const {
 
 bool TextureAttachment::isSet() const {
     return textureHolder != nullptr;
+}
+
+void TextureAttachment::syncToGraphics() const {
+    if (const auto rawTextureHolder = std::dynamic_pointer_cast<RawTextureHolderOpenGl>(textureHolder)) {
+        rawTextureHolder->syncToGraphics();
+    }
 }
 
 GLuint TextureAttachment::texture() const  {

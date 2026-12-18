@@ -9,6 +9,7 @@
 #include "NativeColorShaderInterface.h"
 #include "NativeElevationInterpolationShaderInterface.h"
 #include "NativeLineGroupShaderInterface.h"
+#include "NativeMeshLitShaderInterface.h"
 #include "NativePolygonGroupShaderInterface.h"
 #include "NativePolygonPatternGroupShaderInterface.h"
 #include "NativeRasterShaderInterface.h"
@@ -16,6 +17,7 @@
 #include "NativeSphereEffectShaderInterface.h"
 #include "NativeStretchInstancedShaderInterface.h"
 #include "NativeStretchShaderInterface.h"
+#include "NativeTerrainHeightFieldBlitShaderInterface.h"
 #include "NativeTextInstancedShaderInterface.h"
 #include "NativeTextShaderInterface.h"
 
@@ -144,6 +146,24 @@ NativeShaderFactoryInterface::JavaProxy::~JavaProxy() = default;
     ::djinni::jniExceptionCheck(jniEnv);
     return ::djinni_generated::NativePolygonGroupShaderInterface::toCpp(jniEnv, jret);
 }
+/*not-null*/ std::shared_ptr<::PolygonGroupShaderInterface> NativeShaderFactoryInterface::JavaProxy::createPolygonExtrusionGroupShader(bool c_unitSphere) {
+    auto jniEnv = ::djinni::jniGetThreadEnv();
+    ::djinni::JniLocalScope jscope(jniEnv, 10);
+    const auto& data = ::djinni::JniClass<::djinni_generated::NativeShaderFactoryInterface>::get();
+    auto jret = jniEnv->CallObjectMethod(Handle::get().get(), data.method_createPolygonExtrusionGroupShader,
+                                         ::djinni::get(::djinni::Bool::fromCpp(jniEnv, c_unitSphere)));
+    ::djinni::jniExceptionCheck(jniEnv);
+    return ::djinni_generated::NativePolygonGroupShaderInterface::toCpp(jniEnv, jret);
+}
+/*not-null*/ std::shared_ptr<::PolygonGroupShaderInterface> NativeShaderFactoryInterface::JavaProxy::createPolygonExtrusionPatternGroupShader(bool c_unitSphere) {
+    auto jniEnv = ::djinni::jniGetThreadEnv();
+    ::djinni::JniLocalScope jscope(jniEnv, 10);
+    const auto& data = ::djinni::JniClass<::djinni_generated::NativeShaderFactoryInterface>::get();
+    auto jret = jniEnv->CallObjectMethod(Handle::get().get(), data.method_createPolygonExtrusionPatternGroupShader,
+                                         ::djinni::get(::djinni::Bool::fromCpp(jniEnv, c_unitSphere)));
+    ::djinni::jniExceptionCheck(jniEnv);
+    return ::djinni_generated::NativePolygonGroupShaderInterface::toCpp(jniEnv, jret);
+}
 /*not-null*/ std::shared_ptr<::PolygonPatternGroupShaderInterface> NativeShaderFactoryInterface::JavaProxy::createPolygonPatternGroupShader(bool c_fadeInPattern, bool c_unitSphere) {
     auto jniEnv = ::djinni::jniGetThreadEnv();
     ::djinni::JniLocalScope jscope(jniEnv, 10);
@@ -202,6 +222,54 @@ NativeShaderFactoryInterface::JavaProxy::~JavaProxy() = default;
     ::djinni::jniExceptionCheck(jniEnv);
     return ::djinni_generated::NativeRasterShaderInterface::toCpp(jniEnv, jret);
 }
+/*not-null*/ std::shared_ptr<::RasterShaderInterface> NativeShaderFactoryInterface::JavaProxy::createQuadTessellatedDisplacedShader() {
+    auto jniEnv = ::djinni::jniGetThreadEnv();
+    ::djinni::JniLocalScope jscope(jniEnv, 10);
+    const auto& data = ::djinni::JniClass<::djinni_generated::NativeShaderFactoryInterface>::get();
+    auto jret = jniEnv->CallObjectMethod(Handle::get().get(), data.method_createQuadTessellatedDisplacedShader);
+    ::djinni::jniExceptionCheck(jniEnv);
+    return ::djinni_generated::NativeRasterShaderInterface::toCpp(jniEnv, jret);
+}
+/*not-null*/ std::shared_ptr<::ColorShaderInterface> NativeShaderFactoryInterface::JavaProxy::createQuadTessellatedDisplacedColorShader() {
+    auto jniEnv = ::djinni::jniGetThreadEnv();
+    ::djinni::JniLocalScope jscope(jniEnv, 10);
+    const auto& data = ::djinni::JniClass<::djinni_generated::NativeShaderFactoryInterface>::get();
+    auto jret = jniEnv->CallObjectMethod(Handle::get().get(), data.method_createQuadTessellatedDisplacedColorShader);
+    ::djinni::jniExceptionCheck(jniEnv);
+    return ::djinni_generated::NativeColorShaderInterface::toCpp(jniEnv, jret);
+}
+/*not-null*/ std::shared_ptr<::RasterShaderInterface> NativeShaderFactoryInterface::JavaProxy::createRasterSamplingVisualizationShader() {
+    auto jniEnv = ::djinni::jniGetThreadEnv();
+    ::djinni::JniLocalScope jscope(jniEnv, 10);
+    const auto& data = ::djinni::JniClass<::djinni_generated::NativeShaderFactoryInterface>::get();
+    auto jret = jniEnv->CallObjectMethod(Handle::get().get(), data.method_createRasterSamplingVisualizationShader);
+    ::djinni::jniExceptionCheck(jniEnv);
+    return ::djinni_generated::NativeRasterShaderInterface::toCpp(jniEnv, jret);
+}
+/*not-null*/ std::shared_ptr<::RasterShaderInterface> NativeShaderFactoryInterface::JavaProxy::createUnitSphereRasterSamplingVisualizationShader() {
+    auto jniEnv = ::djinni::jniGetThreadEnv();
+    ::djinni::JniLocalScope jscope(jniEnv, 10);
+    const auto& data = ::djinni::JniClass<::djinni_generated::NativeShaderFactoryInterface>::get();
+    auto jret = jniEnv->CallObjectMethod(Handle::get().get(), data.method_createUnitSphereRasterSamplingVisualizationShader);
+    ::djinni::jniExceptionCheck(jniEnv);
+    return ::djinni_generated::NativeRasterShaderInterface::toCpp(jniEnv, jret);
+}
+/*not-null*/ std::shared_ptr<::RasterShaderInterface> NativeShaderFactoryInterface::JavaProxy::createQuadTessellatedSamplingVisualizationShader() {
+    auto jniEnv = ::djinni::jniGetThreadEnv();
+    ::djinni::JniLocalScope jscope(jniEnv, 10);
+    const auto& data = ::djinni::JniClass<::djinni_generated::NativeShaderFactoryInterface>::get();
+    auto jret = jniEnv->CallObjectMethod(Handle::get().get(), data.method_createQuadTessellatedSamplingVisualizationShader);
+    ::djinni::jniExceptionCheck(jniEnv);
+    return ::djinni_generated::NativeRasterShaderInterface::toCpp(jniEnv, jret);
+}
+/*not-null*/ std::shared_ptr<::RasterShaderInterface> NativeShaderFactoryInterface::JavaProxy::createQuadTessellatedDisplacedSamplingVisualizationShader() {
+    auto jniEnv = ::djinni::jniGetThreadEnv();
+    ::djinni::JniLocalScope jscope(jniEnv, 10);
+    const auto& data = ::djinni::JniClass<::djinni_generated::NativeShaderFactoryInterface>::get();
+    auto jret = jniEnv->CallObjectMethod(Handle::get().get(), data.method_createQuadTessellatedDisplacedSamplingVisualizationShader);
+    ::djinni::jniExceptionCheck(jniEnv);
+    return ::djinni_generated::NativeRasterShaderInterface::toCpp(jniEnv, jret);
+}
 /*not-null*/ std::shared_ptr<::StretchShaderInterface> NativeShaderFactoryInterface::JavaProxy::createStretchShader() {
     auto jniEnv = ::djinni::jniGetThreadEnv();
     ::djinni::JniLocalScope jscope(jniEnv, 10);
@@ -226,6 +294,14 @@ NativeShaderFactoryInterface::JavaProxy::~JavaProxy() = default;
     auto jret = jniEnv->CallObjectMethod(Handle::get().get(), data.method_createIcosahedronColorShader);
     ::djinni::jniExceptionCheck(jniEnv);
     return ::djinni_generated::NativeColorShaderInterface::toCpp(jniEnv, jret);
+}
+/*not-null*/ std::shared_ptr<::MeshLitShaderInterface> NativeShaderFactoryInterface::JavaProxy::createMeshLitShader() {
+    auto jniEnv = ::djinni::jniGetThreadEnv();
+    ::djinni::JniLocalScope jscope(jniEnv, 10);
+    const auto& data = ::djinni::JniClass<::djinni_generated::NativeShaderFactoryInterface>::get();
+    auto jret = jniEnv->CallObjectMethod(Handle::get().get(), data.method_createMeshLitShader);
+    ::djinni::jniExceptionCheck(jniEnv);
+    return ::djinni_generated::NativeMeshLitShaderInterface::toCpp(jniEnv, jret);
 }
 /*not-null*/ std::shared_ptr<::SphereEffectShaderInterface> NativeShaderFactoryInterface::JavaProxy::createSphereEffectShader() {
     auto jniEnv = ::djinni::jniGetThreadEnv();
@@ -258,6 +334,14 @@ NativeShaderFactoryInterface::JavaProxy::~JavaProxy() = default;
     auto jret = jniEnv->CallObjectMethod(Handle::get().get(), data.method_createElevationInterpolationShader);
     ::djinni::jniExceptionCheck(jniEnv);
     return ::djinni_generated::NativeElevationInterpolationShaderInterface::toCpp(jniEnv, jret);
+}
+/*nullable*/ std::shared_ptr<::TerrainHeightFieldBlitShaderInterface> NativeShaderFactoryInterface::JavaProxy::createTerrainHeightFieldBlitShader() {
+    auto jniEnv = ::djinni::jniGetThreadEnv();
+    ::djinni::JniLocalScope jscope(jniEnv, 10);
+    const auto& data = ::djinni::JniClass<::djinni_generated::NativeShaderFactoryInterface>::get();
+    auto jret = jniEnv->CallObjectMethod(Handle::get().get(), data.method_createTerrainHeightFieldBlitShader);
+    ::djinni::jniExceptionCheck(jniEnv);
+    return ::djinni::Optional<std::optional, ::djinni_generated::NativeTerrainHeightFieldBlitShaderInterface>::toCpp(jniEnv, jret);
 }
 
 CJNIEXPORT void JNICALL Java_io_openmobilemaps_mapscore_shared_graphics_shader_ShaderFactoryInterface_00024CppProxy_nativeDestroy(JNIEnv* jniEnv, jobject /*this*/, jlong nativeRef)
@@ -394,6 +478,24 @@ CJNIEXPORT jobject JNICALL Java_io_openmobilemaps_mapscore_shared_graphics_shade
     } JNI_TRANSLATE_EXCEPTIONS_RETURN(jniEnv, 0 /* value doesn't matter */)
 }
 
+CJNIEXPORT jobject JNICALL Java_io_openmobilemaps_mapscore_shared_graphics_shader_ShaderFactoryInterface_00024CppProxy_native_1createPolygonExtrusionGroupShader(JNIEnv* jniEnv, jobject /*this*/, jlong nativeRef, jboolean j_unitSphere)
+{
+    try {
+        const auto& ref = ::djinni::objectFromHandleAddress<::ShaderFactoryInterface>(nativeRef);
+        auto r = ref->createPolygonExtrusionGroupShader(::djinni::Bool::toCpp(jniEnv, j_unitSphere));
+        return ::djinni::release(::djinni_generated::NativePolygonGroupShaderInterface::fromCpp(jniEnv, r));
+    } JNI_TRANSLATE_EXCEPTIONS_RETURN(jniEnv, 0 /* value doesn't matter */)
+}
+
+CJNIEXPORT jobject JNICALL Java_io_openmobilemaps_mapscore_shared_graphics_shader_ShaderFactoryInterface_00024CppProxy_native_1createPolygonExtrusionPatternGroupShader(JNIEnv* jniEnv, jobject /*this*/, jlong nativeRef, jboolean j_unitSphere)
+{
+    try {
+        const auto& ref = ::djinni::objectFromHandleAddress<::ShaderFactoryInterface>(nativeRef);
+        auto r = ref->createPolygonExtrusionPatternGroupShader(::djinni::Bool::toCpp(jniEnv, j_unitSphere));
+        return ::djinni::release(::djinni_generated::NativePolygonGroupShaderInterface::fromCpp(jniEnv, r));
+    } JNI_TRANSLATE_EXCEPTIONS_RETURN(jniEnv, 0 /* value doesn't matter */)
+}
+
 CJNIEXPORT jobject JNICALL Java_io_openmobilemaps_mapscore_shared_graphics_shader_ShaderFactoryInterface_00024CppProxy_native_1createPolygonPatternGroupShader(JNIEnv* jniEnv, jobject /*this*/, jlong nativeRef, jboolean j_fadeInPattern, jboolean j_unitSphere)
 {
     try {
@@ -458,6 +560,60 @@ CJNIEXPORT jobject JNICALL Java_io_openmobilemaps_mapscore_shared_graphics_shade
     } JNI_TRANSLATE_EXCEPTIONS_RETURN(jniEnv, 0 /* value doesn't matter */)
 }
 
+CJNIEXPORT jobject JNICALL Java_io_openmobilemaps_mapscore_shared_graphics_shader_ShaderFactoryInterface_00024CppProxy_native_1createQuadTessellatedDisplacedShader(JNIEnv* jniEnv, jobject /*this*/, jlong nativeRef)
+{
+    try {
+        const auto& ref = ::djinni::objectFromHandleAddress<::ShaderFactoryInterface>(nativeRef);
+        auto r = ref->createQuadTessellatedDisplacedShader();
+        return ::djinni::release(::djinni_generated::NativeRasterShaderInterface::fromCpp(jniEnv, r));
+    } JNI_TRANSLATE_EXCEPTIONS_RETURN(jniEnv, 0 /* value doesn't matter */)
+}
+
+CJNIEXPORT jobject JNICALL Java_io_openmobilemaps_mapscore_shared_graphics_shader_ShaderFactoryInterface_00024CppProxy_native_1createQuadTessellatedDisplacedColorShader(JNIEnv* jniEnv, jobject /*this*/, jlong nativeRef)
+{
+    try {
+        const auto& ref = ::djinni::objectFromHandleAddress<::ShaderFactoryInterface>(nativeRef);
+        auto r = ref->createQuadTessellatedDisplacedColorShader();
+        return ::djinni::release(::djinni_generated::NativeColorShaderInterface::fromCpp(jniEnv, r));
+    } JNI_TRANSLATE_EXCEPTIONS_RETURN(jniEnv, 0 /* value doesn't matter */)
+}
+
+CJNIEXPORT jobject JNICALL Java_io_openmobilemaps_mapscore_shared_graphics_shader_ShaderFactoryInterface_00024CppProxy_native_1createRasterSamplingVisualizationShader(JNIEnv* jniEnv, jobject /*this*/, jlong nativeRef)
+{
+    try {
+        const auto& ref = ::djinni::objectFromHandleAddress<::ShaderFactoryInterface>(nativeRef);
+        auto r = ref->createRasterSamplingVisualizationShader();
+        return ::djinni::release(::djinni_generated::NativeRasterShaderInterface::fromCpp(jniEnv, r));
+    } JNI_TRANSLATE_EXCEPTIONS_RETURN(jniEnv, 0 /* value doesn't matter */)
+}
+
+CJNIEXPORT jobject JNICALL Java_io_openmobilemaps_mapscore_shared_graphics_shader_ShaderFactoryInterface_00024CppProxy_native_1createUnitSphereRasterSamplingVisualizationShader(JNIEnv* jniEnv, jobject /*this*/, jlong nativeRef)
+{
+    try {
+        const auto& ref = ::djinni::objectFromHandleAddress<::ShaderFactoryInterface>(nativeRef);
+        auto r = ref->createUnitSphereRasterSamplingVisualizationShader();
+        return ::djinni::release(::djinni_generated::NativeRasterShaderInterface::fromCpp(jniEnv, r));
+    } JNI_TRANSLATE_EXCEPTIONS_RETURN(jniEnv, 0 /* value doesn't matter */)
+}
+
+CJNIEXPORT jobject JNICALL Java_io_openmobilemaps_mapscore_shared_graphics_shader_ShaderFactoryInterface_00024CppProxy_native_1createQuadTessellatedSamplingVisualizationShader(JNIEnv* jniEnv, jobject /*this*/, jlong nativeRef)
+{
+    try {
+        const auto& ref = ::djinni::objectFromHandleAddress<::ShaderFactoryInterface>(nativeRef);
+        auto r = ref->createQuadTessellatedSamplingVisualizationShader();
+        return ::djinni::release(::djinni_generated::NativeRasterShaderInterface::fromCpp(jniEnv, r));
+    } JNI_TRANSLATE_EXCEPTIONS_RETURN(jniEnv, 0 /* value doesn't matter */)
+}
+
+CJNIEXPORT jobject JNICALL Java_io_openmobilemaps_mapscore_shared_graphics_shader_ShaderFactoryInterface_00024CppProxy_native_1createQuadTessellatedDisplacedSamplingVisualizationShader(JNIEnv* jniEnv, jobject /*this*/, jlong nativeRef)
+{
+    try {
+        const auto& ref = ::djinni::objectFromHandleAddress<::ShaderFactoryInterface>(nativeRef);
+        auto r = ref->createQuadTessellatedDisplacedSamplingVisualizationShader();
+        return ::djinni::release(::djinni_generated::NativeRasterShaderInterface::fromCpp(jniEnv, r));
+    } JNI_TRANSLATE_EXCEPTIONS_RETURN(jniEnv, 0 /* value doesn't matter */)
+}
+
 CJNIEXPORT jobject JNICALL Java_io_openmobilemaps_mapscore_shared_graphics_shader_ShaderFactoryInterface_00024CppProxy_native_1createStretchShader(JNIEnv* jniEnv, jobject /*this*/, jlong nativeRef)
 {
     try {
@@ -482,6 +638,15 @@ CJNIEXPORT jobject JNICALL Java_io_openmobilemaps_mapscore_shared_graphics_shade
         const auto& ref = ::djinni::objectFromHandleAddress<::ShaderFactoryInterface>(nativeRef);
         auto r = ref->createIcosahedronColorShader();
         return ::djinni::release(::djinni_generated::NativeColorShaderInterface::fromCpp(jniEnv, r));
+    } JNI_TRANSLATE_EXCEPTIONS_RETURN(jniEnv, 0 /* value doesn't matter */)
+}
+
+CJNIEXPORT jobject JNICALL Java_io_openmobilemaps_mapscore_shared_graphics_shader_ShaderFactoryInterface_00024CppProxy_native_1createMeshLitShader(JNIEnv* jniEnv, jobject /*this*/, jlong nativeRef)
+{
+    try {
+        const auto& ref = ::djinni::objectFromHandleAddress<::ShaderFactoryInterface>(nativeRef);
+        auto r = ref->createMeshLitShader();
+        return ::djinni::release(::djinni_generated::NativeMeshLitShaderInterface::fromCpp(jniEnv, r));
     } JNI_TRANSLATE_EXCEPTIONS_RETURN(jniEnv, 0 /* value doesn't matter */)
 }
 
@@ -518,6 +683,15 @@ CJNIEXPORT jobject JNICALL Java_io_openmobilemaps_mapscore_shared_graphics_shade
         const auto& ref = ::djinni::objectFromHandleAddress<::ShaderFactoryInterface>(nativeRef);
         auto r = ref->createElevationInterpolationShader();
         return ::djinni::release(::djinni_generated::NativeElevationInterpolationShaderInterface::fromCpp(jniEnv, r));
+    } JNI_TRANSLATE_EXCEPTIONS_RETURN(jniEnv, 0 /* value doesn't matter */)
+}
+
+CJNIEXPORT jobject JNICALL Java_io_openmobilemaps_mapscore_shared_graphics_shader_ShaderFactoryInterface_00024CppProxy_native_1createTerrainHeightFieldBlitShader(JNIEnv* jniEnv, jobject /*this*/, jlong nativeRef)
+{
+    try {
+        const auto& ref = ::djinni::objectFromHandleAddress<::ShaderFactoryInterface>(nativeRef);
+        auto r = ref->createTerrainHeightFieldBlitShader();
+        return ::djinni::release(::djinni::Optional<std::optional, ::djinni_generated::NativeTerrainHeightFieldBlitShaderInterface>::fromCpp(jniEnv, r));
     } JNI_TRANSLATE_EXCEPTIONS_RETURN(jniEnv, 0 /* value doesn't matter */)
 }
 

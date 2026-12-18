@@ -34,6 +34,10 @@ touch_event = record {
     pointers: list<vec_2_f>;
     scroll_delta: f32;
     touch_action: touch_action;
+    # Present only for direct touchscreen input: pixels per logical point (iOS points, Android dp, web CSS pixels).
+    # UP carries the remaining active pointers; CANCEL ends the complete stream.
+    # Absent for mouse, trackpad and legacy callers; these keep the existing transform behavior.
+    direct_touch_scale: optional<f32>;
 }
 
 touch_action = enum {

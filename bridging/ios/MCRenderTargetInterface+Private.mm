@@ -8,6 +8,8 @@
 #import "DJIMarshal+Private.h"
 #import "DJIObjcWrapperCache+Private.h"
 #import "MCOpenGlRenderTargetInterface+Private.h"
+#import "MCTextureHolderInterface+Private.h"
+#import "MCVec2I+Private.h"
 #include <exception>
 #include <stdexcept>
 #include <utility>
@@ -39,6 +41,38 @@ static_assert(__has_feature(objc_arc), "Djinni requires ARC to be enabled for th
     } DJINNI_TRANSLATE_EXCEPTIONS()
 }
 
+- (void)setCached:(BOOL)cached {
+    try {
+        _cppRefHandle.get()->setCached(::djinni::Bool::toCpp(cached));
+    } DJINNI_TRANSLATE_EXCEPTIONS()
+}
+
+- (void)invalidate {
+    try {
+        _cppRefHandle.get()->invalidate();
+    } DJINNI_TRANSLATE_EXCEPTIONS()
+}
+
+- (BOOL)needsRender {
+    try {
+        auto objcpp_result_ = _cppRefHandle.get()->needsRender();
+        return ::djinni::Bool::fromCpp(objcpp_result_);
+    } DJINNI_TRANSLATE_EXCEPTIONS()
+}
+
+- (void)didRender {
+    try {
+        _cppRefHandle.get()->didRender();
+    } DJINNI_TRANSLATE_EXCEPTIONS()
+}
+
+- (nullable id<MCTextureHolderInterface>)getTexture:(nonnull MCVec2I *)size {
+    try {
+        auto objcpp_result_ = _cppRefHandle.get()->getTexture(::djinni_generated::Vec2I::toCpp(size));
+        return ::djinni::Optional<std::optional, ::djinni_generated::TextureHolderInterface>::fromCpp(objcpp_result_);
+    } DJINNI_TRANSLATE_EXCEPTIONS()
+}
+
 namespace djinni_generated {
 
 class RenderTargetInterface::ObjcProxy final
@@ -53,6 +87,38 @@ public:
         @autoreleasepool {
             auto objcpp_result_ = [djinni_private_get_proxied_objc_object() asGlRenderTargetInterface];
             return ::djinni::Optional<std::optional, ::djinni_generated::OpenGlRenderTargetInterface>::toCpp(objcpp_result_);
+        }
+    }
+    void setCached(bool c_cached) override
+    {
+        @autoreleasepool {
+            [djinni_private_get_proxied_objc_object() setCached:(::djinni::Bool::fromCpp(c_cached))];
+        }
+    }
+    void invalidate() override
+    {
+        @autoreleasepool {
+            [djinni_private_get_proxied_objc_object() invalidate];
+        }
+    }
+    bool needsRender() override
+    {
+        @autoreleasepool {
+            auto objcpp_result_ = [djinni_private_get_proxied_objc_object() needsRender];
+            return ::djinni::Bool::toCpp(objcpp_result_);
+        }
+    }
+    void didRender() override
+    {
+        @autoreleasepool {
+            [djinni_private_get_proxied_objc_object() didRender];
+        }
+    }
+    /*nullable*/ std::shared_ptr<::TextureHolderInterface> getTexture(const ::Vec2I & c_size) override
+    {
+        @autoreleasepool {
+            auto objcpp_result_ = [djinni_private_get_proxied_objc_object() getTexture:(::djinni_generated::Vec2I::fromCpp(c_size))];
+            return ::djinni::Optional<std::optional, ::djinni_generated::TextureHolderInterface>::toCpp(objcpp_result_);
         }
     }
 };

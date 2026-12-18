@@ -3,6 +3,7 @@
 
 #include "NativePolygonGroup2dInterface.h"  // my header
 #include "NativeGraphicsObjectInterface.h"
+#include "NativeIndexedGeometryInterface.h"
 #include "NativeMaskingObjectInterface.h"
 #include "NativeSharedBytes.h"
 #include "NativeVec3D.h"
@@ -11,18 +12,47 @@ namespace djinni_generated {
 
 em::val NativePolygonGroup2dInterface::cppProxyMethods() {
     static const em::val methods = em::val::array(std::vector<std::string> {
+        "getGeometry",
+        "setGeometry",
         "setVertices",
+        "setTerrainDisplacement",
         "asGraphicsObject",
         "asMaskingObject",
     });
     return methods;
 }
 
+em::val NativePolygonGroup2dInterface::getGeometry(const CppType& self) {
+    try {
+        auto r = self->getGeometry();
+        return ::djinni::Optional<std::optional, ::djinni_generated::NativeIndexedGeometryInterface>::fromCpp(r);
+    }
+    catch(const std::exception& e) {
+        return ::djinni::ExceptionHandlingTraits<::djinni::Optional<std::optional, ::djinni_generated::NativeIndexedGeometryInterface>>::handleNativeException(e);
+    }
+}
+void NativePolygonGroup2dInterface::setGeometry(const CppType& self, const em::val& w_geometry) {
+    try {
+        self->setGeometry(::djinni_generated::NativeIndexedGeometryInterface::toCpp(w_geometry));
+    }
+    catch(const std::exception& e) {
+        return ::djinni::ExceptionHandlingTraits<void>::handleNativeException(e);
+    }
+}
 void NativePolygonGroup2dInterface::setVertices(const CppType& self, const em::val& w_vertices,const em::val& w_indices,const em::val& w_origin) {
     try {
         self->setVertices(::djinni_generated::NativeSharedBytes::toCpp(w_vertices),
                     ::djinni_generated::NativeSharedBytes::toCpp(w_indices),
                     ::djinni_generated::NativeVec3D::toCpp(w_origin));
+    }
+    catch(const std::exception& e) {
+        return ::djinni::ExceptionHandlingTraits<void>::handleNativeException(e);
+    }
+}
+void NativePolygonGroup2dInterface::setTerrainDisplacement(const CppType& self, bool w_enabled,float w_heightOffset) {
+    try {
+        self->setTerrainDisplacement(::djinni::Bool::toCpp(w_enabled),
+                               ::djinni::F32::toCpp(w_heightOffset));
     }
     catch(const std::exception& e) {
         return ::djinni::ExceptionHandlingTraits<void>::handleNativeException(e);
@@ -51,7 +81,10 @@ EMSCRIPTEN_BINDINGS(_polygon_group_2d_interface) {
     em::class_<::PolygonGroup2dInterface>("PolygonGroup2dInterface")
         .smart_ptr<std::shared_ptr<::PolygonGroup2dInterface>>("PolygonGroup2dInterface")
         .function("nativeDestroy", &NativePolygonGroup2dInterface::nativeDestroy)
+        .function("getGeometry", NativePolygonGroup2dInterface::getGeometry)
+        .function("setGeometry", NativePolygonGroup2dInterface::setGeometry)
         .function("setVertices", NativePolygonGroup2dInterface::setVertices)
+        .function("setTerrainDisplacement", NativePolygonGroup2dInterface::setTerrainDisplacement)
         .function("asGraphicsObject", NativePolygonGroup2dInterface::asGraphicsObject)
         .function("asMaskingObject", NativePolygonGroup2dInterface::asMaskingObject)
         ;

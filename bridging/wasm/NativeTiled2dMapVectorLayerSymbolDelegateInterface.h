@@ -25,6 +25,10 @@ struct NativeTiled2dMapVectorLayerSymbolDelegateInterface : ::djinni::JsInterfac
 
     static em::val getCustomAssetsFor(const CppType& self, const em::val& w_featureInfos,const std::string& w_layerIdentifier);
 
+    struct JsProxy: ::djinni::JsProxyBase, ::Tiled2dMapVectorLayerSymbolDelegateInterface, ::djinni::InstanceTracker<JsProxy> {
+        JsProxy(const em::val& v) : JsProxyBase(v) {}
+        std::vector<::Tiled2dMapVectorAssetInfo> getCustomAssetsFor(const std::vector<::VectorLayerFeatureInfo> & featureInfos,const std::string & layerIdentifier) override;
+    };
 };
 
 } // namespace djinni_generated

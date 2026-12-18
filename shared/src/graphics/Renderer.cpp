@@ -10,20 +10,33 @@
 
 #include "Renderer.h"
 #include "CameraInterface.h"
+#include "LogarithmicDepthSettings.h"
 #include "Matrix.h"
 #include "RenderPass.h"
+#include "RenderObject.h"
 #include "RenderObjectInterface.h"
 #include "ComputeObjectInterface.h"
 #include <Logger.h>
+#include <algorithm>
 
 void Renderer::addToRenderQueue(const std::shared_ptr<RenderPassInterface> &renderPass) {
     int32_t renderPassIndex = renderPass->getRenderPassConfig().renderPassIndex;
-    renderQueue[renderPassIndex].push_back(renderPass);
+    auto &passes = renderQueue[renderPassIndex];
+    // Offscreen renderers may prepare repeatedly while waiting for data. The same pass must still
+    // be drawn only once, otherwise alpha blending is amplified by every preparation cycle.
+    if (std::find(passes.begin(), passes.end(), renderPass) == passes.end()) {
+        passes.push_back(renderPass);
+    }
 }
 
 
 void Renderer::addToComputeQueue(const std::shared_ptr<ComputePassInterface> &computePass) {
     computeQueue.push_back(computePass);
+}
+
+void Renderer::clearQueues() {
+    renderQueue.clear();
+    computeQueue.clear();
 }
 
 /** Ensure calling on graphics thread */
@@ -33,15 +46,29 @@ void Renderer::drawFrame(const std::shared_ptr<RenderingContextInterface> &rende
     const auto vpMatrix = camera->getVpMatrix();
     const auto vpMatrixPointer = (int64_t)vpMatrix.data();
 	const auto origin = camera->getOrigin();
+    const auto logarithmicDepthSettings = camera->getLogarithmicDepthSettings();
     const auto zeroOrigin = Vec3D(0, 0, 0);
 
     const double factor = camera->getScalingFactor();
 
     const auto identityMatrixPointer = (int64_t) identityMatrix.data();
 
-    renderingContext->setupDrawFrame(vpMatrixPointer, origin, factor);
+    renderingContext->setupDrawFrame(vpMatrixPointer, origin, factor, logarithmicDepthSettings);
 
     uint8_t stencilContentMask = StencilBits::none;
+    uint8_t knownZeroStencilBits = StencilBits::none;
+    bool depthTexturePrepared = false;
+    std::shared_ptr<const RenderPassCoverage> activeCoverage;
+    uint8_t coverageBit = StencilBits::none;
+    std::shared_ptr<MaskingObjectInterface> cachedCoverageClip;
+    bool cachedCoverageClipScreenSpace = false;
+    auto clearCoverageClip = [&] {
+        if (cachedCoverageClip) {
+            renderingContext->clearStencilMask(StencilBits::geometryMask);
+            renderingContext->postRenderStencilMask();
+            cachedCoverageClip.reset();
+        }
+    };
 
     for (const auto &[index, passes] : renderQueue) {
         for (const auto &pass : passes) {
@@ -50,21 +77,21 @@ void Renderer::drawFrame(const std::shared_ptr<RenderingContextInterface> &rende
             }
             const auto passConfig = pass->getRenderPassConfig();
             const auto concretePass = std::dynamic_pointer_cast<RenderPass>(pass);
+            if (!depthTexturePrepared && concretePass && concretePass->requiresDepthTexture()) {
+                clearCoverageClip();
+                renderingContext->prepareDepthTexture();
+                knownZeroStencilBits = StencilBits::none;
+                depthTexturePrepared = true;
+            }
+            const auto depthTestTarget = concretePass ? concretePass->getDepthTestTarget() : nullptr;
             const auto stencilOptions = concretePass ? concretePass->getStencilOptions() : RenderPassStencilOptions();
-            // Render passes can either use a legacy masking object or the explicit stencil lifecycle
-            // used by vector-tile masks. Both paths feed the same platform stencil states.
             const auto &maskObject = pass->getMaskingObject();
-            const bool hasExplicitMask = maskObject != nullptr && !stencilOptions.isEnabled();
+            const auto [maskObjectBit, clearBeforeMask, clearAfterMask, usesStencil] =
+                stencilOptions.resolveMasks(maskObject != nullptr, passConfig.isPassMasked);
             const bool readsStencil = stencilOptions.read.isEnabled();
             const bool writesStencil = stencilOptions.write.isEnabled();
-            const bool hasMask = hasExplicitMask || readsStencil;
-            const bool usesStencil = hasMask || passConfig.isPassMasked || writesStencil;
-            const uint8_t clearBeforeMask = static_cast<uint8_t>(
-                stencilOptions.clearBefore.clearMask |
-                (hasExplicitMask || passConfig.isPassMasked ? StencilBits::all : StencilBits::none));
-            const uint8_t clearAfterMask = static_cast<uint8_t>(
-                stencilOptions.clearAfter.clearMask |
-                (hasExplicitMask || passConfig.isPassMasked ? StencilBits::all : StencilBits::none));
+            const bool hasMask = maskObjectBit != StencilBits::none || readsStencil;
+            const auto &coverage = stencilOptions.coverage;
 
             const auto &renderObjects = pass->getRenderObjects();
 
@@ -73,9 +100,16 @@ void Renderer::drawFrame(const std::shared_ptr<RenderingContextInterface> &rende
                 continue;
             }
 
+            // External depth is read-only and scoped to an unmasked main-output pass.
+            if (depthTestTarget && (target || usesStencil)) {
+                continue;
+            }
             bool prepared = false;
 
             auto scissoringRect = pass->getScissoringRect();
+            // A cached tile clip is private to consecutive, unscissored coverage passes.
+            const bool cacheCoverageClip = maskObjectBit == StencilBits::geometryMask &&
+                coverage && !scissoringRect && !passConfig.isPassMasked;
 
             for (const auto &renderObject : renderObjects) {
                 bool isScreenSpaceCoords = renderObject->isScreenSpaceCoords();
@@ -85,28 +119,67 @@ void Renderer::drawFrame(const std::shared_ptr<RenderingContextInterface> &rende
                 }
 
                 if (!prepared) {
-                    if (scissoringRect) {
-                        renderingContext->applyScissorRect(scissoringRect);
+                    if (!cacheCoverageClip) {
+                        if (!scissoringRect && (clearBeforeMask & StencilBits::geometryMask)) {
+                            // This pass will replace the clip with its own full-viewport clear.
+                            cachedCoverageClip.reset();
+                        } else {
+                            clearCoverageClip();
+                        }
                     }
+                    const bool reuseCoverageClip = cacheCoverageClip && maskObject == cachedCoverageClip &&
+                        cachedCoverageClipScreenSpace == isScreenSpaceCoords;
 
+                    // Do not split the main encoder for an empty or fully hidden pass.
+                    if (depthTestTarget) {
+                        knownZeroStencilBits = StencilBits::none;
+                        if (!renderingContext->setDepthTestTarget(depthTestTarget)) {
+                            break;
+                        }
+                    }
                     if (usesStencil) {
                         renderingContext->preRenderStencilMask();
                     }
 
-                    if (usesStencil && clearBeforeMask != StencilBits::none) {
-                        renderingContext->clearStencilMask(clearBeforeMask);
+                    if (coverage && activeCoverage != coverage) {
+                        coverageBit <<= 1;
+                        if (!(coverageBit & StencilBits::layerCoverage)) {
+                            coverageBit = 1;
+                            renderingContext->clearStencilMask(StencilBits::layerCoverage);
+                            stencilContentMask &= ~StencilBits::layerCoverage;
+                        }
+                        activeCoverage = coverage;
+                    }
+
+                    // A coverage batch may be reused by layers with different scissors.
+                    // Clear the whole viewport before restricting this pass to its scissor.
+                    if (scissoringRect) {
+                        renderingContext->applyScissorRect(scissoringRect);
+                    }
+
+                    if (clearBeforeMask != StencilBits::none && !reuseCoverageClip) {
+                        if (scissoringRect || (knownZeroStencilBits & clearBeforeMask) != clearBeforeMask) {
+                            renderingContext->clearStencilMask(clearBeforeMask);
+                        }
                         stencilContentMask = static_cast<uint8_t>(stencilContentMask & ~clearBeforeMask);
                     }
 
-                    if (hasExplicitMask) {
+                    // A draw can write stencil. Only a subsequent full-viewport clear establishes known zero bits.
+                    knownZeroStencilBits = StencilBits::none;
+                    if (maskObjectBit != StencilBits::none && !reuseCoverageClip) {
                         auto maskWriteConfig = RenderPassConfig(passConfig.renderPassIndex, false, passConfig.renderTarget,
                                                                 StencilBits::none, StencilBits::none,
-                                                                StencilBits::geometryMask, StencilBits::geometryMask);
+                                                                maskObjectBit, maskObjectBit);
                         renderingContext->setupStencilWriteMask(maskWriteConfig.stencilWriteMask,
                                                                maskWriteConfig.stencilWriteReference);
                         maskObject->renderAsMask(renderingContext, maskWriteConfig, vpMatrixPointer,
                                                  identityMatrixPointer, origin, factor, isScreenSpaceCoords);
-                        stencilContentMask |= StencilBits::geometryMask;
+                        if (cacheCoverageClip) {
+                            cachedCoverageClip = maskObject;
+                            cachedCoverageClipScreenSpace = isScreenSpaceCoords;
+                        } else {
+                            stencilContentMask |= maskObjectBit;
+                        }
                     }
 
                     prepared = true;
@@ -114,13 +187,20 @@ void Renderer::drawFrame(const std::shared_ptr<RenderingContextInterface> &rende
 
                 const auto &graphicsObject = renderObject->getGraphicsObject();
                 const bool objectScreenSpaceCoords = renderObject->isScreenSpaceCoords();
-                const auto objectVpMatrixPointer = objectScreenSpaceCoords ? identityMatrixPointer : vpMatrixPointer;
+                auto objectVpMatrixPointer = objectScreenSpaceCoords ? identityMatrixPointer : vpMatrixPointer;
                 auto objectMMatrixPointer = identityMatrixPointer;
                 auto objectOrigin = objectScreenSpaceCoords ? zeroOrigin : origin;
+                if (auto renderObjectImpl = std::dynamic_pointer_cast<RenderObject>(renderObject)) {
+                    if (!objectScreenSpaceCoords && renderObjectImpl->hasCustomVpMatrix()) {
+                        objectVpMatrixPointer = renderObjectImpl->getCustomVpMatrixPointer();
+                    }
+                }
                 std::vector<float> mMatrix;
                 if (!objectScreenSpaceCoords && renderObject->hasCustomModelMatrix()) {
                     mMatrix = renderObject->getCustomModelMatrix();
-                    objectMMatrixPointer = (int64_t)mMatrix.data();
+                    if (mMatrix.size() == 16) {
+                        objectMMatrixPointer = (int64_t)mMatrix.data();
+                    }
                 }
 
                 if (writesStencil) {
@@ -143,21 +223,27 @@ void Renderer::drawFrame(const std::shared_ptr<RenderingContextInterface> &rende
                     }
                 } else {
                     auto readConfig = passConfig;
-                    if (readsStencil) {
-                        readConfig.stencilReadMask = stencilOptions.read.readMask;
-                        readConfig.stencilReadReference = stencilOptions.read.reference;
-                    } else if (hasExplicitMask) {
-                        readConfig.stencilReadMask = StencilBits::geometryMask;
-                        readConfig.stencilReadReference = StencilBits::geometryMask;
+                    if (hasMask) {
+                        readConfig.stencilReadMask = stencilOptions.read.readMask | maskObjectBit;
+                        readConfig.stencilReadReference = stencilOptions.read.reference | maskObjectBit;
+                    }
+                    if (coverage) {
+                        readConfig.stencilReadMask |= coverageBit;
+                        readConfig.stencilWriteMask = coverageBit;
                     }
                     graphicsObject->render(renderingContext, readConfig, objectVpMatrixPointer,
-                                           objectMMatrixPointer, objectOrigin, hasMask, factor, objectScreenSpaceCoords);
+                                           objectMMatrixPointer, objectOrigin, hasMask || coverage, factor, objectScreenSpaceCoords);
                 }
             }
 
-            if (prepared) {
-                if (usesStencil && clearAfterMask != StencilBits::none) {
+            // Clear shared stencil bits at the end of the group even if the final raster pass draws nothing.
+            const bool finishRasterClip = stencilOptions.rasterClip && (stencilContentMask & clearAfterMask) != 0;
+            if (prepared || finishRasterClip) {
+                if (clearAfterMask != StencilBits::none && !cacheCoverageClip) {
                     renderingContext->clearStencilMask(clearAfterMask);
+                    if (!scissoringRect) {
+                        knownZeroStencilBits |= clearAfterMask;
+                    }
                     stencilContentMask = static_cast<uint8_t>(stencilContentMask & ~clearAfterMask);
                 }
 
@@ -169,8 +255,13 @@ void Renderer::drawFrame(const std::shared_ptr<RenderingContextInterface> &rende
                     renderingContext->applyScissorRect(std::nullopt);
                 }
             }
+            if (prepared && depthTestTarget) {
+                renderingContext->setDepthTestTarget(nullptr);
+                knownZeroStencilBits = StencilBits::none;
+            }
         }
     }
+    clearCoverageClip();
     if (!target) {
         renderQueue.clear();
     }

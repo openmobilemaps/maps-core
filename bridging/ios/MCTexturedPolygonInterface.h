@@ -4,6 +4,7 @@
 #import "MCRenderingContextInterface.h"
 #import "MCSharedBytes.h"
 #import "MCTextureFilterType.h"
+#import "MCTextureProjection.h"
 #import "MCVec3D.h"
 #import <Foundation/Foundation.h>
 @protocol MCGraphicsObjectInterface;
@@ -17,6 +18,9 @@
              origin:(nonnull MCVec3D *)origin
                is3d:(BOOL)is3d;
 
+/** Set before set_vertices; defaults to linear. */
+- (void)setTextureProjection:(MCTextureProjection)projection;
+
 - (void)setSubdivisionFactor:(int32_t)factor;
 
 - (void)setMinMagFilter:(MCTextureFilterType)filterType;
@@ -24,9 +28,18 @@
 - (void)loadTexture:(nullable id<MCRenderingContextInterface>)context
       textureHolder:(nullable id<MCTextureHolderInterface>)textureHolder;
 
-- (void)loadDualTexture:(nullable id<MCRenderingContextInterface>)context
-          textureHolder:(nullable id<MCTextureHolderInterface>)textureHolder
-        elevationHolder:(nullable id<MCTextureHolderInterface>)elevationHolder;
+/** Explicit color + lookup binding for terrain-draped raster polygons. */
+- (void)loadTextures:(nullable id<MCRenderingContextInterface>)context
+       textureHolder:(nullable id<MCTextureHolderInterface>)textureHolder
+        lookupHolder:(nullable id<MCTextureHolderInterface>)lookupHolder;
+
+/**
+ * Drapes the object onto the terrain height field bound by the rendering context (3d only): its
+ * vertices are lifted by the field height minus heightOffset (render system units). Disabled
+ * objects stay on the sphere.
+ */
+- (void)setTerrainDisplacement:(BOOL)enabled
+                  heightOffset:(float)heightOffset;
 
 - (void)removeTexture;
 

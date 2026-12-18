@@ -16,6 +16,7 @@
 #include "LineGroup2dLayerObject.h"
 #include "ShaderLineStyle.h"
 #include "ShaderSimpleLineStyle.h"
+#include <array>
 
 class Tiled2dMapVectorLineTile
         : public Tiled2dMapVectorTile,
@@ -48,10 +49,17 @@ public:
 
     bool performClick(const Coord &coord) override;
 
+    void updateTerrainDisplacement(std::optional<bool> draped) override;
+    int32_t getTerrainMeshSegments() const override { return renderMeshSegments; }
+
 private:
-    void addLines(const std::vector<std::vector<std::vector<std::tuple<std::vector<Vec2D>, int>>>> &styleIdLinesVector);
+    void addLines(const std::vector<std::vector<std::vector<std::tuple<std::vector<Vec2D>, int>>>> &styleIdLinesVector,
+                  const std::vector<std::vector<std::vector<TileGeometryCache::Part>>> &geometryParts,
+                  double subdivision);
 
     void setupLines(const std::vector<std::shared_ptr<GraphicsObjectInterface>> &newLineGraphicsObjects);
+
+    void applyElevation();
 
     static const uint64_t maxNumLineVertices = std::numeric_limits<uint32_t>::max();
 
@@ -89,4 +97,17 @@ private:
 
     bool isSimpleLine;
     bool hasAnimatedLineStyles = false;
+    std::shared_ptr<Value> cachedGradientExpression;
+    std::unique_ptr<std::array<float, 256 * 4>> cachedGradient;
+    bool gradientInitialized = false;
+    double gradientZoom = 0;
+    int32_t gradientState = 0;
+
+    int32_t meshSegments = 0;
+    // Metadata for renderObjects, which can outlive the next mesh build.
+    int32_t renderMeshSegments = 0;
+    bool builtWithElevation = false;
+    void rebuildGeometry(const Tiled2dMapVectorTileDataVector &tileData);
+    Tiled2dMapVectorTileDataVector lastTileData;
+    std::optional<bool> terrainDisplacement;
 };

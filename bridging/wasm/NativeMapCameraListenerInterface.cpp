@@ -61,6 +61,36 @@ void NativeMapCameraListenerInterface::onCameraChange(const CppType& self, const
     }
 }
 
+void NativeMapCameraListenerInterface::JsProxy::onVisibleBoundsChanged(const ::RectCoord & visibleBounds,double zoom) {
+    auto ret = callMethod("onVisibleBoundsChanged", ::djinni_generated::NativeRectCoord::fromCpp(visibleBounds),
+                                                    ::djinni::F64::fromCpp(zoom));
+    checkError(ret);
+}
+
+void NativeMapCameraListenerInterface::JsProxy::onRotationChanged(float angle) {
+    auto ret = callMethod("onRotationChanged", ::djinni::F32::fromCpp(angle));
+    checkError(ret);
+}
+
+void NativeMapCameraListenerInterface::JsProxy::onMapInteraction() {
+    auto ret = callMethod("onMapInteraction");
+    checkError(ret);
+}
+
+void NativeMapCameraListenerInterface::JsProxy::onCameraChange(const std::vector<float> & viewMatrix,const std::vector<float> & projectionMatrix,const ::Vec3D & origin,float verticalFov,float horizontalFov,float width,float height,float focusPointAltitude,const ::Coord & focusPointPosition,float zoom) {
+    auto ret = callMethod("onCameraChange", ::djinni::List<::djinni::F32>::fromCpp(viewMatrix),
+                                            ::djinni::List<::djinni::F32>::fromCpp(projectionMatrix),
+                                            ::djinni_generated::NativeVec3D::fromCpp(origin),
+                                            ::djinni::F32::fromCpp(verticalFov),
+                                            ::djinni::F32::fromCpp(horizontalFov),
+                                            ::djinni::F32::fromCpp(width),
+                                            ::djinni::F32::fromCpp(height),
+                                            ::djinni::F32::fromCpp(focusPointAltitude),
+                                            ::djinni_generated::NativeCoord::fromCpp(focusPointPosition),
+                                            ::djinni::F32::fromCpp(zoom));
+    checkError(ret);
+}
+
 EMSCRIPTEN_BINDINGS(_map_camera_listener_interface) {
     em::class_<::MapCameraListenerInterface>("MapCameraListenerInterface")
         .smart_ptr<std::shared_ptr<::MapCameraListenerInterface>>("MapCameraListenerInterface")

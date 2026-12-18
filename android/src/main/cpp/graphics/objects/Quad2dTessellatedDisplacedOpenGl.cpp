@@ -9,53 +9,21 @@
  */
 
 #include "Quad2dTessellatedDisplacedOpenGl.h"
+#include "OpenGlContext.h"
 #include "TextureHolderInterface.h"
 
 Quad2dTessellatedDisplacedOpenGl::Quad2dTessellatedDisplacedOpenGl(
     const std::shared_ptr<::BaseShaderProgramOpenGl> &shader)
-    : Quad2dTessellatedOpenGl(shader) {}
+    : Quad2dTessellatedOpenGl(shader, true) {}
 
 bool Quad2dTessellatedDisplacedOpenGl::isReady() {
     return ready && (!usesTextureCoords || textureAttachment.isAttached());
 }
 
-void Quad2dTessellatedDisplacedOpenGl::render(const std::shared_ptr<::RenderingContextInterface> &context,
-                                              const ::RenderPassConfig &renderPass, int64_t vpMatrix, int64_t mMatrix,
-                                              const ::Vec3D &origin, bool isMasked,
-                                              double screenPixelAsRealMeterFactor, bool isScreenSpaceCoords) {
-    enableDepthTest();
-
-    Quad2dTessellatedOpenGl::render(context, renderPass, vpMatrix, mMatrix, origin, isMasked,
-                                    screenPixelAsRealMeterFactor, isScreenSpaceCoords);
-
-    disableDepthTest();
-}
-
-void Quad2dTessellatedDisplacedOpenGl::loadDualTexture(
-    const std::shared_ptr<::RenderingContextInterface> &context,
-    const std::shared_ptr<TextureHolderInterface> &textureHolder,
-    const std::shared_ptr<TextureHolderInterface> &elevationHolder) {
-    std::lock_guard<std::recursive_mutex> lock(dataMutex);
-
-
-    const bool newlyAttached = textureAttachment.attach(textureHolder);
-    if (newlyAttached) {
-        computeGeometry(true);
-
-        if (ready) {
-            prepareTextureCoordsGlData(program);
-        }
-    }
-
-    lookupTextureAttachment.clear();
-    elevationTexture.attach(elevationHolder);
-}
-
 void Quad2dTessellatedDisplacedOpenGl::loadTextures(
     const std::shared_ptr<::RenderingContextInterface> &context,
     const std::shared_ptr<TextureHolderInterface> &textureHolder,
-    const std::shared_ptr<TextureHolderInterface> &lookupHolder,
-    const std::shared_ptr<TextureHolderInterface> &elevationHolder) {
+    const std::shared_ptr<TextureHolderInterface> &lookupHolder) {
     std::lock_guard<std::recursive_mutex> lock(dataMutex);
 
     const bool newlyAttached = textureAttachment.attach(textureHolder);
@@ -68,16 +36,17 @@ void Quad2dTessellatedDisplacedOpenGl::loadTextures(
     }
 
     lookupTextureAttachment.attach(lookupHolder);
-    elevationTexture.attach(elevationHolder);
+}
+
+void Quad2dTessellatedDisplacedOpenGl::setTerrainDisplacement(bool enabled, float heightOffset) {
+    std::lock_guard<std::recursive_mutex> lock(dataMutex);
+    terrainDisplacementEnabled = enabled;
+    terrainDisplacementOffset = heightOffset;
 }
 
 int Quad2dTessellatedDisplacedOpenGl::getLookupTextureUnit() const {
-    // Elevation occupies texture unit 1 (elevationTextureSampler); keep the lookup sprite on a free unit.
-    return 2;
-}
-
-bool Quad2dTessellatedDisplacedOpenGl::disablesDepthTestBeforeRender() const {
-    return false;
+    // the height field levels start at BaseShaderProgramOpenGl::TERRAIN_FIELD_TEXTURE_UNIT
+    return 1;
 }
 
 void Quad2dTessellatedDisplacedOpenGl::pause() {
@@ -87,8 +56,6 @@ void Quad2dTessellatedDisplacedOpenGl::pause() {
 
     std::lock_guard<std::recursive_mutex> lock(dataMutex);
     Quad2dTessellatedOpenGl::pause();
-
-    elevationTexture.detach();
 }
 
 void Quad2dTessellatedDisplacedOpenGl::resume(const std::shared_ptr<::RenderingContextInterface> &context) {
@@ -98,40 +65,19 @@ void Quad2dTessellatedDisplacedOpenGl::resume(const std::shared_ptr<::RenderingC
 
     std::lock_guard<std::recursive_mutex> lock(dataMutex);
     Quad2dTessellatedOpenGl::resume(context);
-    elevationTexture.attach();
 }
 
 void Quad2dTessellatedDisplacedOpenGl::removeTexture() {
     std::lock_guard<std::recursive_mutex> lock(dataMutex);
-
-    elevationTexture.clear();
     Quad2dTessellatedOpenGl::removeTexture();
 }
 
 void Quad2dTessellatedDisplacedOpenGl::prepareGlData(int program) {
     Quad2dTessellatedOpenGl::prepareGlData(program);
-    elevationTextureUniformHandle = glGetUniformLocation(program, "elevationTextureSampler");
-    hasElevationTextureHandle = glGetUniformLocation(program, "uHasElevationTexture");
 }
 
-void Quad2dTessellatedDisplacedOpenGl::prepareTextureDraw(int program) {
-    Quad2dTessellatedOpenGl::prepareTextureDraw(program);
-
-    if (hasElevationTextureHandle >= 0) {
-        glUniform1i(hasElevationTextureHandle, elevationTexture.isAttached());
-    }
-
-    if (!elevationTexture.isAttached() || elevationTextureUniformHandle < 0) {
-        return;
-    }
-
-    glActiveTexture(GL_TEXTURE1);
-    glBindTexture(GL_TEXTURE_2D, elevationTexture.texture());
-    if (textureFilterType.has_value()) {
-        GLint filterParam = *textureFilterType == TextureFilterType::LINEAR ? GL_LINEAR : GL_NEAREST;
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, filterParam);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, filterParam);
-    }
-    glUniform1i(elevationTextureUniformHandle, 1);
-    glActiveTexture(GL_TEXTURE0);
+void Quad2dTessellatedDisplacedOpenGl::prepareDraw(const std::shared_ptr<::RenderingContextInterface> &context, int program) {
+    const auto glContext = std::static_pointer_cast<OpenGlContext>(context);
+    glContext->bindTerrainField(program, terrainDisplacementEnabled, terrainDisplacementOffset);
+    terrain.setDisplacementBound(glContext->terrainDisplacementBound(terrainDisplacementEnabled, terrainDisplacementOffset));
 }

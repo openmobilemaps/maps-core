@@ -4,9 +4,11 @@
 #pragma once
 
 #include "Coord.h"
+#include <memory>
 #include <optional>
 #include <vector>
 
+class MapCameraInterface;
 enum class MapCamera3dMode;
 struct Camera3dConfig;
 
@@ -18,15 +20,74 @@ public:
 
     virtual void setCameraConfig(const Camera3dConfig & config, std::optional<float> durationSeconds, std::optional<float> targetZoom, const std::optional<::Coord> & targetCoordinate) = 0;
 
+    /**
+     * Overrides the orbit lens with a vertical field of view in degrees, in [1, 120].
+     * Camera distance adapts to preserve zoom scale. The angle remains fixed across viewport
+     * aspect ratios and zoom levels; the legacy distant-globe lens policy is bypassed.
+     * Absent restores the default lens policy. Non-finite and out-of-range values are ignored.
+     * Survives camera-config changes. Pose and custom projection matrices retain their own optics.
+     */
+    virtual void setVerticalFieldOfView(std::optional<float> degrees) = 0;
+
+    virtual std::optional<float> getVerticalFieldOfView() = 0;
+
+    /**
+     * Limits the orbit camera pitch in degrees (0 = top-down, 90 = horizontal).
+     * Equal limits fix the pitch and implicitly disable the tilt gesture.
+     * No limits by default: camera-config pitch is preserved and tilt gestures are disabled.
+     * Pass two absent values to clear limits. A single absent bound, non-finite, reversed
+     * or out-of-range limits are ignored. Explicit limits survive camera-config changes.
+     * Pose cameras and custom view matrices are controlled externally and are not constrained.
+     */
+    virtual void setPitchLimits(std::optional<float> minPitchDegrees, std::optional<float> maxPitchDegrees) = 0;
+
+    virtual std::optional<float> getMinPitch() = 0;
+
+    virtual std::optional<float> getMaxPitch() = 0;
+
+    /** The effective orbit pitch after applying the limits, independent of pose/custom camera state. */
+    virtual float getPitch() = 0;
+
+    /**
+     * Sets a constant pitch within the configured limits, preserving the surface point
+     * at the viewport center. Missing terrain uses the ellipsoid; sky has no anchor.
+     * Does not change pose cameras, custom view matrices, or frozen cameras.
+     */
+    virtual void setPitch(float pitchDegrees) = 0;
+
+    /** True when pitch limits allow tilt and the camera is not frozen, pose or custom-view controlled. */
+    virtual bool isTiltGestureEnabled() = 0;
+
+    /**
+     * Applies a vertical gesture delta in logical points using shared sensitivity (0.2 degrees/point).
+     * Positive deltas decrease pitch. Preserves the terrain anchor and notifies interaction listeners.
+     * Disabled tilt and zero or non-finite deltas are ignored.
+     */
+    virtual void applyTiltGesture(float deltaPoints) = 0;
+
     virtual MapCamera3dMode getCameraMode() = 0;
 
     virtual void setCameraMode(MapCamera3dMode mode) = 0;
 
     virtual bool isPoseCameraActive() = 0;
 
-    virtual void setPoseCamera(const ::Coord & position, float yawDegrees, float pitchDegrees, float rollDegrees, float verticalFovDegrees, float nearPlaneMeters, float farPlaneMeters) = 0;
+    /** Near/far depth range is derived automatically from the camera and terrain envelope. */
+    virtual void setPoseCamera(const ::Coord & position, float yawDegrees, float pitchDegrees, float rollDegrees, float verticalFovDegrees) = 0;
+
+    /**
+     * Atomically updates the pose and an already MapSDK-compatible 4x4 projection matrix.
+     * The matrix must use the active backend's clip-space depth convention.
+     * Projection supplies calibrated optics; its depth row is replaced automatically.
+     */
+    virtual void setPoseCameraWithProjection(const ::Coord & position, float yawDegrees, float pitchDegrees, float rollDegrees, float verticalFovDegrees, const std::vector<float> & projectionMatrix) = 0;
 
     virtual void clearPoseCamera() = 0;
+
+    /**
+     * the pose position last passed to set_pose_camera, adjusted (if a terrain elevation
+     * provider is set) so it never sits below the terrain surface; nullopt outside pose mode
+     */
+    virtual std::optional<::Coord> getPoseCameraPosition() = 0;
 
     virtual void setCustomViewMatrix(const std::vector<float> & viewMatrix) = 0;
 
@@ -35,4 +96,6 @@ public:
     virtual void setCustomProjectionMatrix(const std::vector<float> & projectionMatrix) = 0;
 
     virtual void clearCustomProjectionMatrix() = 0;
+
+    virtual /*not-null*/ std::shared_ptr<MapCameraInterface> asMapCameraInterface() = 0;
 };

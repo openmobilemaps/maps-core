@@ -20,6 +20,12 @@ texture_loader_result = record {
     etag: optional<string>;
     status: loader_status;
     error_code: optional<string>;
+    refresh: optional<texture_loader_result_future_interface>;
+}
+
+# Future wrapped in an interface to keep result copyable
+texture_loader_result_future_interface = interface +c +j +o {
+    get(): future<texture_loader_result>;
 }
 
 data_loader_result = record {
@@ -27,15 +33,22 @@ data_loader_result = record {
     etag: optional<string>;
     status: loader_status;
     error_code: optional<string>;
+    refresh: optional<data_loader_result_future_interface>;
+}
+
+data_loader_result_future_interface = interface +c +j +o {
+    get(): future<data_loader_result>;
 }
 
 loader_interface = interface +c +j +o {
-    load_texture(url: string, etag: optional<string>): texture_loader_result;
+    load_texture(url: string, etag: optional<string>, generate_mipmaps: bool, premultiply_alpha: bool): texture_loader_result;
     load_data(url: string, etag: optional<string>): data_loader_result;
     
-    load_texture_async(url: string, etag: optional<string>): future<texture_loader_result>;
+    load_texture_async(url: string, etag: optional<string>, generate_mipmaps: bool, premultiply_alpha: bool): future<texture_loader_result>;
     load_data_async(url: string, etag: optional<string>): future<data_loader_result>;
     
+    has_cached(url: string): optional<bool>;
+
     cancel(url: string);
 }
 

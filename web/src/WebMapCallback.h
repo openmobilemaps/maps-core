@@ -1,3 +1,4 @@
+#pragma once
 #include "MapCallbackInterface.h"
 #include "WebMapCallbackInterface.h"
 

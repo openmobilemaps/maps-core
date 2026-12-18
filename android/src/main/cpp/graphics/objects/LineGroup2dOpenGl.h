@@ -11,6 +11,8 @@
 #pragma once
 
 #include "BaseGraphicsObjectOpenGl.h"
+#include "IndexedGeometryOpenGl.h"
+#include "LineVertex.h"
 #include "GraphicsObjectInterface.h"
 #include "LineGroup2dInterface.h"
 #include "OpenGlContext.h"
@@ -18,6 +20,7 @@
 #include "RenderLineDescription.h"
 #include "ShaderProgramInterface.h"
 #include "BaseShaderProgramOpenGl.h"
+#include "TextureAttachment.h"
 #include "opengl_wrapper.h"
 #include <mutex>
 
@@ -31,7 +34,16 @@ class LineGroup2dOpenGl : public BaseGraphicsObjectOpenGl,
 
     // LineGroup2dInterface
 
+    std::shared_ptr<IndexedGeometryInterface> getGeometry() override;
+    void setGeometry(const std::shared_ptr<IndexedGeometryInterface> &geometry) override;
+    void pause() override;
+
+
     virtual void setLines(const ::OwnedBytes & lines, const ::OwnedBytes & indices, const Vec3D &origin, bool is3d) override;
+
+    virtual void setTerrainDisplacement(bool enabled, float heightOffset) override;
+
+    void setTerrainDraped(bool draped) override;
 
     virtual std::shared_ptr<GraphicsObjectInterface> asGraphicsObject() override;
 
@@ -64,6 +76,14 @@ protected:
     int lineOriginHandle;
     int scaleFactorHandle;
 
+    int terrainDrapedHandle = -1;
+    bool terrainDraped = false;
+    // Unconfigured native geometry keeps its explicit coordinate heights.
+    std::optional<bool> terrainDisplacementEnabled;
+    float terrainDisplacementOffset = 0.0f;
+    int viewportSizeHandle = -1;
+    int isPassMaskedHandle = -1;
+
     int positionHandle = -1;
     int extrudeHandle = -1;
     int lengthPrefixHandle = -1;
@@ -72,12 +92,12 @@ protected:
 
     GLuint vao;
     GLuint vertexAttribBuffer = -1;
-    size_t lineAttributesSize;
-    std::unique_ptr<GLfloat> lineAttributes;
     GLuint indexBuffer = -1;
     size_t indexBufferSize;
-    size_t lineIndicesSize;
-    std::unique_ptr<GLuint> lineIndices;
+    std::shared_ptr<IndexedGeometryOpenGl> geometry;
+    std::shared_ptr<IndexedGeometryOpenGl> boundGeometry;
+    bool simple = false;
+    GLenum indexType = GL_UNSIGNED_INT;
     bool glDataBuffersGenerated = false;
     Vec3D lineOrigin = Vec3D(0.0, 0.0, 0.0);
 

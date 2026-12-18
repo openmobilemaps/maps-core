@@ -3,6 +3,8 @@
 
 #pragma once
 
+#include "TextureHolderInterface.h"
+#include "Vec2I.h"
 #include <memory>
 #include <optional>
 
@@ -13,4 +15,16 @@ public:
     virtual ~RenderTargetInterface() = default;
 
     virtual /*nullable*/ std::shared_ptr<OpenGlRenderTargetInterface> asGlRenderTargetInterface() = 0;
+
+    /** Opt-in retained target. Existing targets redraw on every frame by default. */
+    virtual void setCached(bool cached) = 0;
+
+    virtual void invalidate() = 0;
+
+    virtual bool needsRender() = 0;
+
+    virtual void didRender() = 0;
+
+    /** Graphics-thread only; allocates/resizes a retained target and exposes its color texture. */
+    virtual /*nullable*/ std::shared_ptr<::TextureHolderInterface> getTexture(const ::Vec2I & size) = 0;
 };

@@ -5,23 +5,29 @@
 
 #include "DataRef.hpp"
 #include "LoaderStatus.h"
+#include <memory>
 #include <optional>
 #include <string>
 #include <utility>
+
+class DataLoaderResultFutureInterface;
 
 struct DataLoaderResult final {
     std::optional<::djinni::DataRef> data;
     std::optional<std::string> etag;
     LoaderStatus status;
     std::optional<std::string> errorCode;
+    /*nullable*/ std::shared_ptr<DataLoaderResultFutureInterface> refresh;
 
     DataLoaderResult(std::optional<::djinni::DataRef> data_,
                      std::optional<std::string> etag_,
                      LoaderStatus status_,
-                     std::optional<std::string> errorCode_)
+                     std::optional<std::string> errorCode_,
+                     /*nullable*/ std::shared_ptr<DataLoaderResultFutureInterface> refresh_)
     : data(std::move(data_))
     , etag(std::move(etag_))
     , status(std::move(status_))
     , errorCode(std::move(errorCode_))
+    , refresh(std::move(refresh_))
     {}
 };

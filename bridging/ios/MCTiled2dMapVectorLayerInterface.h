@@ -5,8 +5,9 @@
 #import "MCFontLoaderInterface.h"
 #import "MCLayerInterface.h"
 #import "MCLoaderInterface.h"
+#import "MCRasterRenderingInterface.h"
 #import "MCTiled2dMapReadyStateListener.h"
-#import "MCTiled2dMapZoomInfo.h"
+#import "MCTiled2dMapZoomInfoOverrides.h"
 #import "MCVectorLayerFeatureCoordInfo.h"
 #import "MCVectorLayerFeatureInfoValue.h"
 #import <Foundation/Foundation.h>
@@ -31,9 +32,10 @@
  * @param    styleJson  Optional string to specify a url to a style json or a style json string itself (see parameter "localStyleJson")
  * @param    localStyleJson  Optional flag to indicate whether parameter "styleJson" is local style json string or the url to a style json. Default is false.
  * @param    loaders Mandatory list of data loaders, which are used in the provided order
- * @param    fontLoader Mandatory interface to load font data
+ * @param    fontLoader Optional interface to load font data locally, tried before falling back
+ *           to the style's remote `glyphs` URL (if any is set) for a font it can't resolve
  * @param    localDataProvider When provided, the vector layer loads the style json, geojsons and the sprite infos via this interface
- * @param    customZoomInfo    Optionally specify a custom zoom info
+ * @param    zoomInfoOverrides    Optionally specify a zoom info overrides
  * @param    symbolDelegate Optional texture provider, when layers in the style use the flag "icon-image-custom-provider"
  * @return   the interface to the newly configured layer
  */
@@ -43,9 +45,13 @@
                                                         loaders:(nonnull NSArray<id<MCLoaderInterface>> *)loaders
                                                      fontLoader:(nullable id<MCFontLoaderInterface>)fontLoader
                                               localDataProvider:(nullable id<MCTiled2dMapVectorLayerLocalDataProviderInterface>)localDataProvider
-                                                 customZoomInfo:(nullable MCTiled2dMapZoomInfo *)customZoomInfo
+                                              zoomInfoOverrides:(nullable MCTiled2dMapZoomInfoOverrides *)zoomInfoOverrides
                                                  symbolDelegate:(nullable id<MCTiled2dMapVectorLayerSymbolDelegateInterface>)symbolDelegate
                                                 sourceUrlParams:(nullable NSDictionary<NSString *, NSString *> *)sourceUrlParams;
+
+/** Configure a raster style sublayer by its style layer id before attachment. */
+- (void)setRasterRendering:(nonnull NSString *)layerIdentifier
+                 rendering:(nullable MCRasterRenderingInterface *)rendering;
 
 - (void)setSelectionDelegate:(nullable id<MCTiled2dMapVectorLayerSelectionCallbackInterface>)selectionDelegate;
 
@@ -75,6 +81,14 @@
 
 - (void)reloadLocalDataSource:(nonnull NSString *)sourceName
                       geoJson:(nonnull NSString *)geoJson;
+
+/**
+ * Replace a local source with Geobuf bytes. May be called before the style loads;
+ * the latest local update for each source wins across both formats.
+ * Malformed data leaves the current geometry unchanged.
+ */
+- (void)reloadLocalGeobufDataSource:(nonnull NSString *)sourceName
+                               data:(nonnull NSData *)data;
 
 - (void)performClick:(nonnull MCCoord *)coord;
 

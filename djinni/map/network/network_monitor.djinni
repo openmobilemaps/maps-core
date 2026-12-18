@@ -1,0 +1,19 @@
+# Read-only connectivity provider, implemented by the platform monitor.
+# Connectivity is a hint; never gate cached/local loads on it.
+network_monitor_interface = interface +c +j +o +w {
+    # Thread-safe snapshot. An absent bool means not yet known.
+    get_is_connected(): optional<bool>;
+
+    # Thread-safe registration. Delivers a snapshot, then observed state changes.
+    # Delivery may be asynchronous and rapid changes may be coalesced. Calls to
+    # each listener are serialized; listeners must return promptly without throwing.
+    # Returns an independent subscription ID, retained until removed.
+    add_listener(listener: network_monitor_listener): i64;
+
+    # Thread-safe removal. An already executing callback may finish.
+    remove_listener(subscription_id: i64);
+}
+
+network_monitor_listener = interface +c +j +o +w {
+    on_network_changed(is_connected: optional<bool>);
+}

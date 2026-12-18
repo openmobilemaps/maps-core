@@ -9,8 +9,14 @@
  */
 
 #include "Polygon2dOpenGl.h"
+#include "ColorShaderOpenGl.h"
 #include "OpenGlHelper.h"
 #include <cstring>
+
+namespace {
+constexpr GLsizei positionStride = 3 * sizeof(GLfloat);
+constexpr GLsizei positionWithClipWStride = 4 * sizeof(GLfloat);
+}
 
 Polygon2dOpenGl::Polygon2dOpenGl(const std::shared_ptr<::BaseShaderProgramOpenGl> &shader)
     : shaderProgram(shader) {}
@@ -23,13 +29,27 @@ bool Polygon2dOpenGl::isReady() { return ready; }
 
 void Polygon2dOpenGl::setSubdivisionFactor(int32_t factor) {}
 
+void Polygon2dOpenGl::setScreenSpaceDepthTestEnabled(bool enabled) {
+    std::lock_guard<std::recursive_mutex> lock(dataMutex);
+    screenSpaceDepthTestEnabled = enabled;
+}
+
 void Polygon2dOpenGl::setVertices(const ::SharedBytes & vertices_, const ::SharedBytes & indices_, const ::Vec3D & origin, bool is3d) {
     std::lock_guard<std::recursive_mutex> lock(dataMutex);
     ready = false;
     dataReady = false;
 
+    if (vertices_.bytesPerElement == sizeof(GLfloat)) {
+        vertexStride = positionStride;
+    } else if (vertices_.bytesPerElement == positionWithClipWStride) {
+        vertexStride = positionWithClipWStride;
+    } else {
+        return;
+    }
+
     indices.resize(indices_.elementCount);
-    vertices.resize(vertices_.elementCount);
+    const auto vertexByteCount = static_cast<size_t>(vertices_.elementCount) * vertices_.bytesPerElement;
+    vertices.resize(vertexByteCount / sizeof(GLfloat));
     polygonOrigin = origin;
 
     if (indices_.elementCount > 0) {
@@ -37,8 +57,7 @@ void Polygon2dOpenGl::setVertices(const ::SharedBytes & vertices_, const ::Share
     }
 
     if (vertices_.elementCount > 0) {
-        std::memcpy(vertices.data(), (void *)vertices_.address,
-                    vertices_.elementCount * vertices_.bytesPerElement);
+        std::memcpy(vertices.data(), (void *)vertices_.address, vertexByteCount);
     }
 
     dataReady = true;
@@ -78,7 +97,17 @@ void Polygon2dOpenGl::prepareGlData(int program) {
     glBufferData(GL_ARRAY_BUFFER, sizeof(GLfloat) * vertices.size(), &vertices[0], GL_STATIC_DRAW);
 
     glEnableVertexAttribArray(positionHandle);
-    glVertexAttribPointer(positionHandle, 3, GL_FLOAT, false, 0, nullptr);
+    glVertexAttribPointer(positionHandle, 3, GL_FLOAT, false, vertexStride, nullptr);
+
+    if (positionHandle == ColorShaderOpenGl::positionAttributeLocation) {
+        if (vertexStride == positionWithClipWStride) {
+            glEnableVertexAttribArray(ColorShaderOpenGl::clipWAttributeLocation);
+            glVertexAttribPointer(ColorShaderOpenGl::clipWAttributeLocation, 1, GL_FLOAT, false, vertexStride,
+                                  reinterpret_cast<const void *>(positionStride));
+        } else {
+            glDisableVertexAttribArray(ColorShaderOpenGl::clipWAttributeLocation);
+        }
+    }
 
     glBindBuffer(GL_ARRAY_BUFFER, 0);
 
@@ -129,48 +158,47 @@ void Polygon2dOpenGl::render(const std::shared_ptr<::RenderingContextInterface> 
 
     std::shared_ptr<OpenGlContext> openGlContext = std::static_pointer_cast<OpenGlContext>(context);
 
-    GLuint stencilMask = 0;
-    GLuint validTarget = 0;
-    GLenum zpass = GL_KEEP;
-    if (isMasked) {
-        if (renderPass.stencilReadMask != 0) {
-            stencilMask = static_cast<GLuint>(renderPass.stencilReadMask);
-            validTarget = static_cast<GLuint>(renderPass.stencilReadReference);
-        } else {
-            stencilMask += 128;
-            validTarget = isMaskInversed ? 0 : 128;
-        }
-    }
-    if (renderPass.isPassMasked) {
-        stencilMask |= 127;
-        zpass = GL_INCR;
-    }
-
-    if (stencilMask != 0) {
-        glStencilMask(0xFF);
-        glStencilFunc(GL_EQUAL, validTarget, stencilMask);
-        glStencilOp(GL_KEEP, GL_KEEP, zpass);
-    }
+    applyMaskStencilState(isMasked, renderPass, isMaskInversed);
 
     glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
 
-    drawPolygon(openGlContext, program, vpMatrix, mMatrix, origin, isScreenSpaceCoords);
+    const bool readsScreenDepth = screenSpaceDepthTestEnabled && isScreenSpaceCoords && !isMasked && !renderPass.isPassMasked;
+    const GLuint externalDepthTexture = readsScreenDepth ? openGlContext->getExternalDepthTexture() : 0;
+    const bool usesFramebufferDepth = readsScreenDepth && externalDepthTexture == 0;
+    if (usesFramebufferDepth) {
+        enableElevationDepthTest();
+    }
+    drawPolygon(openGlContext, mMatrix, origin, isScreenSpaceCoords, externalDepthTexture);
+    if (usesFramebufferDepth) {
+        disableDepthTest();
+    }
 }
 
-void Polygon2dOpenGl::drawPolygon(const std::shared_ptr<::RenderingContextInterface> &context, int program, int64_t vpMatrix,
-                                  int64_t mMatrix, const Vec3D &origin, bool isScreenSpaceCoords) {
+void Polygon2dOpenGl::drawPolygon(const std::shared_ptr<::RenderingContextInterface> &context, int64_t mMatrix,
+                                  const Vec3D &origin, bool isScreenSpaceCoords, GLuint externalDepthTexture) {
     std::lock_guard<std::recursive_mutex> lock(dataMutex);
-    // Add program to OpenGL environment
-    glUseProgram(program);
-    glBindVertexArray(vao);
-
-    shaderProgram->preRender(context, isScreenSpaceCoords);
-
-    if(shaderProgram->usesModelMatrix()) {
-        glUniformMatrix4fv(mMatrixHandle, 1, false, (GLfloat *) mMatrix);
+    auto *externalDepthShader = externalDepthTexture ? dynamic_cast<ColorShaderOpenGl *>(shaderProgram.get()) : nullptr;
+    if (externalDepthTexture != 0 && (!externalDepthShader || vertexStride != positionWithClipWStride ||
+                                      positionHandle != ColorShaderOpenGl::positionAttributeLocation)) {
+        return;
     }
 
-    glUniform4f(originOffsetHandle, polygonOrigin.x - origin.x, polygonOrigin.y - origin.y, polygonOrigin.z - origin.z, 0.0);
+    glBindVertexArray(vao);
+    GLint drawProgram = program;
+    if (externalDepthShader) {
+        drawProgram = externalDepthShader->useExternalDepthProgram(context, externalDepthTexture);
+    } else {
+        glUseProgram(drawProgram);
+        shaderProgram->preRender(context, isScreenSpaceCoords);
+    }
+
+    if (shaderProgram->usesModelMatrix()) {
+        const GLint modelMatrix = externalDepthShader ? glGetUniformLocation(drawProgram, "umMatrix") : mMatrixHandle;
+        glUniformMatrix4fv(modelMatrix, 1, false, (GLfloat *) mMatrix);
+    }
+
+    const GLint originOffset = externalDepthShader ? glGetUniformLocation(drawProgram, "uOriginOffset") : originOffsetHandle;
+    glUniform4f(originOffset, polygonOrigin.x - origin.x, polygonOrigin.y - origin.y, polygonOrigin.z - origin.z, 0.0);
 
     // Draw the triangle
     glDrawElements(GL_TRIANGLES, (unsigned short)indices.size(), GL_UNSIGNED_SHORT, nullptr);
@@ -192,7 +220,7 @@ void Polygon2dOpenGl::renderAsMask(const std::shared_ptr<::RenderingContextInter
     std::shared_ptr<OpenGlContext> openGlContext = std::static_pointer_cast<OpenGlContext>(context);
 
     glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
-    drawPolygon(openGlContext, program, vpMatrix, mMatrix, origin, isScreenSpaceCoords);
+    drawPolygon(openGlContext, mMatrix, origin, isScreenSpaceCoords);
     glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
 }
 

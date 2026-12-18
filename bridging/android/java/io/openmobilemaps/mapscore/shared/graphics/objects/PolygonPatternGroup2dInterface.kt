@@ -8,6 +8,10 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 abstract class PolygonPatternGroup2dInterface {
 
+    abstract fun getGeometry(): IndexedGeometryInterface?
+
+    abstract fun setGeometry(geometry: IndexedGeometryInterface)
+
     abstract fun setVertices(vertices: io.openmobilemaps.mapscore.shared.graphics.common.SharedBytes, indices: io.openmobilemaps.mapscore.shared.graphics.common.SharedBytes, origin: io.openmobilemaps.mapscore.shared.graphics.common.Vec3D)
 
     abstract fun setOpacities(values: io.openmobilemaps.mapscore.shared.graphics.common.SharedBytes)
@@ -22,6 +26,13 @@ abstract class PolygonPatternGroup2dInterface {
     abstract fun loadTexture(context: io.openmobilemaps.mapscore.shared.graphics.RenderingContextInterface, textureHolder: TextureHolderInterface)
 
     abstract fun removeTexture()
+
+    /**
+     * Drapes the object onto the terrain height field bound by the rendering context (3d only): its
+     * vertices are lifted by the field height minus heightOffset (render system units). Disabled
+     * objects stay on the sphere.
+     */
+    abstract fun setTerrainDisplacement(enabled: Boolean, heightOffset: Float)
 
     abstract fun asGraphicsObject(): GraphicsObjectInterface
 
@@ -39,6 +50,18 @@ abstract class PolygonPatternGroup2dInterface {
             @JvmStatic
             external fun nativeDestroy(nativeRef: Long)
         }
+
+        override fun getGeometry(): IndexedGeometryInterface? {
+            assert(!this.destroyed.get()) { error("trying to use a destroyed object") }
+            return native_getGeometry(this.nativeRef)
+        }
+        private external fun native_getGeometry(_nativeRef: Long): IndexedGeometryInterface?
+
+        override fun setGeometry(geometry: IndexedGeometryInterface) {
+            assert(!this.destroyed.get()) { error("trying to use a destroyed object") }
+            native_setGeometry(this.nativeRef, geometry)
+        }
+        private external fun native_setGeometry(_nativeRef: Long, geometry: IndexedGeometryInterface)
 
         override fun setVertices(vertices: io.openmobilemaps.mapscore.shared.graphics.common.SharedBytes, indices: io.openmobilemaps.mapscore.shared.graphics.common.SharedBytes, origin: io.openmobilemaps.mapscore.shared.graphics.common.Vec3D) {
             assert(!this.destroyed.get()) { error("trying to use a destroyed object") }
@@ -81,6 +104,12 @@ abstract class PolygonPatternGroup2dInterface {
             native_removeTexture(this.nativeRef)
         }
         private external fun native_removeTexture(_nativeRef: Long)
+
+        override fun setTerrainDisplacement(enabled: Boolean, heightOffset: Float) {
+            assert(!this.destroyed.get()) { error("trying to use a destroyed object") }
+            native_setTerrainDisplacement(this.nativeRef, enabled, heightOffset)
+        }
+        private external fun native_setTerrainDisplacement(_nativeRef: Long, enabled: Boolean, heightOffset: Float)
 
         override fun asGraphicsObject(): GraphicsObjectInterface {
             assert(!this.destroyed.get()) { error("trying to use a destroyed object") }

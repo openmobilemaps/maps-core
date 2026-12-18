@@ -22,6 +22,11 @@ void NativeErrorManagerListener::onTiledLayerErrorStateChanged(const CppType& se
     }
 }
 
+void NativeErrorManagerListener::JsProxy::onTiledLayerErrorStateChanged(const std::vector<::TiledLayerError> & errors) {
+    auto ret = callMethod("onTiledLayerErrorStateChanged", ::djinni::List<::djinni_generated::NativeTiledLayerError>::fromCpp(errors));
+    checkError(ret);
+}
+
 EMSCRIPTEN_BINDINGS(_error_manager_listener) {
     em::class_<::ErrorManagerListener>("ErrorManagerListener")
         .smart_ptr<std::shared_ptr<::ErrorManagerListener>>("ErrorManagerListener")

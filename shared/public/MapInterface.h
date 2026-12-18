@@ -6,12 +6,14 @@
 #include "Color.h"
 #include "CoordinateConversionHelperInterface.h"
 #include "GraphicsObjectFactoryInterface.h"
+#include "NetworkMonitorInterface.h"
 #include "PerformanceLoggerInterface.h"
 #include "RectCoord.h"
 #include "RenderTargetInterface.h"
 #include "RenderingContextInterface.h"
 #include "SchedulerInterface.h"
 #include "ShaderFactoryInterface.h"
+#include "TerrainSourceInterface.h"
 #include "TouchHandlerInterface.h"
 #include "Vec2I.h"
 #include <cstdint>
@@ -42,11 +44,25 @@ public:
 
     virtual /*not-null*/ std::shared_ptr<::SchedulerInterface> getScheduler() = 0;
 
+    /**
+     * Shared with all layers. Reconnection retries attached layers using force_reload.
+     * Null disables automatic reconnect handling; normal request retries continue.
+     */
+    virtual void setNetworkMonitor(const /*nullable*/ std::shared_ptr<::NetworkMonitorInterface> & monitor) = 0;
+
+    virtual /*nullable*/ std::shared_ptr<::NetworkMonitorInterface> getNetworkMonitor() = 0;
+
     virtual /*not-null*/ std::shared_ptr<::RenderingContextInterface> getRenderingContext() = 0;
 
     virtual MapConfig getMapConfig() = 0;
 
     virtual /*not-null*/ std::shared_ptr<::CoordinateConversionHelperInterface> getCoordinateConverterHelper() = 0;
+
+    /**
+     * An explicit source overrides style terrain. Clearing it restores the selected style terrain.
+     * Non-null sources require a 3D map. Attachment and replacement run on the graphics thread.
+     */
+    virtual void setTerrainSource(const /*nullable*/ std::shared_ptr<::TerrainSourceInterface> & source) = 0;
 
     virtual void setCamera(const /*not-null*/ std::shared_ptr<MapCameraInterface> & camera) = 0;
 
@@ -63,6 +79,13 @@ public:
     virtual std::vector</*not-null*/ std::shared_ptr<LayerInterface>> getLayers() = 0;
 
     virtual std::vector</*not-null*/ std::shared_ptr<IndexedLayerInterface>> getLayersIndexed() = 0;
+
+    /**
+     * Observe readiness of all attached layers, including explicit map terrain.
+     * Reports the initial state and changes after normal preparation, on the rendering thread.
+     * Does not keep the map rendering while loading. Null disables readiness checks.
+     */
+    virtual void setReadyStateListener(const /*nullable*/ std::shared_ptr<MapReadyCallbackInterface> & listener) = 0;
 
     virtual void addLayer(const /*not-null*/ std::shared_ptr<LayerInterface> & layer) = 0;
 

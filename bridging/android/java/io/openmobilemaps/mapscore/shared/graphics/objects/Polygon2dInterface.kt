@@ -8,9 +8,22 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 abstract class Polygon2dInterface {
 
+    /**
+     * Read-only depth testing for unmasked screen-space draws. Disabled by default.
+     * Does not affect world-space polygons or mask draws, and never writes depth.
+     */
+    abstract fun setScreenSpaceDepthTestEnabled(enabled: Boolean)
+
     abstract fun setVertices(vertices: io.openmobilemaps.mapscore.shared.graphics.common.SharedBytes, indices: io.openmobilemaps.mapscore.shared.graphics.common.SharedBytes, origin: io.openmobilemaps.mapscore.shared.graphics.common.Vec3D, is3d: Boolean)
 
     abstract fun setSubdivisionFactor(factor: Int)
+
+    /**
+     * Drapes the object onto the terrain height field bound by the rendering context (3d only): its
+     * vertices are lifted by the field height minus heightOffset (render system units). Disabled
+     * objects stay on the sphere.
+     */
+    abstract fun setTerrainDisplacement(enabled: Boolean, heightOffset: Float)
 
     abstract fun asGraphicsObject(): GraphicsObjectInterface
 
@@ -31,6 +44,12 @@ abstract class Polygon2dInterface {
             external fun nativeDestroy(nativeRef: Long)
         }
 
+        override fun setScreenSpaceDepthTestEnabled(enabled: Boolean) {
+            assert(!this.destroyed.get()) { error("trying to use a destroyed object") }
+            native_setScreenSpaceDepthTestEnabled(this.nativeRef, enabled)
+        }
+        private external fun native_setScreenSpaceDepthTestEnabled(_nativeRef: Long, enabled: Boolean)
+
         override fun setVertices(vertices: io.openmobilemaps.mapscore.shared.graphics.common.SharedBytes, indices: io.openmobilemaps.mapscore.shared.graphics.common.SharedBytes, origin: io.openmobilemaps.mapscore.shared.graphics.common.Vec3D, is3d: Boolean) {
             assert(!this.destroyed.get()) { error("trying to use a destroyed object") }
             native_setVertices(this.nativeRef, vertices, indices, origin, is3d)
@@ -42,6 +61,12 @@ abstract class Polygon2dInterface {
             native_setSubdivisionFactor(this.nativeRef, factor)
         }
         private external fun native_setSubdivisionFactor(_nativeRef: Long, factor: Int)
+
+        override fun setTerrainDisplacement(enabled: Boolean, heightOffset: Float) {
+            assert(!this.destroyed.get()) { error("trying to use a destroyed object") }
+            native_setTerrainDisplacement(this.nativeRef, enabled, heightOffset)
+        }
+        private external fun native_setTerrainDisplacement(_nativeRef: Long, enabled: Boolean, heightOffset: Float)
 
         override fun asGraphicsObject(): GraphicsObjectInterface {
             assert(!this.destroyed.get()) { error("trying to use a destroyed object") }

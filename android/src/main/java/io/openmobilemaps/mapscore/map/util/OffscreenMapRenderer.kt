@@ -10,7 +10,7 @@ import io.openmobilemaps.mapscore.shared.map.coordinates.CoordinateConversionHel
 import io.openmobilemaps.mapscore.shared.map.scheduling.TaskInterface
 import io.openmobilemaps.mapscore.shared.map.scheduling.ThreadPoolScheduler
 import kotlinx.coroutines.CoroutineScope
-import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 import javax.microedition.khronos.egl.EGLConfig
 import javax.microedition.khronos.opengles.GL10
 
@@ -23,17 +23,19 @@ open class OffscreenMapRenderer(val sizePx: Vec2I, val density: Float = 72f) : G
 	var mapInterface: MapInterface? = null
 		private set
 
-	private var saveFrame: AtomicInteger? = null
-	private var saveFrameSpec: SaveFrameSpec? = null
-	private var saveFrameCallback: SaveFrameCallback? = null
+	private class FrameCapture(val spec: SaveFrameSpec, val callback: SaveFrameCallback) {
+		var framesRemaining = spec.frameCountdown
+	}
 
-	open fun setupMap(coroutineScope: CoroutineScope, mapConfig: MapConfig, useMSAA: Boolean = false) {
+	private val pendingCapture = AtomicReference<FrameCapture?>()
+
+	open fun setupMap(coroutineScope: CoroutineScope, mapConfig: MapConfig, useMSAA: Boolean = false, is3D: Boolean = false) {
 		val scheduler = ThreadPoolScheduler.create()
 		val mapInterface = MapInterface.createWithOpenGl(
 			mapConfig,
 			scheduler,
 			density,
-			false
+			is3D,
 		)
 		mapInterface.setCallbackHandler(object : MapCallbackInterface() {
 			override fun invalidate() {
@@ -91,15 +93,20 @@ open class OffscreenMapRenderer(val sizePx: Vec2I, val density: Float = 72f) : G
 	}
 
 	override fun onDrawFrame(gl: GL10?) {
-		val saveNextFrame = saveFrame?.decrementAndGet()?.let { it < 0 }
+		val capture = pendingCapture.get()
+		val saveNextFrame = capture != null && --capture.framesRemaining < 0
 		mapInterface?.apply {
 			prepare()
 
 			getRenderingContext().let { context ->
 				context.getOffscreenRenderTargets().forEach { renderTarget ->
+					if (!renderTarget.needsRender()) return@forEach
 					val openGlRenderTarget = renderTarget.asGlRenderTargetInterface() ?: return@forEach
+					// Allocation failure leaves the target dirty for the next requested frame.
+					if (renderTarget.getTexture(context.getViewportSize()) == null) return@forEach
 					openGlRenderTarget.bindFramebuffer(context)
 					drawOffscreenFrame(renderTarget)
+					renderTarget.didRender()
 					openGlRenderTarget.unbindFramebuffer()
 				}
 			}
@@ -107,10 +114,12 @@ open class OffscreenMapRenderer(val sizePx: Vec2I, val density: Float = 72f) : G
 			compute()
 			drawFrame()
 		}
-		saveNextFrame?.let {
+		if (capture != null) {
 			if (saveNextFrame) {
-				saveFrame()
-			} else {
+				if (pendingCapture.compareAndSet(capture, null)) {
+					SaveFrameUtil.saveCurrentFrame(sizePx, capture.spec, capture.callback)
+				}
+			} else if (pendingCapture.get() === capture) {
 				glThread?.requestRender()
 			}
 		}
@@ -125,6 +134,7 @@ open class OffscreenMapRenderer(val sizePx: Vec2I, val density: Float = 72f) : G
 	}
 
 	fun destroy() {
+		pendingCapture.set(null)
 		mapInterface?.setCallbackHandler(null)
 		val glThread = glThread
 		this.glThread = null
@@ -167,18 +177,15 @@ open class OffscreenMapRenderer(val sizePx: Vec2I, val density: Float = 72f) : G
 	}
 
 	fun saveFrame(saveFrameSpec: SaveFrameSpec, saveFrameCallback: SaveFrameCallback) {
-		this.saveFrameSpec = saveFrameSpec
-		this.saveFrameCallback = saveFrameCallback
-		saveFrame = AtomicInteger(saveFrameSpec.frameCountdown)
+		pendingCapture.set(FrameCapture(saveFrameSpec, saveFrameCallback))
+		glThread?.requestRender()
 	}
 
-	private fun saveFrame() {
-		val callback = saveFrameCallback ?: return
-		val spec = saveFrameSpec ?: return
-		saveFrameCallback = null
-		saveFrameSpec = null
-		saveFrame = null
-		SaveFrameUtil.saveCurrentFrame(sizePx, spec, callback)
+	internal fun cancelSaveFrame(callback: SaveFrameCallback) {
+		val capture = pendingCapture.get()
+		if (capture?.callback === callback) {
+			pendingCapture.compareAndSet(capture, null)
+		}
 	}
 
 	override fun requireMapInterface(): MapInterface = mapInterface ?: throw IllegalStateException("Map is not setup or already destroyed!")

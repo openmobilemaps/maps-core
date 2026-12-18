@@ -2,13 +2,18 @@
 @extern "../../yaml/line_style.yaml"
 @extern "../../yaml/polygon_style.yaml"
 @extern "../../yaml/vec_3_d.yaml"
+@extern "../../yaml/vec_3_f.yaml"
 @extern "../../yaml/rect_d.yaml"
 @extern "../../yaml/shared_bytes.yaml"
 @extern "../../yaml/color.yaml"
+@extern "../../yaml/size_type.yaml"
 
 blend_mode = enum {
     normal;
     multiply;
+    screen;
+    darken;
+    lighten;
 }
 
 tessellation_mode = enum {
@@ -47,6 +52,10 @@ shader_factory_interface = interface +c +j +o {
     create_unit_sphere_color_circle_shader() : color_circle_shader_interface;
 
     create_polygon_group_shader(is_striped: bool, unit_sphere: bool): polygon_group_shader_interface;
+
+    # Extruded polygons use height/base style slots and write depth. Mode is fixed at creation.
+    create_polygon_extrusion_group_shader(unit_sphere: bool): polygon_group_shader_interface;
+    create_polygon_extrusion_pattern_group_shader(unit_sphere: bool): polygon_group_shader_interface;
     create_polygon_pattern_group_shader(fade_in_pattern: bool, unit_sphere: bool): polygon_pattern_group_shader_interface;
 
     create_text_shader() : text_shader_interface;
@@ -56,11 +65,23 @@ shader_factory_interface = interface +c +j +o {
     create_raster_shader() : raster_shader_interface;
     create_unit_sphere_raster_shader() : raster_shader_interface;
     create_quad_tessellated_shader() : raster_shader_interface;
+    create_quad_tessellated_displaced_shader() : raster_shader_interface;
+    # Solid colour on displaced tessellated quads (the vertex stage of
+    # create_quad_tessellated_displaced_shader). Fragments are pushed away from the camera by the
+    # draped depth tolerance so that layers draped on the same surface win the depth test; used for
+    # the terrain-following background of a vector style.
+    create_quad_tessellated_displaced_color_shader() : color_shader_interface;
+    create_raster_sampling_visualization_shader() : raster_shader_interface;
+    create_unit_sphere_raster_sampling_visualization_shader() : raster_shader_interface;
+    create_quad_tessellated_sampling_visualization_shader() : raster_shader_interface;
+    create_quad_tessellated_displaced_sampling_visualization_shader() : raster_shader_interface;
 
     create_stretch_shader(): stretch_shader_interface;
     create_stretch_instanced_shader(unit_sphere: bool): stretch_instanced_shader_interface;
 
     create_icosahedron_color_shader(): color_shader_interface;
+
+    create_mesh_lit_shader(): mesh_lit_shader_interface;
 
     create_sphere_effect_shader(): sphere_effect_shader_interface;
 
@@ -68,6 +89,10 @@ shader_factory_interface = interface +c +j +o {
     create_sky_sphere_local_shader(): sky_sphere_shader_interface;
 
     create_elevation_interpolation_shader(): elevation_interpolation_shader_interface;
+
+    # Blits raster-dem tiles into the shared float height field (see TerrainHeightField). Null when
+    # the backend has no float render targets; draped objects then stay on the sphere.
+    create_terrain_height_field_blit_shader(): optional<terrain_height_field_blit_shader_interface>;
 }
 
 raster_shader_style = record {
@@ -92,6 +117,11 @@ raster_shader_style = record {
 
 raster_shader_interface = interface +c +o {
     set_style(style: raster_shader_style);
+    # Draped over a terrain depth written by another object (the terrain-following background of a
+    # vector style): the fragments pass the depth test within tolerance_meters behind that surface and,
+    # with writes_depth false, leave the depth buffer untouched, so draped layers cannot fight each other.
+    # Default: writes depth, no tolerance.
+    set_draped_depth(writes_depth: bool, tolerance_meters: f32);
     as_shader_program_interface() : shader_program_interface;
 }
 
@@ -116,7 +146,7 @@ sky_sphere_shader_interface = interface +c +o {
 
 stretch_shader_info = record {
     scaleX: f32;
-    
+
     # all stretch infos are between 0 and 1
     stretchX0Begin: f32;
     stretchX0End: f32;
@@ -148,7 +178,35 @@ color_shader_interface = interface +c +o {
     as_shader_program_interface() : shader_program_interface;
 }
 
+# Per-mesh ambient, diffuse and specular lighting.
+# Strengths must be finite in [0, 1], shininess in [1, 1024].
+mesh_shading_parameters = record {
+    ambient_strength: f64;
+    specular_strength: f64;
+    shininess: f64;
+
+    const default_parameters: mesh_shading_parameters = {
+        ambient_strength = 0.68,
+        specular_strength = 0.14,
+        shininess = 64.0
+    };
+} deriving (eq)
+
+mesh_lit_shader_interface = interface +c +o {
+    set_color(red: f32, green: f32, blue: f32, alpha: f32);
+    set_shading_parameters(parameters: mesh_shading_parameters);
+    # World-space light direction.
+    set_sun_position(direction: vec_3_d);
+    # Camera eye in the same origin-relative space as mesh vertices (getLastCameraPosition).
+    set_camera_position(position: vec_3_d);
+    as_shader_program_interface() : shader_program_interface;
+}
+
 line_group_shader_interface = interface +c +o {
+    # 256 premultiplied RGBA float samples; empty disables the gradient.
+    set_gradient(colors: shared_bytes);
+    # Enable progress rendering before setup; eight floats: trim start/end, fades, premultiplied RGBA.
+    set_line_trim(properties: shared_bytes);
     set_styles(styles: shared_bytes);
     set_dashing_scale_factor(factor: f32);
     as_shader_program_interface() : shader_program_interface;
@@ -157,6 +215,7 @@ line_group_shader_interface = interface +c +o {
 color_circle_shader_interface = interface +c +o {
     set_color(red: f32, green: f32, blue: f32, alpha: f32);
     set_circle_style(fill_red: f32, fill_green: f32, fill_blue: f32, fill_alpha: f32, stroke_red: f32, stroke_green: f32, stroke_blue: f32, stroke_alpha: f32, inner_radius: f32);
+    set_size_type(size_type: size_type);
     as_shader_program_interface() : shader_program_interface;
 }
 
@@ -181,5 +240,16 @@ text_instanced_shader_interface = interface +c +o {
 }
 
 elevation_interpolation_shader_interface = interface +c +o {
+    as_shader_program_interface() : shader_program_interface;
+}
+
+# Writes decoded heights of one raster-dem tile into the terrain height field target. Quads are
+# given in render system coordinates and mapped into the window; see TerrainHeightField.
+terrain_height_field_blit_shader_interface = interface +c +o {
+    # field window in render system coordinates: x/y at the north-west corner, width > 0 and
+    # height < 0 (render system y decreases southwards), like elevation tile bounds
+    set_window(window: rect_d);
+    # maps a normalized rgb sample to a height in render system units: dot(rgb, factors) - base_shift
+    set_decode(decode_factors: vec_3_f, decode_base_shift: f32);
     as_shader_program_interface() : shader_program_interface;
 }

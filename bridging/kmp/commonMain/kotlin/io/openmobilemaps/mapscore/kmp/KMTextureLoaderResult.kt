@@ -8,9 +8,11 @@ expect class KMTextureLoaderResult(
     etag: String?,
     status: KMLoaderStatus,
     errorCode: String?,
+    refresh: KMTextureLoaderResultFutureInterface?,
 ) {
     val data: io.openmobilemaps.mapscore.kmp.KMTextureHolderInterface?
     val etag: String?
     val status: KMLoaderStatus
     val errorCode: String?
+    val refresh: KMTextureLoaderResultFutureInterface?
 }

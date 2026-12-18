@@ -20,13 +20,15 @@ import platform.darwin.NSObject
 actual interface KMLoaderInterface
 {
 
-    actual fun loadTexture(url: String, etag: String?): KMTextureLoaderResult
+    actual fun loadTexture(url: String, etag: String?, generateMipmaps: Boolean, premultiplyAlpha: Boolean): KMTextureLoaderResult
 
     actual fun loadData(url: String, etag: String?): KMDataLoaderResult
 
-    actual fun loadTextureAsync(url: String, etag: String?): io.openmobilemaps.mapscore.kmp.KMFuture<KMTextureLoaderResult>
+    actual fun loadTextureAsync(url: String, etag: String?, generateMipmaps: Boolean, premultiplyAlpha: Boolean): io.openmobilemaps.mapscore.kmp.KMFuture<KMTextureLoaderResult>
 
     actual fun loadDataAsync(url: String, etag: String?): io.openmobilemaps.mapscore.kmp.KMFuture<KMDataLoaderResult>
+
+    actual fun hasCached(url: String): Boolean?
 
     actual fun cancel(url: String)
 }
@@ -34,8 +36,8 @@ actual interface KMLoaderInterface
 private class KMLoaderInterfacePlatformWrapper(internal val nativeHandle: MCLoaderInterfaceProtocol) : KMLoaderInterface
 {
 
-    override fun loadTexture(url: String, etag: String?): KMTextureLoaderResult {
-        val result = nativeHandle.loadTexture(url, etag?.let { it })
+    override fun loadTexture(url: String, etag: String?, generateMipmaps: Boolean, premultiplyAlpha: Boolean): KMTextureLoaderResult {
+        val result = nativeHandle.loadTexture(url, etag?.let { it }, generateMipmaps, premultiplyAlpha)
         return (result as MCTextureLoaderResult).asKmp()
     }
 
@@ -44,14 +46,19 @@ private class KMLoaderInterfacePlatformWrapper(internal val nativeHandle: MCLoad
         return (result as MCDataLoaderResult).asKmp()
     }
 
-    override fun loadTextureAsync(url: String, etag: String?): io.openmobilemaps.mapscore.kmp.KMFuture<KMTextureLoaderResult> {
-        val result = nativeHandle.loadTextureAsync(url, etag?.let { it })
+    override fun loadTextureAsync(url: String, etag: String?, generateMipmaps: Boolean, premultiplyAlpha: Boolean): io.openmobilemaps.mapscore.kmp.KMFuture<KMTextureLoaderResult> {
+        val result = nativeHandle.loadTextureAsync(url, etag?.let { it }, generateMipmaps, premultiplyAlpha)
         return (result as DJFuture).asKmp()
     }
 
     override fun loadDataAsync(url: String, etag: String?): io.openmobilemaps.mapscore.kmp.KMFuture<KMDataLoaderResult> {
         val result = nativeHandle.loadDataAsync(url, etag?.let { it })
         return (result as DJFuture).asKmp()
+    }
+
+    override fun hasCached(url: String): Boolean? {
+        val result = nativeHandle.hasCached(url)
+        return result?.let { (it as platform.Foundation.NSNumber).boolValue }
     }
 
     override fun cancel(url: String) {
@@ -62,8 +69,8 @@ private class KMLoaderInterfacePlatformWrapper(internal val nativeHandle: MCLoad
 private class KMLoaderInterfacePlatformProxy(private val delegate: KMLoaderInterface) : NSObject(), MCLoaderInterfaceProtocol
 {
 
-    override fun loadTexture(url: String, etag: String?): MCTextureLoaderResult {
-        val result = delegate.loadTexture(url, etag?.let { (it as String) })
+    override fun loadTexture(url: String, etag: String?, generateMipmaps: Boolean, premultiplyAlpha: Boolean): MCTextureLoaderResult {
+        val result = delegate.loadTexture(url, etag?.let { (it as String) }, generateMipmaps, premultiplyAlpha)
         return result.asPlatform()
     }
 
@@ -72,14 +79,19 @@ private class KMLoaderInterfacePlatformProxy(private val delegate: KMLoaderInter
         return result.asPlatform()
     }
 
-    override fun loadTextureAsync(url: String, etag: String?): DJFuture {
-        val result = delegate.loadTextureAsync(url, etag?.let { (it as String) })
+    override fun loadTextureAsync(url: String, etag: String?, generateMipmaps: Boolean, premultiplyAlpha: Boolean): DJFuture {
+        val result = delegate.loadTextureAsync(url, etag?.let { (it as String) }, generateMipmaps, premultiplyAlpha)
         return result.asPlatform()
     }
 
     override fun loadDataAsync(url: String, etag: String?): DJFuture {
         val result = delegate.loadDataAsync(url, etag?.let { (it as String) })
         return result.asPlatform()
+    }
+
+    override fun hasCached(url: String): platform.Foundation.NSNumber? {
+        val result = delegate.hasCached(url)
+        return result?.let { platform.Foundation.NSNumber(bool = it) }
     }
 
     override fun cancel(url: String) {

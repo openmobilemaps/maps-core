@@ -16,12 +16,14 @@ import swiftPMImport.io.openmobilemaps.mapscore.kmp.MCMapCameraInterface
 import swiftPMImport.io.openmobilemaps.mapscore.kmp.MCMapConfig
 import swiftPMImport.io.openmobilemaps.mapscore.kmp.MCMapInterface
 import swiftPMImport.io.openmobilemaps.mapscore.kmp.MCMapReadyCallbackInterfaceProtocol
+import swiftPMImport.io.openmobilemaps.mapscore.kmp.MCNetworkMonitorInterfaceProtocol
 import swiftPMImport.io.openmobilemaps.mapscore.kmp.MCPerformanceLoggerInterfaceProtocol
 import swiftPMImport.io.openmobilemaps.mapscore.kmp.MCRectCoord
 import swiftPMImport.io.openmobilemaps.mapscore.kmp.MCRenderTargetInterfaceProtocol
 import swiftPMImport.io.openmobilemaps.mapscore.kmp.MCRenderingContextInterfaceProtocol
 import swiftPMImport.io.openmobilemaps.mapscore.kmp.MCSchedulerInterfaceProtocol
 import swiftPMImport.io.openmobilemaps.mapscore.kmp.MCShaderFactoryInterfaceProtocol
+import swiftPMImport.io.openmobilemaps.mapscore.kmp.MCTerrainSourceInterface
 import swiftPMImport.io.openmobilemaps.mapscore.kmp.MCTouchHandlerInterfaceProtocol
 import swiftPMImport.io.openmobilemaps.mapscore.kmp.MCVec2I
 
@@ -55,6 +57,15 @@ actual class KMMapInterface actual public constructor(
         return (result as MCSchedulerInterfaceProtocol).asKmp()
     }
 
+    actual fun setNetworkMonitor(monitor: io.openmobilemaps.mapscore.kmp.KMNetworkMonitorInterface?) {
+        native.setNetworkMonitor(monitor?.let { it.asPlatform() })
+    }
+
+    actual fun getNetworkMonitor(): io.openmobilemaps.mapscore.kmp.KMNetworkMonitorInterface? {
+        val result = native.getNetworkMonitor()
+        return result?.let { (it as MCNetworkMonitorInterfaceProtocol).asKmp() }
+    }
+
     actual fun getRenderingContext(): io.openmobilemaps.mapscore.kmp.KMRenderingContextInterface {
         val result = native.getRenderingContext()
         return (result as MCRenderingContextInterfaceProtocol).asKmp()
@@ -68,6 +79,10 @@ actual class KMMapInterface actual public constructor(
     actual fun getCoordinateConverterHelper(): io.openmobilemaps.mapscore.kmp.KMCoordinateConversionHelperInterface {
         val result = native.getCoordinateConverterHelper()
         return (result as MCCoordinateConversionHelperInterface).asKmp()
+    }
+
+    actual fun setTerrainSource(source: io.openmobilemaps.mapscore.kmp.KMTerrainSourceInterface?) {
+        native.setTerrainSource(source?.let { it.asPlatform() })
     }
 
     actual fun setCamera(camera: KMMapCameraInterface) {
@@ -105,6 +120,10 @@ actual class KMMapInterface actual public constructor(
     actual fun getLayersIndexed(): List<KMIndexedLayerInterface> {
         val result = native.getLayersIndexed()
         return ArrayList(((result as? List<*>)?.map { (it as MCIndexedLayerInterfaceProtocol).asKmp() } ?: (0 until (result as platform.Foundation.NSArray).count.toInt()).map { idx -> ((result as platform.Foundation.NSArray).objectAtIndex(idx.toULong()) as MCIndexedLayerInterfaceProtocol).asKmp() }))
+    }
+
+    actual fun setReadyStateListener(listener: KMMapReadyCallbackInterface?) {
+        native.setReadyStateListener(listener?.let { it.asPlatform() })
     }
 
     actual fun addLayer(layer: KMLayerInterface) {

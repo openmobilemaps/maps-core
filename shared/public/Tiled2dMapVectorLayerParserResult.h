@@ -22,14 +22,20 @@ struct Tiled2dMapVectorLayerParserResult {
     LoaderStatus status;
     std::optional<std::string> errorCode;
     std::optional<std::string> metadata;
+    std::optional<std::string> errorUrl;
+    bool retryable;
 
     Tiled2dMapVectorLayerParserResult(std::shared_ptr<VectorMapDescription> mapDescription,
                                       LoaderStatus status,
                                       std::optional<std::string> errorCode,
-                                      std::optional<std::string> metadata)
+                                      std::optional<std::string> metadata,
+                                      std::optional<std::string> errorUrl = std::nullopt,
+                                      bool retryable = false)
             : mapDescription(std::move(mapDescription)),
               status(std::move(status)),
               errorCode(std::move(errorCode)),
-              metadata(std::move(metadata))
+              metadata(std::move(metadata)),
+              errorUrl(std::move(errorUrl)),
+              retryable(retryable)
         {}
 };

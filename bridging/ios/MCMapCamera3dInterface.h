@@ -5,6 +5,7 @@
 #import "MCCoord.h"
 #import "MCMapCamera3dMode.h"
 #import <Foundation/Foundation.h>
+@class MCMapCameraInterface;
 
 
 @interface MCMapCamera3dInterface : NSObject
@@ -16,21 +17,84 @@
              targetZoom:(nullable NSNumber *)targetZoom
        targetCoordinate:(nullable MCCoord *)targetCoordinate;
 
+/**
+ * Overrides the orbit lens with a vertical field of view in degrees, in [1, 120].
+ * Camera distance adapts to preserve zoom scale. The angle remains fixed across viewport
+ * aspect ratios and zoom levels; the legacy distant-globe lens policy is bypassed.
+ * Absent restores the default lens policy. Non-finite and out-of-range values are ignored.
+ * Survives camera-config changes. Pose and custom projection matrices retain their own optics.
+ */
+- (void)setVerticalFieldOfView:(nullable NSNumber *)degrees;
+
+- (nullable NSNumber *)getVerticalFieldOfView;
+
+/**
+ * Limits the orbit camera pitch in degrees (0 = top-down, 90 = horizontal).
+ * Equal limits fix the pitch and implicitly disable the tilt gesture.
+ * No limits by default: camera-config pitch is preserved and tilt gestures are disabled.
+ * Pass two absent values to clear limits. A single absent bound, non-finite, reversed
+ * or out-of-range limits are ignored. Explicit limits survive camera-config changes.
+ * Pose cameras and custom view matrices are controlled externally and are not constrained.
+ */
+- (void)setPitchLimits:(nullable NSNumber *)minPitchDegrees
+       maxPitchDegrees:(nullable NSNumber *)maxPitchDegrees;
+
+- (nullable NSNumber *)getMinPitch;
+
+- (nullable NSNumber *)getMaxPitch;
+
+/** The effective orbit pitch after applying the limits, independent of pose/custom camera state. */
+- (float)getPitch;
+
+/**
+ * Sets a constant pitch within the configured limits, preserving the surface point
+ * at the viewport center. Missing terrain uses the ellipsoid; sky has no anchor.
+ * Does not change pose cameras, custom view matrices, or frozen cameras.
+ */
+- (void)setPitch:(float)pitchDegrees;
+
+/** True when pitch limits allow tilt and the camera is not frozen, pose or custom-view controlled. */
+- (BOOL)isTiltGestureEnabled;
+
+/**
+ * Applies a vertical gesture delta in logical points using shared sensitivity (0.2 degrees/point).
+ * Positive deltas decrease pitch. Preserves the terrain anchor and notifies interaction listeners.
+ * Disabled tilt and zero or non-finite deltas are ignored.
+ */
+- (void)applyTiltGesture:(float)deltaPoints;
+
 - (MCMapCamera3dMode)getCameraMode;
 
 - (void)setCameraMode:(MCMapCamera3dMode)mode;
 
 - (BOOL)isPoseCameraActive;
 
+/** Near/far depth range is derived automatically from the camera and terrain envelope. */
 - (void)setPoseCamera:(nonnull MCCoord *)position
            yawDegrees:(float)yawDegrees
          pitchDegrees:(float)pitchDegrees
           rollDegrees:(float)rollDegrees
-   verticalFovDegrees:(float)verticalFovDegrees
-      nearPlaneMeters:(float)nearPlaneMeters
-       farPlaneMeters:(float)farPlaneMeters;
+   verticalFovDegrees:(float)verticalFovDegrees;
+
+/**
+ * Atomically updates the pose and an already MapSDK-compatible 4x4 projection matrix.
+ * The matrix must use the active backend's clip-space depth convention.
+ * Projection supplies calibrated optics; its depth row is replaced automatically.
+ */
+- (void)setPoseCameraWithProjection:(nonnull MCCoord *)position
+                         yawDegrees:(float)yawDegrees
+                       pitchDegrees:(float)pitchDegrees
+                        rollDegrees:(float)rollDegrees
+                 verticalFovDegrees:(float)verticalFovDegrees
+                   projectionMatrix:(nonnull NSArray<NSNumber *> *)projectionMatrix;
 
 - (void)clearPoseCamera;
+
+/**
+ * the pose position last passed to set_pose_camera, adjusted (if a terrain elevation
+ * provider is set) so it never sits below the terrain surface; nullopt outside pose mode
+ */
+- (nullable MCCoord *)getPoseCameraPosition;
 
 - (void)setCustomViewMatrix:(nonnull NSArray<NSNumber *> *)viewMatrix;
 
@@ -39,5 +103,7 @@
 - (void)setCustomProjectionMatrix:(nonnull NSArray<NSNumber *> *)projectionMatrix;
 
 - (void)clearCustomProjectionMatrix;
+
+- (nullable MCMapCameraInterface *)asMapCameraInterface;
 
 @end

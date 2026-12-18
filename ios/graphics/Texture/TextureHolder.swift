@@ -20,16 +20,23 @@ import MapCoreSharedModule
 
 enum TextureHolderError: Error {
     case emptyData
+    case textureCreationFailed
 }
 
+/// Color images use premultiplied alpha. Use `rawData` for channel-encoded images.
 @objc
 public class TextureHolder: NSObject, @unchecked Sendable {
     public let texture: MTLTexture
+    // Serialize concurrent region uploads from external callers. The glyph atlas already holds glyphCacheMutex.
+    private let uploadLock = OSLock()
+    // Immutable source pixels for opted-in, read-only textures.
+    let retainedCpuPixels: Data?
 
     let textureUsableSize: TextureUsableSize?
 
-    init(_ texture: MTLTexture, textureUsableSize: TextureUsableSize? = nil) {
+    init(_ texture: MTLTexture, textureUsableSize: TextureUsableSize? = nil, retainedCpuPixels: Data? = nil) {
         self.texture = texture
+        self.retainedCpuPixels = retainedCpuPixels
         self.textureUsableSize = textureUsableSize
         super.init()
     }
@@ -43,213 +50,48 @@ public class TextureHolder: NSObject, @unchecked Sendable {
             }
     }
 
-    public convenience init(_ url: URL, textureUsableSize: TextureUsableSize? = nil) throws {
-        let options: [MTKTextureLoader.Option: Any] = [
-            MTKTextureLoader.Option.SRGB: NSNumber(booleanLiteral: false)
-        ]
-        let texture = try MetalContext.current.textureLoader.newTexture(URL: url, options: options)
+    public convenience init(_ url: URL, textureUsableSize: TextureUsableSize? = nil, generateMipmaps: Bool = false) throws {
+        try self.init(Data(contentsOf: url, options: .mappedIfSafe), textureUsableSize: textureUsableSize, generateMipmaps: generateMipmaps)
+    }
+
+    public convenience init(_ cgImage: CGImage, generateMipmaps: Bool = false) throws {
+        self.init(try MetalTextureDecoder.decode(cgImage, generateMipmaps: generateMipmaps))
+    }
+
+    public convenience init(name: String, scaleFactor: Double, bundle: Bundle?, generateMipmaps: Bool = false) throws {
+        self.init(try MetalTextureDecoder.load(named: name, scaleFactor: scaleFactor, bundle: bundle, generateMipmaps: generateMipmaps))
+    }
+
+    public convenience init(_ data: Data, textureUsableSize: TextureUsableSize? = nil, generateMipmaps: Bool = false, premultiplyAlpha: Bool = true) throws {
+        let texture =
+            try premultiplyAlpha
+            ? MetalTextureDecoder.decode(data, generateMipmaps: generateMipmaps)
+            : MetalTextureDecoder.decodeRaw(data, generateMipmaps: generateMipmaps).texture
         self.init(texture, textureUsableSize: textureUsableSize)
     }
 
-    public convenience init(_ cgImage: CGImage) throws {
-        let options: [MTKTextureLoader.Option: Any] = [
-            MTKTextureLoader.Option.SRGB: NSNumber(booleanLiteral: false),
-            MTKTextureLoader.Option.textureStorageMode: MTLStorageMode.shared.rawValue,
-        ]
-
-        do {
-            let texture = try MetalContext.current.textureLoader.newTexture(cgImage: cgImage, options: options)
-
-            self.init(texture)
-        } catch {
-            #if canImport(UIKit)
-                guard let fixedImage = UIImage(cgImage: cgImage).ub_metalFixMe().cgImage else {
-                    throw error
-                }
-
-                let texture = try MetalContext.current.textureLoader.newTexture(cgImage: fixedImage, options: options)
-
-                self.init(texture)
-            #else
-                throw error
-            #endif
-        }
+    /// Loads encoded data textures without changing their channels (for example, DEMs and font distance fields).
+    public convenience init(rawData data: Data, textureUsableSize: TextureUsableSize? = nil, generateMipmaps: Bool = false) throws {
+        try self.init(data, textureUsableSize: textureUsableSize, generateMipmaps: generateMipmaps, premultiplyAlpha: false)
     }
 
-    public convenience init(name: String, scaleFactor: Double, bundle: Bundle?) throws {
-        let options: [MTKTextureLoader.Option: Any] = [
-            MTKTextureLoader.Option.SRGB: NSNumber(booleanLiteral: false)
-        ]
-        let texture = try MetalContext.current.textureLoader.newTexture(name: name, scaleFactor: scaleFactor, bundle: bundle, options: options)
-        self.init(texture)
+    convenience init(retainingCpuPixelsFrom data: Data) throws {
+        let decoded = try MetalTextureDecoder.decodeRaw(data)
+        self.init(decoded.texture, retainedCpuPixels: decoded.pixels)
     }
 
-    public convenience init(_ data: Data, textureUsableSize: TextureUsableSize? = nil) throws {
-        guard !data.isEmpty else {
-            throw TextureHolderError.emptyData
-        }
-        let options: [MTKTextureLoader.Option: Any] = [
-            MTKTextureLoader.Option.SRGB: false
-        ]
-        let texture = try MetalContext.current.textureLoader.newTexture(data: data, options: options)
-        self.init(texture, textureUsableSize: textureUsableSize)
+    /// Copies RGBA8 bytes verbatim. Supply premultiplied pixels for color images.
+    public convenience init(rgbaData: Data, width: Int, height: Int, retainCpuPixels: Bool = false, generateMipmaps: Bool = false) throws {
+        let texture = try MetalTextureDecoder.makeRgbaTexture(rgbaData, width: width, height: height, generateMipmaps: generateMipmaps)
+        self.init(texture, retainedCpuPixels: retainCpuPixels ? rgbaData : nil)
     }
 
     public convenience init(premultipliedData data: Data, textureUsableSize: TextureUsableSize?) throws {
-        guard !data.isEmpty else {
-            throw TextureHolderError.emptyData
-        }
-        let texture = try TextureHolder.makePremultipliedTexture(from: data)
-        self.init(texture, textureUsableSize: textureUsableSize)
+        try self.init(data, textureUsableSize: textureUsableSize)
     }
 
     public convenience init(_ data: Data, textureUsableSize: TextureUsableSize? = nil, premultipliedData: Bool) throws {
-        guard !data.isEmpty else {
-            throw TextureHolderError.emptyData
-        }
-        let texture: MTLTexture
-        if premultipliedData {
-            texture = try TextureHolder.makePremultipliedTexture(from: data)
-        } else {
-            texture = try TextureHolder.makeNonPremultipliedTexture(from: data)
-        }
-        self.init(texture, textureUsableSize: textureUsableSize)
-    }
-
-    private static func makePremultipliedTexture(from data: Data) throws -> MTLTexture {
-        guard let cgImage = TextureHolder.makeCGImage(from: data) else {
-            let options: [MTKTextureLoader.Option: Any] = [
-                MTKTextureLoader.Option.SRGB: false
-            ]
-            return try MetalContext.current.textureLoader.newTexture(data: data, options: options)
-        }
-        return try TextureHolder.makePremultipliedTexture(from: cgImage)
-    }
-
-    private static func makePremultipliedTexture(from cgImage: CGImage) throws -> MTLTexture {
-        let width = cgImage.width
-        let height = cgImage.height
-        let bytesPerPixel = 4
-        let bytesPerRow = bytesPerPixel * width
-        let colorSpace = CGColorSpaceCreateDeviceRGB()
-        let bitmapInfo: UInt32 =
-            CGImageAlphaInfo.premultipliedLast.rawValue
-            | CGBitmapInfo.byteOrder32Big.rawValue
-        guard
-            let context = CGContext(
-                data: nil,
-                width: width,
-                height: height,
-                bitsPerComponent: 8,
-                bytesPerRow: bytesPerRow,
-                space: colorSpace,
-                bitmapInfo: bitmapInfo
-            )
-        else {
-            throw TextureHolderError.emptyData
-        }
-        context.draw(cgImage, in: CGRect(x: 0, y: 0, width: width, height: height))
-        guard let bytes = context.data else {
-            throw TextureHolderError.emptyData
-        }
-        let descriptor = MTLTextureDescriptor.texture2DDescriptor(
-            pixelFormat: .rgba8Unorm,
-            width: width,
-            height: height,
-            mipmapped: false
-        )
-        descriptor.usage = [.shaderRead]
-        descriptor.storageMode = .shared
-        guard let texture = MetalContext.current.device.makeTexture(descriptor: descriptor) else {
-            throw TextureHolderError.emptyData
-        }
-        texture.replace(
-            region: MTLRegionMake2D(0, 0, width, height),
-            mipmapLevel: 0,
-            withBytes: bytes,
-            bytesPerRow: bytesPerRow
-        )
-        return texture
-    }
-
-    private static func makeNonPremultipliedTexture(from data: Data) throws -> MTLTexture {
-        guard let cgImage = TextureHolder.makeCGImage(from: data) else {
-            let options: [MTKTextureLoader.Option: Any] = [
-                MTKTextureLoader.Option.SRGB: false
-            ]
-            return try MetalContext.current.textureLoader.newTexture(data: data, options: options)
-        }
-        return try TextureHolder.makeNonPremultipliedTexture(from: cgImage)
-    }
-
-    private static func makeCGImage(from data: Data) -> CGImage? {
-        #if canImport(UIKit)
-            return UIImage(data: data)?.cgImage
-        #elseif canImport(AppKit) && !canImport(UIKit)
-            return NSImage(data: data)?.mcCgImage
-        #else
-            return nil
-        #endif
-    }
-
-    private static func makeNonPremultipliedTexture(from cgImage: CGImage) throws -> MTLTexture {
-        let width = cgImage.width
-        let height = cgImage.height
-        let bytesPerPixel = 4
-        let bytesPerRow = bytesPerPixel * width
-        let colorSpace = CGColorSpaceCreateDeviceRGB()
-        let bitmapInfo: UInt32 =
-            CGImageAlphaInfo.premultipliedLast.rawValue
-            | CGBitmapInfo.byteOrder32Big.rawValue
-        guard
-            let context = CGContext(
-                data: nil,
-                width: width,
-                height: height,
-                bitsPerComponent: 8,
-                bytesPerRow: bytesPerRow,
-                space: colorSpace,
-                bitmapInfo: bitmapInfo
-            )
-        else {
-            throw TextureHolderError.emptyData
-        }
-        context.draw(cgImage, in: CGRect(x: 0, y: 0, width: width, height: height))
-        guard let bytes = context.data else {
-            throw TextureHolderError.emptyData
-        }
-        TextureHolder.unpremultiplyAlpha(pixels: bytes.assumingMemoryBound(to: UInt8.self), totalPixels: width * height)
-        let descriptor = MTLTextureDescriptor.texture2DDescriptor(
-            pixelFormat: .rgba8Unorm,
-            width: width,
-            height: height,
-            mipmapped: false
-        )
-        descriptor.usage = [.shaderRead]
-        descriptor.storageMode = .shared
-        guard let texture = MetalContext.current.device.makeTexture(descriptor: descriptor) else {
-            throw TextureHolderError.emptyData
-        }
-        texture.replace(
-            region: MTLRegionMake2D(0, 0, width, height),
-            mipmapLevel: 0,
-            withBytes: bytes,
-            bytesPerRow: bytesPerRow
-        )
-        return texture
-    }
-
-    private static func unpremultiplyAlpha(pixels: UnsafeMutablePointer<UInt8>, totalPixels: Int) {
-        for pixelIndex in 0..<totalPixels {
-            let byteOffset = pixelIndex * 4
-            let alpha = pixels[byteOffset + 3]
-            if alpha != 0 && alpha != 255 {
-                let multiplier = 255.0 / Float(alpha)
-                pixels[byteOffset] = UInt8(min(255.0, Float(pixels[byteOffset]) * multiplier))
-                pixels[byteOffset + 1] = UInt8(min(255.0, Float(pixels[byteOffset + 1]) * multiplier))
-                pixels[byteOffset + 2] = UInt8(min(255.0, Float(pixels[byteOffset + 2]) * multiplier))
-            }
-        }
+        try self.init(data, textureUsableSize: textureUsableSize, premultiplyAlpha: premultipliedData)
     }
 
     // Non-throwing failable wrapper exposed to Kotlin/Native's swiftPMImport so KMP callers
@@ -257,8 +99,27 @@ public class TextureHolder: NSObject, @unchecked Sendable {
     // going through an Obj-C bridge class. Swallows the throw and returns `nil` on failure.
     @objc(initWithData:)
     public convenience init?(data: Data) {
+        self.init(data: data, generateMipmaps: false)
+    }
+
+    @objc(initWithData:generateMipmaps:)
+    public convenience init?(data: Data, generateMipmaps: Bool) {
+        self.init(data: data, generateMipmaps: generateMipmaps, premultiplyAlpha: true)
+    }
+
+    @objc(initWithData:generateMipmaps:premultiplyAlpha:)
+    public convenience init?(data: Data, generateMipmaps: Bool, premultiplyAlpha: Bool) {
         do {
-            try self.init(data, textureUsableSize: nil)
+            try self.init(data, textureUsableSize: nil, generateMipmaps: generateMipmaps, premultiplyAlpha: premultiplyAlpha)
+        } catch {
+            return nil
+        }
+    }
+
+    @objc(initWithRawImageData:)
+    public convenience init?(rawImageData: Data) {
+        do {
+            try self.init(rawData: rawImageData)
         } catch {
             return nil
         }
@@ -273,34 +134,18 @@ public class TextureHolder: NSObject, @unchecked Sendable {
         }
     }
 
+    /// Uploads a tightly packed, premultiplied RGBA8 bitmap.
     @objc(initWithBitmapData:width:height:)
     public convenience init?(bitmapData data: Data, width: Int, height: Int) {
-        let bitmapInfo = CGBitmapInfo(
-            rawValue: CGBitmapInfo.byteOrder32Big.rawValue | CGImageAlphaInfo.premultipliedLast.rawValue
-        )
-        guard
-            let provider = CGDataProvider(data: data as CFData),
-            let cgImage = CGImage(
-                width: width,
-                height: height,
-                bitsPerComponent: 8,
-                bitsPerPixel: 32,
-                bytesPerRow: width * 4,
-                space: CGColorSpaceCreateDeviceRGB(),
-                bitmapInfo: bitmapInfo,
-                provider: provider,
-                decode: nil,
-                shouldInterpolate: false,
-                intent: .defaultIntent
-            )
-        else {
-            return nil
-        }
-        do {
-            try self.init(cgImage)
-        } catch {
-            return nil
-        }
+        self.init(bitmapData: data, width: width, height: height, generateMipmaps: false)
+    }
+
+    @objc(initWithBitmapData:width:height:generateMipmaps:)
+    public convenience init?(bitmapData data: Data, width: Int, height: Int, generateMipmaps: Bool) {
+        guard width > 0, height > 0, width <= data.count / height / 4,
+            let texture = try? MetalTextureDecoder.makeRgbaTexture(data.prefix(width * height * 4), width: width, height: height, generateMipmaps: generateMipmaps)
+        else { return nil }
+        self.init(texture)
     }
 
     public convenience init(_ size: CGSize, drawCallback: (CGContext) -> Void) throws {
@@ -313,15 +158,7 @@ public class TextureHolder: NSObject, @unchecked Sendable {
 
         let bytesPerPixel = 4
         let bytesPerRow = bytesPerPixel * width
-
-        let td = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba8Unorm, width: width, height: height, mipmapped: false)
-        td.usage = .shaderRead
-
-        guard let texture = MetalContext.current.device.makeTexture(descriptor: td) else {
-            throw TextureHolderError.emptyData
-        }
-
-        let length = 4 * width * height
+        let length = bytesPerRow * height
         guard let imageData = calloc(width * height, 4) else {
             throw TextureHolderError.emptyData
         }
@@ -331,7 +168,7 @@ public class TextureHolder: NSObject, @unchecked Sendable {
         let colorSpace = CGColorSpaceCreateDeviceRGB()
         let bitmapInfo = CGBitmapInfo(rawValue: CGBitmapInfo.byteOrder32Big.rawValue | CGImageAlphaInfo.premultipliedLast.rawValue)
 
-        guard let context = CGContext(data: data.mutableBytes, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 4 * width, space: colorSpace, bitmapInfo: bitmapInfo.rawValue) else {
+        guard let context = CGContext(data: data.mutableBytes, width: width, height: height, bitsPerComponent: 8, bytesPerRow: bytesPerRow, space: colorSpace, bitmapInfo: bitmapInfo.rawValue) else {
             throw TextureHolderError.emptyData
         }
 
@@ -352,10 +189,44 @@ public class TextureHolder: NSObject, @unchecked Sendable {
             drawCallback(context)
         #endif
 
-        let region = MTLRegionMake2D(0, 0, width, height)
-        texture.replace(region: region, mipmapLevel: 0, withBytes: data.bytes, bytesPerRow: bytesPerRow)
+        try self.init(rgbaData: data as Data, width: width, height: height)
+    }
+}
 
-        self.init(texture, textureUsableSize: nil)
+extension TextureHolder: MCMutableTextureHolderInterface {
+    public func uploadTextureRegion(_ rgbaBytes: Data, x: Int32, y: Int32, width: Int32, height: Int32) {
+        uploadLock.lock()
+        defer { uploadLock.unlock() }
+        let region = MTLRegionMake2D(Int(x), Int(y), Int(width), Int(height))
+        let bytesPerRow = Int(width) * 4
+        guard x >= 0, y >= 0, width > 0, height > 0,
+            region.origin.x + region.size.width <= texture.width, region.origin.y + region.size.height <= texture.height,
+            rgbaBytes.count / bytesPerRow >= Int(height)
+        else { return }
+        rgbaBytes.withUnsafeBytes { bytes in
+            guard texture.mipmapLevelCount > 1 else {
+                texture.replace(region: region, mipmapLevel: 0, withBytes: bytes.baseAddress!, bytesPerRow: bytesPerRow)
+                return
+            }
+            // Order the patch and its mip levels together behind earlier frames that sample this texture.
+            guard let patch = texture.device.makeBuffer(bytes: bytes.baseAddress!, length: bytesPerRow * Int(height), options: .storageModeShared) else {
+                assertionFailure("Failed to allocate texture update")
+                return
+            }
+            do {
+                try MetalTextureDecoder.finishUpload(to: texture) { blit in
+                    blit.copy(
+                        from: patch, sourceOffset: 0, sourceBytesPerRow: bytesPerRow, sourceBytesPerImage: 0, sourceSize: region.size,
+                        to: texture, destinationSlice: 0, destinationLevel: 0, destinationOrigin: region.origin)
+                }
+            } catch {
+                assertionFailure("Failed to update texture mipmaps")
+            }
+        }
+    }
+
+    public func asTextureHolder() -> MCTextureHolderInterface? {
+        self
     }
 }
 
@@ -379,6 +250,91 @@ extension TextureHolder: MCTextureHolderInterface {
 
     public func getTextureHeight() -> Int32 {
         Int32(textureUsableSize?.height ?? texture.height)
+    }
+
+    public func getRetainedTextureRgbaBytes() -> Data { retainedCpuPixels ?? Data() }
+
+    public func getTextureRgbaBytes() -> Data {
+        if let retainedCpuPixels { return retainedCpuPixels }
+        // dimensions must match getTextureWidth/getTextureHeight, which report the usable size
+        let w = Int(getTextureWidth())
+        let h = Int(getTextureHeight())
+        guard w > 0, h > 0 else { return Data() }
+
+        let isBgra: Bool
+        switch texture.pixelFormat {
+            case .rgba8Unorm, .rgba8Unorm_srgb: isBgra = false
+            case .bgra8Unorm, .bgra8Unorm_srgb: isBgra = true
+            default: return Data()  // compressed or non-8-bit formats are not supported
+        }
+
+        let bytesPerRow = w * 4
+        var bytes = Data(count: bytesPerRow * h)
+
+        #if os(macOS) || targetEnvironment(macCatalyst)
+            let needsSynchronize = texture.storageMode == .managed
+            let directlyReadable = texture.storageMode == .shared || needsSynchronize
+        #else
+            let needsSynchronize = false
+            let directlyReadable = texture.storageMode == .shared
+        #endif
+
+        if directlyReadable {
+            #if os(macOS) || targetEnvironment(macCatalyst)
+                if needsSynchronize {
+                    // .managed textures keep a separate CPU-side copy that Metal only updates on
+                    // request; without this, getBytes below can return stale (or all-zero) data
+                    // for any texture a GPU pass has written to since the last sync.
+                    let context = MetalContext.current
+                    guard let commandBuffer = context.commandQueue.makeCommandBuffer(),
+                        let blitEncoder = commandBuffer.makeBlitCommandEncoder()
+                    else { return Data() }
+                    blitEncoder.synchronize(resource: texture)
+                    blitEncoder.endEncoding()
+                    commandBuffer.commit()
+                    commandBuffer.waitUntilCompleted()
+                    guard commandBuffer.status == .completed else { return Data() }
+                }
+            #endif
+            bytes.withUnsafeMutableBytes { ptr in
+                guard let baseAddress = ptr.baseAddress else { return }
+                texture.getBytes(
+                    baseAddress, bytesPerRow: bytesPerRow,
+                    from: MTLRegionMake2D(0, 0, w, h), mipmapLevel: 0)
+            }
+        } else {
+            // private storage (e.g. MTKTextureLoader-created textures): blit into a shared
+            // buffer and read from there; this runs on the tile loading path, so the
+            // synchronous wait is acceptable
+            let context = MetalContext.current
+            guard let buffer = context.device.makeBuffer(length: bytesPerRow * h, options: .storageModeShared),
+                let commandBuffer = context.commandQueue.makeCommandBuffer(),
+                let blitEncoder = commandBuffer.makeBlitCommandEncoder()
+            else { return Data() }
+            blitEncoder.copy(
+                from: texture, sourceSlice: 0, sourceLevel: 0,
+                sourceOrigin: MTLOrigin(x: 0, y: 0, z: 0),
+                sourceSize: MTLSize(width: w, height: h, depth: 1),
+                to: buffer, destinationOffset: 0,
+                destinationBytesPerRow: bytesPerRow,
+                destinationBytesPerImage: bytesPerRow * h)
+            blitEncoder.endEncoding()
+            commandBuffer.commit()
+            commandBuffer.waitUntilCompleted()
+            guard commandBuffer.status == .completed else { return Data() }
+            bytes = Data(bytes: buffer.contents(), count: bytesPerRow * h)
+        }
+
+        if isBgra {
+            bytes.withUnsafeMutableBytes { (ptr: UnsafeMutableRawBufferPointer) in
+                guard let base = ptr.baseAddress?.assumingMemoryBound(to: UInt8.self) else { return }
+                for i in stride(from: 0, to: bytesPerRow * h, by: 4) {
+                    swap(&base[i], &base[i + 2])
+                }
+            }
+        }
+
+        return bytes
     }
 }
 

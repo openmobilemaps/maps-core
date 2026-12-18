@@ -50,7 +50,7 @@ class ClearStencilShader: BaseShader, @unchecked Sendable {
         context: RenderingContext
     ) {
         guard let encoder = context.encoder,
-            let pipeline
+            let pipeline = activePipeline
         else { return }
 
         context.setRenderPipelineStateIfNeeded(pipeline)

@@ -79,6 +79,16 @@ class Vec2DHelper {
         return vector / length(vector);
     }
 
+    static inline ::Vec2D normalizeOrZero(const ::Vec2D &vector) {
+        const double magnitude = std::hypot(vector.x, vector.y);
+        return magnitude > 0 ? vector * (1.0 / magnitude) : Vec2D(0, 0);
+    }
+
+    // Counterclockwise perpendicular, preserving the vector's length.
+    static inline ::Vec2D perpendicular(const ::Vec2D &vector) {
+        return Vec2D(-vector.y, vector.x);
+    }
+
     static inline ::Vec2D midpoint(const ::Vec2D &from, const ::Vec2D &to) {
         return Vec2D((from.x + to.x) / 2.0, (from.y + to.y) / 2.0);
     }

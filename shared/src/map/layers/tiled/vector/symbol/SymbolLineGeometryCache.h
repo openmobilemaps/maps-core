@@ -11,6 +11,7 @@
 #pragma once
 
 #include "CoordinateConversionHelperInterface.h"
+#include "TerrainElevationAccess.h"
 #include "Vec2DHelper.h"
 #include "Vec2I.h"
 #include "Vec3D.h"
@@ -38,6 +39,10 @@ public:
     size_t vertexCount() const { return renderLineCoordinates.size(); }
     bool empty() const { return renderLineCoordinates.empty(); }
 
+    // Rebuilds vertices from the live reader; a new reader marks a DEM revision.
+    void setTerrainElevationReader(const std::shared_ptr<TerrainElevationReader> &reader);
+    bool hasTerrainElevation(int fromIndex, int toIndex, bool reversed) const;
+
     void ensureScreenProjection3D(const std::vector<float> &vpMatrix, const Vec3D &origin, const Vec2I &viewportSize);
 
     Vec2D renderPointAt(int segmentIndex, double percentage, bool reversed) const;
@@ -56,14 +61,17 @@ private:
     void buildCartesianVertices();
 
     size_t mapArrayIndex(size_t arrayIndex, bool reversed) const;
+    double screenSegmentLengthAt(int segmentIndex, bool reversed) const;
 
     Vec2D pointOnSegment(const std::vector<Vec3D> &coordinates, int segmentIndex, double percentage, bool reversed) const;
+    Vec2D pointOnScreenSegment(int segmentIndex, double percentage, bool reversed) const;
 
     Vec2D pointOnTileSegment(int segmentIndex, double percentage, bool reversed) const;
 
     std::vector<Vec2D> tileLineCoordinates;
     std::vector<Vec3D> renderLineCoordinates;
-    std::vector<Vec3D> screenLineCoordinates;
+    std::vector<Vec2D> screenLineCoordinates;
+    std::vector<double> screenSegmentLengths;
     std::vector<Vec3D> cartesianRenderLineCoordinates;
 
     bool is3d = false;
@@ -72,4 +80,7 @@ private:
     Vec2I lastViewportSize = Vec2I(0, 0);
     std::vector<float> lastVpMatrix;
     bool screenProjectionValid = false;
+
+    std::shared_ptr<TerrainElevationReader> terrainElevationReader;
+    std::vector<bool> terrainKnown;
 };

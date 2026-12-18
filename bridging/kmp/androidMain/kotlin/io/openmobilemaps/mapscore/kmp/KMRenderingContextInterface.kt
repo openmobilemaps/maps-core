@@ -18,7 +18,15 @@ actual interface KMRenderingContextInterface
 
     actual fun setCulling(mode: KMRenderingCullMode)
 
-    actual fun setupDrawFrame(vpMatrix: Long, origin: io.openmobilemaps.mapscore.kmp.KMVec3D, screenPixelAsRealMeterFactor: Double)
+    actual fun setupDrawFrame(vpMatrix: Long, origin: io.openmobilemaps.mapscore.kmp.KMVec3D, screenPixelAsRealMeterFactor: Double, logarithmicDepthSettings: KMLogarithmicDepthSettings)
+
+    actual fun prepareDepthTexture()
+
+    actual fun setDepthTestTarget(target: KMRenderTargetInterface?): Boolean
+
+    actual fun getDepthSnapshotData(): io.openmobilemaps.mapscore.kmp.KMDataRef
+
+    actual fun getDepthSnapshotSize(): io.openmobilemaps.mapscore.kmp.KMVec2I
 
     actual fun preRenderStencilMask()
 
@@ -35,6 +43,10 @@ actual interface KMRenderingContextInterface
     actual fun deleteOffscreenRenderTarget(name: String)
 
     actual fun getOffscreenRenderTargets(): List<KMRenderTargetInterface>
+
+    actual fun getCreateTerrainHeightFieldTarget(name: String, size: io.openmobilemaps.mapscore.kmp.KMVec2I): KMRenderTargetInterface?
+
+    actual fun setTerrainHeightField(textures: List<io.openmobilemaps.mapscore.kmp.KMTextureHolderInterface>, windows: List<io.openmobilemaps.mapscore.kmp.KMRectD>, maximumHeight: Float)
 
     actual fun asOpenGlRenderingContext(): KMOpenGlRenderingContextInterface?
 }
@@ -63,8 +75,27 @@ private class KMRenderingContextInterfacePlatformWrapper(internal val nativeHand
         nativeHandle.setCulling(mode.asPlatform())
     }
 
-    override fun setupDrawFrame(vpMatrix: Long, origin: io.openmobilemaps.mapscore.kmp.KMVec3D, screenPixelAsRealMeterFactor: Double) {
-        nativeHandle.setupDrawFrame(vpMatrix, origin.asPlatform(), screenPixelAsRealMeterFactor)
+    override fun setupDrawFrame(vpMatrix: Long, origin: io.openmobilemaps.mapscore.kmp.KMVec3D, screenPixelAsRealMeterFactor: Double, logarithmicDepthSettings: KMLogarithmicDepthSettings) {
+        nativeHandle.setupDrawFrame(vpMatrix, origin.asPlatform(), screenPixelAsRealMeterFactor, logarithmicDepthSettings.asPlatform())
+    }
+
+    override fun prepareDepthTexture() {
+        nativeHandle.prepareDepthTexture()
+    }
+
+    override fun setDepthTestTarget(target: KMRenderTargetInterface?): Boolean {
+        val result = nativeHandle.setDepthTestTarget(target?.let { it.asPlatform() })
+        return result
+    }
+
+    override fun getDepthSnapshotData(): io.openmobilemaps.mapscore.kmp.KMDataRef {
+        val result = nativeHandle.getDepthSnapshotData()
+        return (result as java.nio.ByteBuffer).asKmp()
+    }
+
+    override fun getDepthSnapshotSize(): io.openmobilemaps.mapscore.kmp.KMVec2I {
+        val result = nativeHandle.getDepthSnapshotSize()
+        return (result as io.openmobilemaps.mapscore.shared.graphics.common.Vec2I).asKmp()
     }
 
     override fun preRenderStencilMask() {
@@ -101,6 +132,15 @@ private class KMRenderingContextInterfacePlatformWrapper(internal val nativeHand
         return ArrayList(result.map { (it as io.openmobilemaps.mapscore.shared.graphics.RenderTargetInterface).asKmp() })
     }
 
+    override fun getCreateTerrainHeightFieldTarget(name: String, size: io.openmobilemaps.mapscore.kmp.KMVec2I): KMRenderTargetInterface? {
+        val result = nativeHandle.getCreateTerrainHeightFieldTarget(name, size.asPlatform())
+        return result?.let { (it as io.openmobilemaps.mapscore.shared.graphics.RenderTargetInterface).asKmp() }
+    }
+
+    override fun setTerrainHeightField(textures: List<io.openmobilemaps.mapscore.kmp.KMTextureHolderInterface>, windows: List<io.openmobilemaps.mapscore.kmp.KMRectD>, maximumHeight: Float) {
+        nativeHandle.setTerrainHeightField(ArrayList(textures.map { it.asPlatform() }), ArrayList(windows.map { it.asPlatform() }), maximumHeight)
+    }
+
     override fun asOpenGlRenderingContext(): KMOpenGlRenderingContextInterface? {
         val result = nativeHandle.asOpenGlRenderingContext()
         return result?.let { (it as io.openmobilemaps.mapscore.shared.graphics.OpenGlRenderingContextInterface).asKmp() }
@@ -131,8 +171,27 @@ private class KMRenderingContextInterfacePlatformProxy(private val delegate: KMR
         delegate.setCulling((mode as io.openmobilemaps.mapscore.shared.graphics.RenderingCullMode).asKmp())
     }
 
-    override fun setupDrawFrame(vpMatrix: Long, origin: io.openmobilemaps.mapscore.shared.graphics.common.Vec3D, screenPixelAsRealMeterFactor: Double) {
-        delegate.setupDrawFrame(vpMatrix, (origin as io.openmobilemaps.mapscore.shared.graphics.common.Vec3D).asKmp(), screenPixelAsRealMeterFactor)
+    override fun setupDrawFrame(vpMatrix: Long, origin: io.openmobilemaps.mapscore.shared.graphics.common.Vec3D, screenPixelAsRealMeterFactor: Double, logarithmicDepthSettings: io.openmobilemaps.mapscore.shared.graphics.LogarithmicDepthSettings) {
+        delegate.setupDrawFrame(vpMatrix, (origin as io.openmobilemaps.mapscore.shared.graphics.common.Vec3D).asKmp(), screenPixelAsRealMeterFactor, (logarithmicDepthSettings as io.openmobilemaps.mapscore.shared.graphics.LogarithmicDepthSettings).asKmp())
+    }
+
+    override fun prepareDepthTexture() {
+        delegate.prepareDepthTexture()
+    }
+
+    override fun setDepthTestTarget(target: io.openmobilemaps.mapscore.shared.graphics.RenderTargetInterface?): Boolean {
+        val result = delegate.setDepthTestTarget(target?.let { (it as io.openmobilemaps.mapscore.shared.graphics.RenderTargetInterface).asKmp() })
+        return result
+    }
+
+    override fun getDepthSnapshotData(): java.nio.ByteBuffer {
+        val result = delegate.getDepthSnapshotData()
+        return result.asPlatform()
+    }
+
+    override fun getDepthSnapshotSize(): io.openmobilemaps.mapscore.shared.graphics.common.Vec2I {
+        val result = delegate.getDepthSnapshotSize()
+        return result.asPlatform()
     }
 
     override fun preRenderStencilMask() {
@@ -167,6 +226,15 @@ private class KMRenderingContextInterfacePlatformProxy(private val delegate: KMR
     override fun getOffscreenRenderTargets(): ArrayList<io.openmobilemaps.mapscore.shared.graphics.RenderTargetInterface> {
         val result = delegate.getOffscreenRenderTargets()
         return ArrayList(result.map { it.asPlatform() })
+    }
+
+    override fun getCreateTerrainHeightFieldTarget(name: String, size: io.openmobilemaps.mapscore.shared.graphics.common.Vec2I): io.openmobilemaps.mapscore.shared.graphics.RenderTargetInterface? {
+        val result = delegate.getCreateTerrainHeightFieldTarget(name, (size as io.openmobilemaps.mapscore.shared.graphics.common.Vec2I).asKmp())
+        return result?.let { it.asPlatform() }
+    }
+
+    override fun setTerrainHeightField(textures: ArrayList<io.openmobilemaps.mapscore.shared.graphics.objects.TextureHolderInterface>, windows: ArrayList<io.openmobilemaps.mapscore.shared.graphics.common.RectD>, maximumHeight: Float) {
+        delegate.setTerrainHeightField(ArrayList(textures.map { (it as io.openmobilemaps.mapscore.shared.graphics.objects.TextureHolderInterface).asKmp() }), ArrayList(windows.map { (it as io.openmobilemaps.mapscore.shared.graphics.common.RectD).asKmp() }), maximumHeight)
     }
 
     override fun asOpenGlRenderingContext(): io.openmobilemaps.mapscore.shared.graphics.OpenGlRenderingContextInterface? {

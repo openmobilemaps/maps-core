@@ -36,6 +36,10 @@ actual interface KMShaderFactoryInterface
 
     actual fun createPolygonGroupShader(isStriped: Boolean, unitSphere: Boolean): KMPolygonGroupShaderInterface
 
+    actual fun createPolygonExtrusionGroupShader(unitSphere: Boolean): KMPolygonGroupShaderInterface
+
+    actual fun createPolygonExtrusionPatternGroupShader(unitSphere: Boolean): KMPolygonGroupShaderInterface
+
     actual fun createPolygonPatternGroupShader(fadeInPattern: Boolean, unitSphere: Boolean): KMPolygonPatternGroupShaderInterface
 
     actual fun createTextShader(): KMTextShaderInterface
@@ -50,11 +54,25 @@ actual interface KMShaderFactoryInterface
 
     actual fun createQuadTessellatedShader(): KMRasterShaderInterface
 
+    actual fun createQuadTessellatedDisplacedShader(): KMRasterShaderInterface
+
+    actual fun createQuadTessellatedDisplacedColorShader(): KMColorShaderInterface
+
+    actual fun createRasterSamplingVisualizationShader(): KMRasterShaderInterface
+
+    actual fun createUnitSphereRasterSamplingVisualizationShader(): KMRasterShaderInterface
+
+    actual fun createQuadTessellatedSamplingVisualizationShader(): KMRasterShaderInterface
+
+    actual fun createQuadTessellatedDisplacedSamplingVisualizationShader(): KMRasterShaderInterface
+
     actual fun createStretchShader(): KMStretchShaderInterface
 
     actual fun createStretchInstancedShader(unitSphere: Boolean): KMStretchInstancedShaderInterface
 
     actual fun createIcosahedronColorShader(): KMColorShaderInterface
+
+    actual fun createMeshLitShader(): KMMeshLitShaderInterface
 
     actual fun createSphereEffectShader(): KMSphereEffectShaderInterface
 
@@ -63,6 +81,8 @@ actual interface KMShaderFactoryInterface
     actual fun createSkySphereLocalShader(): KMSkySphereShaderInterface
 
     actual fun createElevationInterpolationShader(): KMElevationInterpolationShaderInterface
+
+    actual fun createTerrainHeightFieldBlitShader(): KMTerrainHeightFieldBlitShaderInterface?
 }
 
 private class KMShaderFactoryInterfacePlatformWrapper(internal val nativeHandle: ShaderFactoryInterface) : KMShaderFactoryInterface
@@ -138,6 +158,16 @@ private class KMShaderFactoryInterfacePlatformWrapper(internal val nativeHandle:
         return (result as io.openmobilemaps.mapscore.shared.graphics.shader.PolygonGroupShaderInterface).asKmp()
     }
 
+    override fun createPolygonExtrusionGroupShader(unitSphere: Boolean): KMPolygonGroupShaderInterface {
+        val result = nativeHandle.createPolygonExtrusionGroupShader(unitSphere)
+        return (result as io.openmobilemaps.mapscore.shared.graphics.shader.PolygonGroupShaderInterface).asKmp()
+    }
+
+    override fun createPolygonExtrusionPatternGroupShader(unitSphere: Boolean): KMPolygonGroupShaderInterface {
+        val result = nativeHandle.createPolygonExtrusionPatternGroupShader(unitSphere)
+        return (result as io.openmobilemaps.mapscore.shared.graphics.shader.PolygonGroupShaderInterface).asKmp()
+    }
+
     override fun createPolygonPatternGroupShader(fadeInPattern: Boolean, unitSphere: Boolean): KMPolygonPatternGroupShaderInterface {
         val result = nativeHandle.createPolygonPatternGroupShader(fadeInPattern, unitSphere)
         return (result as io.openmobilemaps.mapscore.shared.graphics.shader.PolygonPatternGroupShaderInterface).asKmp()
@@ -173,6 +203,36 @@ private class KMShaderFactoryInterfacePlatformWrapper(internal val nativeHandle:
         return (result as io.openmobilemaps.mapscore.shared.graphics.shader.RasterShaderInterface).asKmp()
     }
 
+    override fun createQuadTessellatedDisplacedShader(): KMRasterShaderInterface {
+        val result = nativeHandle.createQuadTessellatedDisplacedShader()
+        return (result as io.openmobilemaps.mapscore.shared.graphics.shader.RasterShaderInterface).asKmp()
+    }
+
+    override fun createQuadTessellatedDisplacedColorShader(): KMColorShaderInterface {
+        val result = nativeHandle.createQuadTessellatedDisplacedColorShader()
+        return (result as io.openmobilemaps.mapscore.shared.graphics.shader.ColorShaderInterface).asKmp()
+    }
+
+    override fun createRasterSamplingVisualizationShader(): KMRasterShaderInterface {
+        val result = nativeHandle.createRasterSamplingVisualizationShader()
+        return (result as io.openmobilemaps.mapscore.shared.graphics.shader.RasterShaderInterface).asKmp()
+    }
+
+    override fun createUnitSphereRasterSamplingVisualizationShader(): KMRasterShaderInterface {
+        val result = nativeHandle.createUnitSphereRasterSamplingVisualizationShader()
+        return (result as io.openmobilemaps.mapscore.shared.graphics.shader.RasterShaderInterface).asKmp()
+    }
+
+    override fun createQuadTessellatedSamplingVisualizationShader(): KMRasterShaderInterface {
+        val result = nativeHandle.createQuadTessellatedSamplingVisualizationShader()
+        return (result as io.openmobilemaps.mapscore.shared.graphics.shader.RasterShaderInterface).asKmp()
+    }
+
+    override fun createQuadTessellatedDisplacedSamplingVisualizationShader(): KMRasterShaderInterface {
+        val result = nativeHandle.createQuadTessellatedDisplacedSamplingVisualizationShader()
+        return (result as io.openmobilemaps.mapscore.shared.graphics.shader.RasterShaderInterface).asKmp()
+    }
+
     override fun createStretchShader(): KMStretchShaderInterface {
         val result = nativeHandle.createStretchShader()
         return (result as io.openmobilemaps.mapscore.shared.graphics.shader.StretchShaderInterface).asKmp()
@@ -186,6 +246,11 @@ private class KMShaderFactoryInterfacePlatformWrapper(internal val nativeHandle:
     override fun createIcosahedronColorShader(): KMColorShaderInterface {
         val result = nativeHandle.createIcosahedronColorShader()
         return (result as io.openmobilemaps.mapscore.shared.graphics.shader.ColorShaderInterface).asKmp()
+    }
+
+    override fun createMeshLitShader(): KMMeshLitShaderInterface {
+        val result = nativeHandle.createMeshLitShader()
+        return (result as io.openmobilemaps.mapscore.shared.graphics.shader.MeshLitShaderInterface).asKmp()
     }
 
     override fun createSphereEffectShader(): KMSphereEffectShaderInterface {
@@ -206,6 +271,11 @@ private class KMShaderFactoryInterfacePlatformWrapper(internal val nativeHandle:
     override fun createElevationInterpolationShader(): KMElevationInterpolationShaderInterface {
         val result = nativeHandle.createElevationInterpolationShader()
         return (result as io.openmobilemaps.mapscore.shared.graphics.shader.ElevationInterpolationShaderInterface).asKmp()
+    }
+
+    override fun createTerrainHeightFieldBlitShader(): KMTerrainHeightFieldBlitShaderInterface? {
+        val result = nativeHandle.createTerrainHeightFieldBlitShader()
+        return result?.let { (it as io.openmobilemaps.mapscore.shared.graphics.shader.TerrainHeightFieldBlitShaderInterface).asKmp() }
     }
 }
 
@@ -282,6 +352,16 @@ private class KMShaderFactoryInterfacePlatformProxy(private val delegate: KMShad
         return result.asPlatform()
     }
 
+    override fun createPolygonExtrusionGroupShader(unitSphere: Boolean): io.openmobilemaps.mapscore.shared.graphics.shader.PolygonGroupShaderInterface {
+        val result = delegate.createPolygonExtrusionGroupShader(unitSphere)
+        return result.asPlatform()
+    }
+
+    override fun createPolygonExtrusionPatternGroupShader(unitSphere: Boolean): io.openmobilemaps.mapscore.shared.graphics.shader.PolygonGroupShaderInterface {
+        val result = delegate.createPolygonExtrusionPatternGroupShader(unitSphere)
+        return result.asPlatform()
+    }
+
     override fun createPolygonPatternGroupShader(fadeInPattern: Boolean, unitSphere: Boolean): io.openmobilemaps.mapscore.shared.graphics.shader.PolygonPatternGroupShaderInterface {
         val result = delegate.createPolygonPatternGroupShader(fadeInPattern, unitSphere)
         return result.asPlatform()
@@ -317,6 +397,36 @@ private class KMShaderFactoryInterfacePlatformProxy(private val delegate: KMShad
         return result.asPlatform()
     }
 
+    override fun createQuadTessellatedDisplacedShader(): io.openmobilemaps.mapscore.shared.graphics.shader.RasterShaderInterface {
+        val result = delegate.createQuadTessellatedDisplacedShader()
+        return result.asPlatform()
+    }
+
+    override fun createQuadTessellatedDisplacedColorShader(): io.openmobilemaps.mapscore.shared.graphics.shader.ColorShaderInterface {
+        val result = delegate.createQuadTessellatedDisplacedColorShader()
+        return result.asPlatform()
+    }
+
+    override fun createRasterSamplingVisualizationShader(): io.openmobilemaps.mapscore.shared.graphics.shader.RasterShaderInterface {
+        val result = delegate.createRasterSamplingVisualizationShader()
+        return result.asPlatform()
+    }
+
+    override fun createUnitSphereRasterSamplingVisualizationShader(): io.openmobilemaps.mapscore.shared.graphics.shader.RasterShaderInterface {
+        val result = delegate.createUnitSphereRasterSamplingVisualizationShader()
+        return result.asPlatform()
+    }
+
+    override fun createQuadTessellatedSamplingVisualizationShader(): io.openmobilemaps.mapscore.shared.graphics.shader.RasterShaderInterface {
+        val result = delegate.createQuadTessellatedSamplingVisualizationShader()
+        return result.asPlatform()
+    }
+
+    override fun createQuadTessellatedDisplacedSamplingVisualizationShader(): io.openmobilemaps.mapscore.shared.graphics.shader.RasterShaderInterface {
+        val result = delegate.createQuadTessellatedDisplacedSamplingVisualizationShader()
+        return result.asPlatform()
+    }
+
     override fun createStretchShader(): io.openmobilemaps.mapscore.shared.graphics.shader.StretchShaderInterface {
         val result = delegate.createStretchShader()
         return result.asPlatform()
@@ -329,6 +439,11 @@ private class KMShaderFactoryInterfacePlatformProxy(private val delegate: KMShad
 
     override fun createIcosahedronColorShader(): io.openmobilemaps.mapscore.shared.graphics.shader.ColorShaderInterface {
         val result = delegate.createIcosahedronColorShader()
+        return result.asPlatform()
+    }
+
+    override fun createMeshLitShader(): io.openmobilemaps.mapscore.shared.graphics.shader.MeshLitShaderInterface {
+        val result = delegate.createMeshLitShader()
         return result.asPlatform()
     }
 
@@ -350,6 +465,11 @@ private class KMShaderFactoryInterfacePlatformProxy(private val delegate: KMShad
     override fun createElevationInterpolationShader(): io.openmobilemaps.mapscore.shared.graphics.shader.ElevationInterpolationShaderInterface {
         val result = delegate.createElevationInterpolationShader()
         return result.asPlatform()
+    }
+
+    override fun createTerrainHeightFieldBlitShader(): io.openmobilemaps.mapscore.shared.graphics.shader.TerrainHeightFieldBlitShaderInterface? {
+        val result = delegate.createTerrainHeightFieldBlitShader()
+        return result?.let { it.asPlatform() }
     }
 }
 

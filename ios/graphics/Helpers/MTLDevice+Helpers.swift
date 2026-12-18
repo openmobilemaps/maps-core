@@ -12,6 +12,14 @@ import MapCoreSharedModule
 @preconcurrency import Metal
 
 extension MTLDevice {
+    var supportsHardwareTessellation: Bool {
+        #if targetEnvironment(simulator)
+            false
+        #else
+            supportsFamily(.apple3)
+        #endif
+    }
+
     func makeBuffer(from sharedBytes: MCSharedBytes) -> MTLBuffer? {
         guard let pointer = UnsafeRawPointer(bitPattern: Int(sharedBytes.address)),
             sharedBytes.elementCount > 0
@@ -89,5 +97,22 @@ public extension MTLBuffer? {
                     self = device.makeBuffer(bytes: pointer, length: length)
                 }
         }
+    }
+}
+
+// Each replacement is immutable once published to an encoded command. An empty
+// upload clears the field. A failed replacement also clears it: retaining stale
+// data would mix buffer generations when subsequent fields upload successfully.
+// The renderer requires all fields, so it skips draws until this field recovers.
+extension Optional where Wrapped == MTLBuffer {
+    mutating func replaceWithNewBuffer(
+        from bytes: MCSharedBytes,
+        makeBuffer: (MCSharedBytes) -> MTLBuffer?
+    ) {
+        guard bytes.elementCount > 0 else {
+            self = nil
+            return
+        }
+        self = makeBuffer(bytes)
     }
 }

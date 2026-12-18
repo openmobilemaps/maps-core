@@ -15,6 +15,8 @@
 #include "SceneInterface.h"
 #include <optional>
 
+class Renderer;
+
 class Scene : public SceneInterface {
   public:
     Scene(const std::shared_ptr<::GraphicsObjectFactoryInterface> &graphicsFactory,
@@ -53,5 +55,5 @@ class Scene : public SceneInterface {
     const std::shared_ptr<::GraphicsObjectFactoryInterface> graphicsFactory;
     const std::shared_ptr<::ShaderFactoryInterface> shaderFactory;
 
-    std::shared_ptr<RendererInterface> renderer;
+    std::shared_ptr<Renderer> renderer;
 };

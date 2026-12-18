@@ -39,6 +39,10 @@ public:
         }
     }
 
+    void insertUnique(const T& value) {
+        data.push_back(value);
+    }
+
     // Find an element in the set
     bool contains(const T& value) const {
         return find(value) != data.end();

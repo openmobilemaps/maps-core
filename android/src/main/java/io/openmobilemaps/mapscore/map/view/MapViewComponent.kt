@@ -50,13 +50,11 @@ fun MapViewComponent(
 				registerLifecycle(lifecycle)
 				mapView = this
 			}
-		}
-	)
-
-	DisposableEffect(Unit) {
-		onDispose {
+		},
+		onRelease = { view ->
 			onMapDispose()
+			view.destroy()
 			mapView = null
 		}
-	}
+	)
 }

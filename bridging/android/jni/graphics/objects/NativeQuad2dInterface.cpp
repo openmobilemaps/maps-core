@@ -10,6 +10,7 @@
 #include "NativeRenderingContextInterface.h"
 #include "NativeTextureFilterType.h"
 #include "NativeTextureHolderInterface.h"
+#include "NativeTextureProjection.h"
 #include "NativeVec3D.h"
 
 namespace djinni_generated {
@@ -31,6 +32,14 @@ void NativeQuad2dInterface::JavaProxy::setFrame(const ::Quad3dD & c_frame, const
                            ::djinni::get(::djinni_generated::NativeRectD::fromCpp(jniEnv, c_textureCoordinates)),
                            ::djinni::get(::djinni_generated::NativeVec3D::fromCpp(jniEnv, c_origin)),
                            ::djinni::get(::djinni::Bool::fromCpp(jniEnv, c_is3d)));
+    ::djinni::jniExceptionCheck(jniEnv);
+}
+void NativeQuad2dInterface::JavaProxy::setTextureProjection(::TextureProjection c_projection) {
+    auto jniEnv = ::djinni::jniGetThreadEnv();
+    ::djinni::JniLocalScope jscope(jniEnv, 10);
+    const auto& data = ::djinni::JniClass<::djinni_generated::NativeQuad2dInterface>::get();
+    jniEnv->CallVoidMethod(Handle::get().get(), data.method_setTextureProjection,
+                           ::djinni::get(::djinni_generated::NativeTextureProjection::fromCpp(jniEnv, c_projection)));
     ::djinni::jniExceptionCheck(jniEnv);
 }
 void NativeQuad2dInterface::JavaProxy::setSubdivisionFactor(int32_t c_factor) {
@@ -58,25 +67,23 @@ void NativeQuad2dInterface::JavaProxy::loadTexture(const /*not-null*/ std::share
                            ::djinni::get(::djinni_generated::NativeTextureHolderInterface::fromCpp(jniEnv, c_textureHolder)));
     ::djinni::jniExceptionCheck(jniEnv);
 }
-void NativeQuad2dInterface::JavaProxy::loadDualTexture(const /*not-null*/ std::shared_ptr<::RenderingContextInterface> & c_context, const /*not-null*/ std::shared_ptr<::TextureHolderInterface> & c_textureHolder, const /*nullable*/ std::shared_ptr<::TextureHolderInterface> & c_elevationHolder) {
-    auto jniEnv = ::djinni::jniGetThreadEnv();
-    ::djinni::JniLocalScope jscope(jniEnv, 10);
-    const auto& data = ::djinni::JniClass<::djinni_generated::NativeQuad2dInterface>::get();
-    jniEnv->CallVoidMethod(Handle::get().get(), data.method_loadDualTexture,
-                           ::djinni::get(::djinni_generated::NativeRenderingContextInterface::fromCpp(jniEnv, c_context)),
-                           ::djinni::get(::djinni_generated::NativeTextureHolderInterface::fromCpp(jniEnv, c_textureHolder)),
-                           ::djinni::get(::djinni::Optional<std::optional, ::djinni_generated::NativeTextureHolderInterface>::fromCpp(jniEnv, c_elevationHolder)));
-    ::djinni::jniExceptionCheck(jniEnv);
-}
-void NativeQuad2dInterface::JavaProxy::loadTextures(const /*not-null*/ std::shared_ptr<::RenderingContextInterface> & c_context, const /*not-null*/ std::shared_ptr<::TextureHolderInterface> & c_textureHolder, const /*nullable*/ std::shared_ptr<::TextureHolderInterface> & c_lookupHolder, const /*nullable*/ std::shared_ptr<::TextureHolderInterface> & c_elevationHolder) {
+void NativeQuad2dInterface::JavaProxy::loadTextures(const /*not-null*/ std::shared_ptr<::RenderingContextInterface> & c_context, const /*not-null*/ std::shared_ptr<::TextureHolderInterface> & c_textureHolder, const /*nullable*/ std::shared_ptr<::TextureHolderInterface> & c_lookupHolder) {
     auto jniEnv = ::djinni::jniGetThreadEnv();
     ::djinni::JniLocalScope jscope(jniEnv, 10);
     const auto& data = ::djinni::JniClass<::djinni_generated::NativeQuad2dInterface>::get();
     jniEnv->CallVoidMethod(Handle::get().get(), data.method_loadTextures,
                            ::djinni::get(::djinni_generated::NativeRenderingContextInterface::fromCpp(jniEnv, c_context)),
                            ::djinni::get(::djinni_generated::NativeTextureHolderInterface::fromCpp(jniEnv, c_textureHolder)),
-                           ::djinni::get(::djinni::Optional<std::optional, ::djinni_generated::NativeTextureHolderInterface>::fromCpp(jniEnv, c_lookupHolder)),
-                           ::djinni::get(::djinni::Optional<std::optional, ::djinni_generated::NativeTextureHolderInterface>::fromCpp(jniEnv, c_elevationHolder)));
+                           ::djinni::get(::djinni::Optional<std::optional, ::djinni_generated::NativeTextureHolderInterface>::fromCpp(jniEnv, c_lookupHolder)));
+    ::djinni::jniExceptionCheck(jniEnv);
+}
+void NativeQuad2dInterface::JavaProxy::setTerrainDisplacement(bool c_enabled, float c_heightOffset) {
+    auto jniEnv = ::djinni::jniGetThreadEnv();
+    ::djinni::JniLocalScope jscope(jniEnv, 10);
+    const auto& data = ::djinni::JniClass<::djinni_generated::NativeQuad2dInterface>::get();
+    jniEnv->CallVoidMethod(Handle::get().get(), data.method_setTerrainDisplacement,
+                           ::djinni::get(::djinni::Bool::fromCpp(jniEnv, c_enabled)),
+                           ::djinni::get(::djinni::F32::fromCpp(jniEnv, c_heightOffset)));
     ::djinni::jniExceptionCheck(jniEnv);
 }
 void NativeQuad2dInterface::JavaProxy::removeTexture() {
@@ -121,6 +128,14 @@ CJNIEXPORT void JNICALL Java_io_openmobilemaps_mapscore_shared_graphics_objects_
     } JNI_TRANSLATE_EXCEPTIONS_RETURN(jniEnv, )
 }
 
+CJNIEXPORT void JNICALL Java_io_openmobilemaps_mapscore_shared_graphics_objects_Quad2dInterface_00024CppProxy_native_1setTextureProjection(JNIEnv* jniEnv, jobject /*this*/, jlong nativeRef, jobject j_projection)
+{
+    try {
+        const auto& ref = ::djinni::objectFromHandleAddress<::Quad2dInterface>(nativeRef);
+        ref->setTextureProjection(::djinni_generated::NativeTextureProjection::toCpp(jniEnv, j_projection));
+    } JNI_TRANSLATE_EXCEPTIONS_RETURN(jniEnv, )
+}
+
 CJNIEXPORT void JNICALL Java_io_openmobilemaps_mapscore_shared_graphics_objects_Quad2dInterface_00024CppProxy_native_1setSubdivisionFactor(JNIEnv* jniEnv, jobject /*this*/, jlong nativeRef, jint j_factor)
 {
     try {
@@ -146,24 +161,22 @@ CJNIEXPORT void JNICALL Java_io_openmobilemaps_mapscore_shared_graphics_objects_
     } JNI_TRANSLATE_EXCEPTIONS_RETURN(jniEnv, )
 }
 
-CJNIEXPORT void JNICALL Java_io_openmobilemaps_mapscore_shared_graphics_objects_Quad2dInterface_00024CppProxy_native_1loadDualTexture(JNIEnv* jniEnv, jobject /*this*/, jlong nativeRef, ::djinni_generated::NativeRenderingContextInterface::JniType j_context, jobject j_textureHolder, jobject j_elevationHolder)
-{
-    try {
-        const auto& ref = ::djinni::objectFromHandleAddress<::Quad2dInterface>(nativeRef);
-        ref->loadDualTexture(::djinni_generated::NativeRenderingContextInterface::toCpp(jniEnv, j_context),
-                             ::djinni_generated::NativeTextureHolderInterface::toCpp(jniEnv, j_textureHolder),
-                             ::djinni::Optional<std::optional, ::djinni_generated::NativeTextureHolderInterface>::toCpp(jniEnv, j_elevationHolder));
-    } JNI_TRANSLATE_EXCEPTIONS_RETURN(jniEnv, )
-}
-
-CJNIEXPORT void JNICALL Java_io_openmobilemaps_mapscore_shared_graphics_objects_Quad2dInterface_00024CppProxy_native_1loadTextures(JNIEnv* jniEnv, jobject /*this*/, jlong nativeRef, ::djinni_generated::NativeRenderingContextInterface::JniType j_context, jobject j_textureHolder, jobject j_lookupHolder, jobject j_elevationHolder)
+CJNIEXPORT void JNICALL Java_io_openmobilemaps_mapscore_shared_graphics_objects_Quad2dInterface_00024CppProxy_native_1loadTextures(JNIEnv* jniEnv, jobject /*this*/, jlong nativeRef, ::djinni_generated::NativeRenderingContextInterface::JniType j_context, jobject j_textureHolder, jobject j_lookupHolder)
 {
     try {
         const auto& ref = ::djinni::objectFromHandleAddress<::Quad2dInterface>(nativeRef);
         ref->loadTextures(::djinni_generated::NativeRenderingContextInterface::toCpp(jniEnv, j_context),
                           ::djinni_generated::NativeTextureHolderInterface::toCpp(jniEnv, j_textureHolder),
-                          ::djinni::Optional<std::optional, ::djinni_generated::NativeTextureHolderInterface>::toCpp(jniEnv, j_lookupHolder),
-                          ::djinni::Optional<std::optional, ::djinni_generated::NativeTextureHolderInterface>::toCpp(jniEnv, j_elevationHolder));
+                          ::djinni::Optional<std::optional, ::djinni_generated::NativeTextureHolderInterface>::toCpp(jniEnv, j_lookupHolder));
+    } JNI_TRANSLATE_EXCEPTIONS_RETURN(jniEnv, )
+}
+
+CJNIEXPORT void JNICALL Java_io_openmobilemaps_mapscore_shared_graphics_objects_Quad2dInterface_00024CppProxy_native_1setTerrainDisplacement(JNIEnv* jniEnv, jobject /*this*/, jlong nativeRef, jboolean j_enabled, jfloat j_heightOffset)
+{
+    try {
+        const auto& ref = ::djinni::objectFromHandleAddress<::Quad2dInterface>(nativeRef);
+        ref->setTerrainDisplacement(::djinni::Bool::toCpp(jniEnv, j_enabled),
+                                    ::djinni::F32::toCpp(jniEnv, j_heightOffset));
     } JNI_TRANSLATE_EXCEPTIONS_RETURN(jniEnv, )
 }
 

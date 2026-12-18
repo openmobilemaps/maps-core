@@ -19,8 +19,8 @@ class ColorShaderOpenGl : public BaseShaderProgramOpenGl,
                           public ColorShaderInterface,
                           public std::enable_shared_from_this<ShaderProgramInterface> {
   public:
-    ColorShaderOpenGl(bool projectOntoUnitSphere);
-    ColorShaderOpenGl(const std::string &programName);
+    ColorShaderOpenGl(bool projectOntoUnitSphere, bool writeFragmentDepth = true);
+    ColorShaderOpenGl(const std::string &programName, bool writeFragmentDepth = true);
 
     virtual std::shared_ptr<ShaderProgramInterface> asShaderProgramInterface() override;
 
@@ -32,12 +32,22 @@ class ColorShaderOpenGl : public BaseShaderProgramOpenGl,
 
     virtual void setColor(float red, float green, float blue, float alpha) override;
 
+    static constexpr GLuint positionAttributeLocation = 0;
+    static constexpr GLuint clipWAttributeLocation = 1;
+
+    GLint useExternalDepthProgram(const std::shared_ptr<::RenderingContextInterface> &context, GLuint texture);
+
   protected:
     virtual std::string getVertexShader() override;
 
     virtual std::string getFragmentShader() override;
 
+    const bool writeFragmentDepth;
+
   private:
+    void setupProgram(const std::shared_ptr<::RenderingContextInterface> &context, const std::string &name,
+                      bool externalDepthTest);
+
     const std::string programName;
 
     std::mutex dataMutex;

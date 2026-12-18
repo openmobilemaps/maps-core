@@ -18,6 +18,10 @@ actual interface KMTextureHolderInterface
 
     actual fun attachToGraphics(): Int
 
+    actual fun getTextureRgbaBytes(): io.openmobilemaps.mapscore.kmp.KMDataRef
+
+    actual fun getRetainedTextureRgbaBytes(): io.openmobilemaps.mapscore.kmp.KMDataRef
+
     actual fun clearFromGraphics()
 }
 
@@ -47,6 +51,16 @@ private class KMTextureHolderInterfacePlatformWrapper(internal val nativeHandle:
     override fun attachToGraphics(): Int {
         val result = nativeHandle.attachToGraphics()
         return result
+    }
+
+    override fun getTextureRgbaBytes(): io.openmobilemaps.mapscore.kmp.KMDataRef {
+        val result = nativeHandle.getTextureRgbaBytes()
+        return (result as java.nio.ByteBuffer).asKmp()
+    }
+
+    override fun getRetainedTextureRgbaBytes(): io.openmobilemaps.mapscore.kmp.KMDataRef {
+        val result = nativeHandle.getRetainedTextureRgbaBytes()
+        return (result as java.nio.ByteBuffer).asKmp()
     }
 
     override fun clearFromGraphics() {
@@ -80,6 +94,16 @@ private class KMTextureHolderInterfacePlatformProxy(private val delegate: KMText
     override fun attachToGraphics(): Int {
         val result = delegate.attachToGraphics()
         return result
+    }
+
+    override fun getTextureRgbaBytes(): java.nio.ByteBuffer {
+        val result = delegate.getTextureRgbaBytes()
+        return result.asPlatform()
+    }
+
+    override fun getRetainedTextureRgbaBytes(): java.nio.ByteBuffer {
+        val result = delegate.getRetainedTextureRgbaBytes()
+        return result.asPlatform()
     }
 
     override fun clearFromGraphics() {

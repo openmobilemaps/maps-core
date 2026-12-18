@@ -23,17 +23,7 @@ struct Tiled2dMapVersionedTileInfo {
     , tileVersion(tileVersion)
      {}
 
-    bool operator==(const Tiled2dMapVersionedTileInfo &o) const {
-        return tileInfo == o.tileInfo && tileVersion == o.tileVersion;
-    }
-
-    bool operator!=(const Tiled2dMapVersionedTileInfo &o) const {
-        return !(tileInfo == o.tileInfo && tileVersion == o.tileVersion);
-    }
-
-    bool operator<(const Tiled2dMapVersionedTileInfo &o) const {
-        return tileInfo < o.tileInfo;
-    }
+    constexpr auto operator<=>(const Tiled2dMapVersionedTileInfo &o) const noexcept = default;
 
     std::string to_string() const {
         return "Tiled2dMapVersionedTileInfo(" + tileInfo.to_string() + "@" + std::to_string(tileVersion) + ")";

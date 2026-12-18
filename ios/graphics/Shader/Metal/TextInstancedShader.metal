@@ -41,6 +41,39 @@ unitSphereTextInstancedVertexShader(const VertexIn vertexIn [[stage_in]],
     const float2 offset = positions[instanceId];
     const float2 scale = scales[instanceId];
     const float rotation = rotations[instanceId];
+    // Internal glyph contract: MapPitchedLabelProjection.h reserves bit 15 for
+    // tangent-plane positions/scales. The remaining bits address font styles.
+    const uint16_t packedStyleIndex = styleIndices[instanceId];
+    const uint16_t styleIndex = packedStyleIndex & 0x7fff;
+    if ((packedStyleIndex & 0x8000) != 0) {
+        const float3 anchor = referencePosition + originOffset.xyz;
+        const float3 normal = normalize(anchor + origin.xyz);
+        float3 east = cross(float3(0.0, 1.0, 0.0), normal);
+        if (dot(east, east) < 1e-18) {
+            east = cross(float3(0.0, 0.0, 1.0), normal);
+        }
+        east = normalize(east);
+        const float3 south = cross(east, normal);
+        const float angle = rotation * M_PI_F / 180.0;
+        // Glyph layout is Y-down; the unit quad is Y-up. Rotate both the
+        // glyph centre and its corner before projecting the horizontal plane.
+        const float2 local = offset + float2(vertexIn.position.x * scale.x,
+                                               -vertexIn.position.y * scale.y);
+        const float2 rotated = float2(local.x * cos(angle) - local.y * sin(angle),
+                                      local.x * sin(angle) + local.y * cos(angle));
+        const float3 world = anchor + normal * (1.0 / 6378137.0)
+                             + east * rotated.x + south * rotated.y;
+        const float4 clip = vpMatrix * float4(world, 1.0);
+        const bool visible = alpha > 0.0 && clip.w > 0.0;
+        // Preserve clip W for perspective-correct MSDF interpolation and depth.
+        return TextInstancedVertexOut {
+            .position = visible ? clip : float4(-3.0, -3.0, -3.0, -3.0),
+            .uv = vertexIn.uv,
+            .texureCoordinates = texureCoordinates[instanceId],
+            .styleIndex = styleIndex,
+            .alpha = visible ? alpha : 0.0
+        };
+    }
 
     const float angle = rotation * M_PI_F / 180.0;
 
@@ -81,7 +114,7 @@ unitSphereTextInstancedVertexShader(const VertexIn vertexIn [[stage_in]],
       .position = finalPosition,
       .uv = vertexIn.uv,
       .texureCoordinates = texureCoordinates[instanceId],
-      .styleIndex = styleIndices[instanceId],
+      .styleIndex = styleIndex,
       .alpha = alpha
     };
 
@@ -106,13 +139,14 @@ inline float4 unpackColor(float packedColor) {
     );
 }
 
-fragment half4
+fragment FragmentOut
 unitSphereTextInstancedFragmentShader(TextInstancedVertexOut in [[stage_in]],
                                       constant TextInstanceStyle *styles [[buffer(1)]],
                                       constant bool &isHalo [[buffer(2)]],
                                       constant float &distanceRange [[buffer(3)]],
                        texture2d<half> texture0 [[ texture(0)]],
-                       sampler textureSampler [[sampler(0)]])
+                       sampler textureSampler [[sampler(0)]],
+                       constant float4 &logDepth [[buffer(MC_GLOBAL_LOGARITHMIC_DEPTH_BUFFER_INDEX)]])
 {
     constant TextInstanceStyle *style = (constant TextInstanceStyle *)(styles + in.styleIndex);
 
@@ -154,12 +188,12 @@ unitSphereTextInstancedFragmentShader(TextInstancedVertexOut in [[stage_in]],
         // Combination of blurred outer falloff and inverse inner fill falloff
         const float edgeAlpha = outerFallOff * (1.0 - innerFallOff) * color.a;
 
-        return half4(half3(haloColor.rgb), 1.0) * edgeAlpha;
+        return fragmentOut(half4(half3(haloColor.rgb), 1.0) * edgeAlpha, in.position, logDepth);
 
     } else {
         const float edgeAlpha = innerFallOff * color.a;
 
-        return half4(half3(color.rgb), 1.0) * edgeAlpha;
+        return fragmentOut(half4(half3(color.rgb), 1.0) * edgeAlpha, in.position, logDepth);
     }
 }
 
@@ -209,13 +243,14 @@ textInstancedVertexShader(const VertexIn vertexIn [[stage_in]],
 }
 
 
-fragment half4
+fragment FragmentOut
 textInstancedFragmentShader(TextInstancedVertexOut in [[stage_in]],
                             constant TextInstanceStyle *styles [[buffer(1)]],
                             constant bool &isHalo [[buffer(2)]],
                             constant float &distanceRange [[buffer(3)]],
                        texture2d<half> texture0 [[ texture(0)]],
-                       sampler textureSampler [[sampler(0)]])
+                       sampler textureSampler [[sampler(0)]],
+                       constant float4 &logDepth [[buffer(MC_GLOBAL_LOGARITHMIC_DEPTH_BUFFER_INDEX)]])
 {
     constant TextInstanceStyle *style = (constant TextInstanceStyle *)(styles + in.styleIndex);
 
@@ -257,11 +292,11 @@ textInstancedFragmentShader(TextInstancedVertexOut in [[stage_in]],
         // Combination of blurred outer falloff and inverse inner fill falloff
         const float edgeAlpha = outerFallOff * (1.0 - innerFallOff) * color.a;
 
-        return half4(half3(haloColor.rgb), 1.0) * edgeAlpha;
+        return fragmentOut(half4(half3(haloColor.rgb), 1.0) * edgeAlpha, in.position, logDepth);
 
     } else {
         const float edgeAlpha = innerFallOff * color.a;
 
-        return half4(half3(color.rgb), 1.0) * edgeAlpha;
+        return fragmentOut(half4(half3(color.rgb), 1.0) * edgeAlpha, in.position, logDepth);
     }
 }

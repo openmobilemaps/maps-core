@@ -10,6 +10,7 @@ expect class KMLineStyle(
     blur: Float,
     widthType: io.openmobilemaps.mapscore.kmp.KMSizeType,
     width: Float,
+    gapWidth: Float,
     dashArray: List<Float>,
     dashFade: Float,
     dashAnimationSpeed: Float,
@@ -25,6 +26,7 @@ expect class KMLineStyle(
     val blur: Float
     val widthType: io.openmobilemaps.mapscore.kmp.KMSizeType
     val width: Float
+    val gapWidth: Float
     val dashArray: List<Float>
     val dashFade: Float
     val dashAnimationSpeed: Float

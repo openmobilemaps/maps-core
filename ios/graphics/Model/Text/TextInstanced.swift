@@ -34,8 +34,6 @@ final class TextInstanced: BaseGraphicsObject, @unchecked Sendable {
     private var texture: MTLTexture?
     private var distanceRange: Float = 0
 
-    private var stencilState: MTLDepthStencilState?
-
     init(shader: MCShaderProgramInterface, metalContext: MetalContext) {
         self.shader = shader as! TextInstancedShader
         self.aspectRatioBuffers = .init(device: metalContext.device)
@@ -43,24 +41,8 @@ final class TextInstanced: BaseGraphicsObject, @unchecked Sendable {
             .init(
                 device: metalContext.device,
                 sampler: metalContext.samplerLibrary.value(
-                    Sampler.magLinear.rawValue)!,
+                    Sampler.linear.rawValue)!,
                 label: "TextInstanced")
-    }
-
-    private func setupStencilStates() {
-        let ss2 = MTLStencilDescriptor()
-        ss2.stencilCompareFunction = .equal
-        ss2.stencilFailureOperation = .zero
-        ss2.depthFailureOperation = .keep
-        ss2.depthStencilPassOperation = .keep
-        ss2.readMask = 0b1111_1111
-        ss2.writeMask = 0b0000_0000
-
-        let s2 = MTLDepthStencilDescriptor()
-        s2.frontFaceStencil = ss2
-        s2.backFaceStencil = ss2
-
-        stencilState = device.makeDepthStencilState(descriptor: s2)
     }
 
     override func render(
@@ -82,6 +64,7 @@ final class TextInstanced: BaseGraphicsObject, @unchecked Sendable {
         guard let verticesBuffer,
             let indicesBuffer,
             let positionsBuffer,
+            let alphasBuffer,
             let scalesBuffer,
             let rotationsBuffer,
             let textureCoordinatesBuffer,
@@ -89,6 +72,8 @@ final class TextInstanced: BaseGraphicsObject, @unchecked Sendable {
             let styleBuffer,
             instanceCount != 0
         else { return }
+        // These shader inputs must also be present after a failed resize.
+        guard !shader.isUnitSphere || referencePositionsBuffer != nil else { return }
 
         if isMasked {
             encoder.setDepthStencilState(maskStencilState(for: renderPass))
@@ -126,17 +111,7 @@ final class TextInstanced: BaseGraphicsObject, @unchecked Sendable {
                 referencePositionsBuffer, offset: 0, index: 8)
         }
 
-        let originOffsetBuffer = originOffsetBuffers.getNextBuffer(context)
-        if let bufferPointer = originOffsetBuffer?.contents()
-            .assumingMemoryBound(to: simd_float4.self)
-        {
-            bufferPointer.pointee.x = Float(originOffset.x - origin.x)
-            bufferPointer.pointee.y = Float(originOffset.y - origin.y)
-            bufferPointer.pointee.z = Float(originOffset.z - origin.z)
-        } else {
-            fatalError()
-        }
-        encoder.setVertexBuffer(originOffsetBuffer, offset: 0, index: 9)
+        setOriginOffsetBytes(encoder: encoder, origin: origin, index: 9)
 
         let aspectRatioBuffer = aspectRatioBuffers.getNextBuffer(context)
         if let bufferPointer = aspectRatioBuffer?.contents()
@@ -255,54 +230,52 @@ extension TextInstanced: MCTextInstancedInterface {
         }
     }
 
+    // Publish new buffers: previously encoded frames may still be reading the old contents.
     func setAlphas(_ alphas: MCSharedBytes) {
         lock.withCritical {
-            alphasBuffer.copyOrCreate(
-                from: alphas, device: device)
+            alphasBuffer.replaceWithNewBuffer(from: alphas, makeBuffer: device.makeBuffer(from:))
         }
     }
 
     func setReferencePositions(_ positions: MCSharedBytes) {
         lock.withCritical {
-            referencePositionsBuffer.copyOrCreate(
-                from: positions, device: device)
+            referencePositionsBuffer.replaceWithNewBuffer(from: positions, makeBuffer: device.makeBuffer(from:))
         }
     }
 
     func setPositions(_ positions: MCSharedBytes) {
         lock.withCritical {
-            positionsBuffer.copyOrCreate(from: positions, device: device)
+            positionsBuffer.replaceWithNewBuffer(from: positions, makeBuffer: device.makeBuffer(from:))
         }
     }
 
     func setTextureCoordinates(_ textureCoordinates: MCSharedBytes) {
         lock.withCritical {
-            textureCoordinatesBuffer.copyOrCreate(
-                from: textureCoordinates, device: device)
+            textureCoordinatesBuffer.replaceWithNewBuffer(from: textureCoordinates, makeBuffer: device.makeBuffer(from:))
         }
     }
 
     func setScales(_ scales: MCSharedBytes) {
         lock.withCritical {
-            scalesBuffer.copyOrCreate(from: scales, device: device)
+            scalesBuffer.replaceWithNewBuffer(from: scales, makeBuffer: device.makeBuffer(from:))
         }
     }
 
     func setRotations(_ rotations: MCSharedBytes) {
         lock.withCritical {
-            rotationsBuffer.copyOrCreate(from: rotations, device: device)
+            rotationsBuffer.replaceWithNewBuffer(from: rotations, makeBuffer: device.makeBuffer(from:))
         }
     }
 
     func setStyleIndices(_ indices: MCSharedBytes) {
         lock.withCritical {
-            styleIndicesBuffer.copyOrCreate(from: indices, device: device)
+            styleIndicesBuffer.replaceWithNewBuffer(from: indices, makeBuffer: device.makeBuffer(from:))
         }
     }
 
     func setStyles(_ values: MCSharedBytes) {
         lock.withCritical {
-            styleBuffer.copyOrCreate(from: values, device: device)
+            styleBuffer.replaceWithNewBuffer(from: values, makeBuffer: device.makeBuffer(from:))
         }
     }
 

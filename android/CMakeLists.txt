@@ -22,9 +22,11 @@ add_library_mapscore(mapscore_base OBJECT WITH_GL)
 add_library_mapscore_jni(mapscore SHARED)
 find_library(LOG_LIBRARIES log)
 find_library(OPENGL_LIBRARIES GLESv3)
+find_library(JNIGRAPHICS_LIBRARIES jnigraphics)
 
 target_link_libraries(mapscore 
   mapscore_base
   ${LOG_LIBRARIES}
   ${OPENGL_LIBRARIES}
+  ${JNIGRAPHICS_LIBRARIES}
 )

@@ -11,12 +11,14 @@
 #include "NativeMapCameraInterface.h"
 #include "NativeMapConfig.h"
 #include "NativeMapReadyCallbackInterface.h"
+#include "NativeNetworkMonitorInterface.h"
 #include "NativePerformanceLoggerInterface.h"
 #include "NativeRectCoord.h"
 #include "NativeRenderTargetInterface.h"
 #include "NativeRenderingContextInterface.h"
 #include "NativeSchedulerInterface.h"
 #include "NativeShaderFactoryInterface.h"
+#include "NativeTerrainSourceInterface.h"
 #include "NativeTouchHandlerInterface.h"
 #include "NativeVec2I.h"
 
@@ -28,9 +30,12 @@ em::val NativeMapInterface::cppProxyMethods() {
         "getGraphicsObjectFactory",
         "getShaderFactory",
         "getScheduler",
+        "setNetworkMonitor",
+        "getNetworkMonitor",
         "getRenderingContext",
         "getMapConfig",
         "getCoordinateConverterHelper",
+        "setTerrainSource",
         "setCamera",
         "getCamera",
         "setTouchHandler",
@@ -39,6 +44,7 @@ em::val NativeMapInterface::cppProxyMethods() {
         "getPerformanceLoggers",
         "getLayers",
         "getLayersIndexed",
+        "setReadyStateListener",
         "addLayer",
         "insertLayerAt",
         "insertLayerAbove",
@@ -125,6 +131,23 @@ em::val NativeMapInterface::getScheduler(const CppType& self) {
         return ::djinni::ExceptionHandlingTraits<::djinni_generated::NativeSchedulerInterface>::handleNativeException(e);
     }
 }
+void NativeMapInterface::setNetworkMonitor(const CppType& self, const em::val& w_monitor) {
+    try {
+        self->setNetworkMonitor(::djinni::Optional<std::optional, ::djinni_generated::NativeNetworkMonitorInterface>::toCpp(w_monitor));
+    }
+    catch(const std::exception& e) {
+        return ::djinni::ExceptionHandlingTraits<void>::handleNativeException(e);
+    }
+}
+em::val NativeMapInterface::getNetworkMonitor(const CppType& self) {
+    try {
+        auto r = self->getNetworkMonitor();
+        return ::djinni::Optional<std::optional, ::djinni_generated::NativeNetworkMonitorInterface>::fromCpp(r);
+    }
+    catch(const std::exception& e) {
+        return ::djinni::ExceptionHandlingTraits<::djinni::Optional<std::optional, ::djinni_generated::NativeNetworkMonitorInterface>>::handleNativeException(e);
+    }
+}
 em::val NativeMapInterface::getRenderingContext(const CppType& self) {
     try {
         auto r = self->getRenderingContext();
@@ -150,6 +173,14 @@ em::val NativeMapInterface::getCoordinateConverterHelper(const CppType& self) {
     }
     catch(const std::exception& e) {
         return ::djinni::ExceptionHandlingTraits<::djinni_generated::NativeCoordinateConversionHelperInterface>::handleNativeException(e);
+    }
+}
+void NativeMapInterface::setTerrainSource(const CppType& self, const em::val& w_source) {
+    try {
+        self->setTerrainSource(::djinni::Optional<std::optional, ::djinni_generated::NativeTerrainSourceInterface>::toCpp(w_source));
+    }
+    catch(const std::exception& e) {
+        return ::djinni::ExceptionHandlingTraits<void>::handleNativeException(e);
     }
 }
 void NativeMapInterface::setCamera(const CppType& self, const em::val& w_camera) {
@@ -219,6 +250,14 @@ em::val NativeMapInterface::getLayersIndexed(const CppType& self) {
     }
     catch(const std::exception& e) {
         return ::djinni::ExceptionHandlingTraits<::djinni::List<::djinni_generated::NativeIndexedLayerInterface>>::handleNativeException(e);
+    }
+}
+void NativeMapInterface::setReadyStateListener(const CppType& self, const em::val& w_listener) {
+    try {
+        self->setReadyStateListener(::djinni::Optional<std::optional, ::djinni_generated::NativeMapReadyCallbackInterface>::toCpp(w_listener));
+    }
+    catch(const std::exception& e) {
+        return ::djinni::ExceptionHandlingTraits<void>::handleNativeException(e);
     }
 }
 void NativeMapInterface::addLayer(const CppType& self, const em::val& w_layer) {
@@ -400,9 +439,12 @@ EMSCRIPTEN_BINDINGS(_map_interface) {
         .function("getGraphicsObjectFactory", NativeMapInterface::getGraphicsObjectFactory)
         .function("getShaderFactory", NativeMapInterface::getShaderFactory)
         .function("getScheduler", NativeMapInterface::getScheduler)
+        .function("setNetworkMonitor", NativeMapInterface::setNetworkMonitor)
+        .function("getNetworkMonitor", NativeMapInterface::getNetworkMonitor)
         .function("getRenderingContext", NativeMapInterface::getRenderingContext)
         .function("getMapConfig", NativeMapInterface::getMapConfig)
         .function("getCoordinateConverterHelper", NativeMapInterface::getCoordinateConverterHelper)
+        .function("setTerrainSource", NativeMapInterface::setTerrainSource)
         .function("setCamera", NativeMapInterface::setCamera)
         .function("getCamera", NativeMapInterface::getCamera)
         .function("setTouchHandler", NativeMapInterface::setTouchHandler)
@@ -411,6 +453,7 @@ EMSCRIPTEN_BINDINGS(_map_interface) {
         .function("getPerformanceLoggers", NativeMapInterface::getPerformanceLoggers)
         .function("getLayers", NativeMapInterface::getLayers)
         .function("getLayersIndexed", NativeMapInterface::getLayersIndexed)
+        .function("setReadyStateListener", NativeMapInterface::setReadyStateListener)
         .function("addLayer", NativeMapInterface::addLayer)
         .function("insertLayerAt", NativeMapInterface::insertLayerAt)
         .function("insertLayerAbove", NativeMapInterface::insertLayerAbove)

@@ -56,7 +56,7 @@ void SphereEffectLayer::onAdded(const std::shared_ptr<MapInterface> &mapInterfac
         return;
     }
     scheduler->addTask(std::make_shared<LambdaTask>(
-                                                    TaskConfig("SphereEffectLayer setup", 0, TaskPriority::NORMAL, ExecutionEnvironment::GRAPHICS), [weakSelfPtr] {
+                                                    TaskConfig("SphereEffectLayer_setup", 0, TaskPriority::NORMAL, ExecutionEnvironment::GRAPHICS), [weakSelfPtr] {
                                                         auto selfPtr = weakSelfPtr.lock();
                                                         if (!selfPtr) {
                                                             return;
@@ -73,16 +73,10 @@ void SphereEffectLayer::update() {
         return;
     }
 
-    thread_local std::vector<double> coefficients(16, 0.0);
-    thread_local std::vector<float> coefficientsFloat(16, 0.0);
-
-    castedCamera->computeEllipseCoefficients(coefficients);
-
-    for(size_t i = 0; i<16; ++i) {
-        coefficientsFloat[i] = coefficients[i];
+    thread_local std::vector<float> coefficients(16, 0.0f);
+    if (castedCamera->computeSphereEffectCoefficients(coefficients)) {
+        shader->setEllipse(SharedBytes((int64_t)coefficients.data(), 16, sizeof(float)));
     }
-
-    shader->setEllipse(SharedBytes((int64_t)coefficientsFloat.data(), 16, sizeof(float)));
 }
 
 std::vector<std::shared_ptr<RenderPassInterface>> SphereEffectLayer::buildRenderPasses() {

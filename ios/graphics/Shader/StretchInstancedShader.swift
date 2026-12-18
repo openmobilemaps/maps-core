@@ -13,9 +13,11 @@ import MapCoreSharedModule
 @preconcurrency import Metal
 
 class StretchInstancedShader: BaseShader, @unchecked Sendable {
+    private let unitSphere: Bool
 
-    override init(shader: PipelineType = .stretchInstancedShader) {
-        super.init(shader: shader)
+    init(unitSphere: Bool = false) {
+        self.unitSphere = unitSphere
+        super.init(shader: unitSphere ? .unitSphereStretchInstancedShader : .stretchInstancedShader)
     }
 
     override func setupProgram(_: MCRenderingContextInterface?) {
@@ -28,6 +30,10 @@ class StretchInstancedShader: BaseShader, @unchecked Sendable {
         guard let pipeline = activePipeline else { return }
 
         context.setRenderPipelineStateIfNeeded(pipeline)
+        if unitSphere {
+            var aspectRatio = context.aspectRatio
+            encoder.setVertexBytes(&aspectRatio, length: MemoryLayout<Float>.stride, index: 11)
+        }
     }
 }
 

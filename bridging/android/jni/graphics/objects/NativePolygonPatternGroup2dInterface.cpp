@@ -4,6 +4,7 @@
 #include "NativePolygonPatternGroup2dInterface.h"  // my header
 #include "Marshal.hpp"
 #include "NativeGraphicsObjectInterface.h"
+#include "NativeIndexedGeometryInterface.h"
 #include "NativeRenderingContextInterface.h"
 #include "NativeSharedBytes.h"
 #include "NativeTextureHolderInterface.h"
@@ -20,6 +21,22 @@ NativePolygonPatternGroup2dInterface::JavaProxy::JavaProxy(JniType j) : Handle(:
 
 NativePolygonPatternGroup2dInterface::JavaProxy::~JavaProxy() = default;
 
+/*nullable*/ std::shared_ptr<::IndexedGeometryInterface> NativePolygonPatternGroup2dInterface::JavaProxy::getGeometry() {
+    auto jniEnv = ::djinni::jniGetThreadEnv();
+    ::djinni::JniLocalScope jscope(jniEnv, 10);
+    const auto& data = ::djinni::JniClass<::djinni_generated::NativePolygonPatternGroup2dInterface>::get();
+    auto jret = jniEnv->CallObjectMethod(Handle::get().get(), data.method_getGeometry);
+    ::djinni::jniExceptionCheck(jniEnv);
+    return ::djinni::Optional<std::optional, ::djinni_generated::NativeIndexedGeometryInterface>::toCpp(jniEnv, jret);
+}
+void NativePolygonPatternGroup2dInterface::JavaProxy::setGeometry(const /*not-null*/ std::shared_ptr<::IndexedGeometryInterface> & c_geometry) {
+    auto jniEnv = ::djinni::jniGetThreadEnv();
+    ::djinni::JniLocalScope jscope(jniEnv, 10);
+    const auto& data = ::djinni::JniClass<::djinni_generated::NativePolygonPatternGroup2dInterface>::get();
+    jniEnv->CallVoidMethod(Handle::get().get(), data.method_setGeometry,
+                           ::djinni::get(::djinni_generated::NativeIndexedGeometryInterface::fromCpp(jniEnv, c_geometry)));
+    ::djinni::jniExceptionCheck(jniEnv);
+}
 void NativePolygonPatternGroup2dInterface::JavaProxy::setVertices(const ::SharedBytes & c_vertices, const ::SharedBytes & c_indices, const ::Vec3D & c_origin) {
     auto jniEnv = ::djinni::jniGetThreadEnv();
     ::djinni::JniLocalScope jscope(jniEnv, 10);
@@ -78,6 +95,15 @@ void NativePolygonPatternGroup2dInterface::JavaProxy::removeTexture() {
     jniEnv->CallVoidMethod(Handle::get().get(), data.method_removeTexture);
     ::djinni::jniExceptionCheck(jniEnv);
 }
+void NativePolygonPatternGroup2dInterface::JavaProxy::setTerrainDisplacement(bool c_enabled, float c_heightOffset) {
+    auto jniEnv = ::djinni::jniGetThreadEnv();
+    ::djinni::JniLocalScope jscope(jniEnv, 10);
+    const auto& data = ::djinni::JniClass<::djinni_generated::NativePolygonPatternGroup2dInterface>::get();
+    jniEnv->CallVoidMethod(Handle::get().get(), data.method_setTerrainDisplacement,
+                           ::djinni::get(::djinni::Bool::fromCpp(jniEnv, c_enabled)),
+                           ::djinni::get(::djinni::F32::fromCpp(jniEnv, c_heightOffset)));
+    ::djinni::jniExceptionCheck(jniEnv);
+}
 /*not-null*/ std::shared_ptr<::GraphicsObjectInterface> NativePolygonPatternGroup2dInterface::JavaProxy::asGraphicsObject() {
     auto jniEnv = ::djinni::jniGetThreadEnv();
     ::djinni::JniLocalScope jscope(jniEnv, 10);
@@ -91,6 +117,23 @@ CJNIEXPORT void JNICALL Java_io_openmobilemaps_mapscore_shared_graphics_objects_
 {
     try {
         delete reinterpret_cast<::djinni::CppProxyHandle<::PolygonPatternGroup2dInterface>*>(nativeRef);
+    } JNI_TRANSLATE_EXCEPTIONS_RETURN(jniEnv, )
+}
+
+CJNIEXPORT jobject JNICALL Java_io_openmobilemaps_mapscore_shared_graphics_objects_PolygonPatternGroup2dInterface_00024CppProxy_native_1getGeometry(JNIEnv* jniEnv, jobject /*this*/, jlong nativeRef)
+{
+    try {
+        const auto& ref = ::djinni::objectFromHandleAddress<::PolygonPatternGroup2dInterface>(nativeRef);
+        auto r = ref->getGeometry();
+        return ::djinni::release(::djinni::Optional<std::optional, ::djinni_generated::NativeIndexedGeometryInterface>::fromCpp(jniEnv, r));
+    } JNI_TRANSLATE_EXCEPTIONS_RETURN(jniEnv, 0 /* value doesn't matter */)
+}
+
+CJNIEXPORT void JNICALL Java_io_openmobilemaps_mapscore_shared_graphics_objects_PolygonPatternGroup2dInterface_00024CppProxy_native_1setGeometry(JNIEnv* jniEnv, jobject /*this*/, jlong nativeRef, jobject j_geometry)
+{
+    try {
+        const auto& ref = ::djinni::objectFromHandleAddress<::PolygonPatternGroup2dInterface>(nativeRef);
+        ref->setGeometry(::djinni_generated::NativeIndexedGeometryInterface::toCpp(jniEnv, j_geometry));
     } JNI_TRANSLATE_EXCEPTIONS_RETURN(jniEnv, )
 }
 
@@ -150,6 +193,15 @@ CJNIEXPORT void JNICALL Java_io_openmobilemaps_mapscore_shared_graphics_objects_
     try {
         const auto& ref = ::djinni::objectFromHandleAddress<::PolygonPatternGroup2dInterface>(nativeRef);
         ref->removeTexture();
+    } JNI_TRANSLATE_EXCEPTIONS_RETURN(jniEnv, )
+}
+
+CJNIEXPORT void JNICALL Java_io_openmobilemaps_mapscore_shared_graphics_objects_PolygonPatternGroup2dInterface_00024CppProxy_native_1setTerrainDisplacement(JNIEnv* jniEnv, jobject /*this*/, jlong nativeRef, jboolean j_enabled, jfloat j_heightOffset)
+{
+    try {
+        const auto& ref = ::djinni::objectFromHandleAddress<::PolygonPatternGroup2dInterface>(nativeRef);
+        ref->setTerrainDisplacement(::djinni::Bool::toCpp(jniEnv, j_enabled),
+                                    ::djinni::F32::toCpp(jniEnv, j_heightOffset));
     } JNI_TRANSLATE_EXCEPTIONS_RETURN(jniEnv, )
 }
 

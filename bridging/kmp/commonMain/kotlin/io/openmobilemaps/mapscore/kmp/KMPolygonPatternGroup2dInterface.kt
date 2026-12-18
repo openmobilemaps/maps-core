@@ -5,6 +5,10 @@ package io.openmobilemaps.mapscore.kmp
 
 expect interface KMPolygonPatternGroup2dInterface {
 
+    fun getGeometry(): KMIndexedGeometryInterface?
+
+    fun setGeometry(geometry: KMIndexedGeometryInterface)
+
     fun setVertices(vertices: io.openmobilemaps.mapscore.kmp.KMSharedBytes, indices: io.openmobilemaps.mapscore.kmp.KMSharedBytes, origin: io.openmobilemaps.mapscore.kmp.KMVec3D)
 
     fun setOpacities(values: io.openmobilemaps.mapscore.kmp.KMSharedBytes)
@@ -18,6 +22,8 @@ expect interface KMPolygonPatternGroup2dInterface {
     fun loadTexture(context: io.openmobilemaps.mapscore.kmp.KMRenderingContextInterface, textureHolder: KMTextureHolderInterface)
 
     fun removeTexture()
+
+    fun setTerrainDisplacement(enabled: Boolean, heightOffset: Float)
 
     fun asGraphicsObject(): KMGraphicsObjectInterface
 }

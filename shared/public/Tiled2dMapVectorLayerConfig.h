@@ -51,6 +51,37 @@ public:
         return bounds;
     }
 
+    void setForceDrawPreviousLayers(bool value) {
+        forceDrawPreviousLayers = value;
+    }
+
+    bool getForceDrawPreviousLayers() const {
+        return forceDrawPreviousLayers;
+    }
+
+    void setCrossfadeDrawPreviousLayers(bool value) {
+        crossfadeDrawPreviousLayers = value;
+    }
+
+    bool getCrossfadeDrawPreviousLayers() const {
+        return crossfadeDrawPreviousLayers;
+    }
+
+    // Set for style raster sources that specify a nominal tile size (including the style default).
+    int rasterTileSize = 0;
+    // The part of the zoom level scale factor that the style derives from rasterTileSize (512 / tileSize),
+    // or 1 when the source sets its own zoomLevelScaleFactor.
+    float rasterTileSizeZoomScale = 1.0f;
+
+    // Regional availability can end tile refinement on any level.
+    void setHasRegionalAvailability(bool value) {
+        hasRegionalAvailability = value;
+    }
+
+    bool getHasRegionalAvailability() const {
+        return hasRegionalAvailability;
+    }
+
     virtual std::optional<Tiled2dMapVectorSettings> getVectorSettings() override {
         return std::nullopt;
     }
@@ -68,4 +99,7 @@ protected:
     Tiled2dMapZoomInfo zoomInfo;
     std::optional<RectCoord> bounds;
     std::vector<int> levels; // zoom level indices (kept sorted ascending)
+    bool forceDrawPreviousLayers = false;
+    bool crossfadeDrawPreviousLayers = false;
+    bool hasRegionalAvailability = false;
 };

@@ -9,6 +9,16 @@ actual interface KMRenderTargetInterface
 {
 
     actual fun asGlRenderTargetInterface(): KMOpenGlRenderTargetInterface?
+
+    actual fun setCached(cached: Boolean)
+
+    actual fun invalidate()
+
+    actual fun needsRender(): Boolean
+
+    actual fun didRender()
+
+    actual fun getTexture(size: io.openmobilemaps.mapscore.kmp.KMVec2I): io.openmobilemaps.mapscore.kmp.KMTextureHolderInterface?
 }
 
 private class KMRenderTargetInterfacePlatformWrapper(internal val nativeHandle: RenderTargetInterface) : KMRenderTargetInterface
@@ -18,6 +28,28 @@ private class KMRenderTargetInterfacePlatformWrapper(internal val nativeHandle: 
         val result = nativeHandle.asGlRenderTargetInterface()
         return result?.let { (it as io.openmobilemaps.mapscore.shared.graphics.OpenGlRenderTargetInterface).asKmp() }
     }
+
+    override fun setCached(cached: Boolean) {
+        nativeHandle.setCached(cached)
+    }
+
+    override fun invalidate() {
+        nativeHandle.invalidate()
+    }
+
+    override fun needsRender(): Boolean {
+        val result = nativeHandle.needsRender()
+        return result
+    }
+
+    override fun didRender() {
+        nativeHandle.didRender()
+    }
+
+    override fun getTexture(size: io.openmobilemaps.mapscore.kmp.KMVec2I): io.openmobilemaps.mapscore.kmp.KMTextureHolderInterface? {
+        val result = nativeHandle.getTexture(size.asPlatform())
+        return result?.let { (it as io.openmobilemaps.mapscore.shared.graphics.objects.TextureHolderInterface).asKmp() }
+    }
 }
 
 private class KMRenderTargetInterfacePlatformProxy(private val delegate: KMRenderTargetInterface) : RenderTargetInterface()
@@ -25,6 +57,28 @@ private class KMRenderTargetInterfacePlatformProxy(private val delegate: KMRende
 
     override fun asGlRenderTargetInterface(): io.openmobilemaps.mapscore.shared.graphics.OpenGlRenderTargetInterface? {
         val result = delegate.asGlRenderTargetInterface()
+        return result?.let { it.asPlatform() }
+    }
+
+    override fun setCached(cached: Boolean) {
+        delegate.setCached(cached)
+    }
+
+    override fun invalidate() {
+        delegate.invalidate()
+    }
+
+    override fun needsRender(): Boolean {
+        val result = delegate.needsRender()
+        return result
+    }
+
+    override fun didRender() {
+        delegate.didRender()
+    }
+
+    override fun getTexture(size: io.openmobilemaps.mapscore.shared.graphics.common.Vec2I): io.openmobilemaps.mapscore.shared.graphics.objects.TextureHolderInterface? {
+        val result = delegate.getTexture((size as io.openmobilemaps.mapscore.shared.graphics.common.Vec2I).asKmp())
         return result?.let { it.asPlatform() }
     }
 }

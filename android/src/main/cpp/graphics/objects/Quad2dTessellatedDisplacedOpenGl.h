@@ -18,18 +18,12 @@ public:
 
     bool isReady() override;
 
-    void render(const std::shared_ptr<::RenderingContextInterface> &context, const ::RenderPassConfig &renderPass,
-                int64_t vpMatrix, int64_t mMatrix, const ::Vec3D &origin, bool isMasked,
-                double screenPixelAsRealMeterFactor, bool isScreenSpaceCoords) override;
-
-    void loadDualTexture(const std::shared_ptr<::RenderingContextInterface> &context,
-                         const std::shared_ptr<TextureHolderInterface> &textureHolder,
-                         const std::shared_ptr<TextureHolderInterface> &elevationHolder) override;
-
     void loadTextures(const std::shared_ptr<::RenderingContextInterface> &context,
                       const std::shared_ptr<TextureHolderInterface> &textureHolder,
-                      const std::shared_ptr<TextureHolderInterface> &lookupHolder,
-                      const std::shared_ptr<TextureHolderInterface> &elevationHolder) override;
+                      const std::shared_ptr<TextureHolderInterface> &lookupHolder) override;
+
+    // drapes the quad onto the terrain height field bound by the context
+    void setTerrainDisplacement(bool enabled, float heightOffset) override;
 
     void pause() override;
 
@@ -38,16 +32,12 @@ public:
     void removeTexture() override;
 
 protected:
-    bool disablesDepthTestBeforeRender() const override;
-
     void prepareGlData(int program) override;
 
-    void prepareTextureDraw(int program) override;
+    void prepareDraw(const std::shared_ptr<::RenderingContextInterface> &context, int program) override;
 
     int getLookupTextureUnit() const override;
 
-    TextureAttachment elevationTexture;
-
-    int elevationTextureUniformHandle = -1;
-    int hasElevationTextureHandle = -1;
+    bool terrainDisplacementEnabled = false;
+    float terrainDisplacementOffset = 0.0f;
 };

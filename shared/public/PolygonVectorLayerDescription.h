@@ -109,6 +109,7 @@ class PolygonVectorLayerDescription: public VectorLayerDescription {
 public:
     VectorLayerType getType() override { return VectorLayerType::polygon; };
     PolygonVectorStyle style;
+    const bool singleCoverage;
 
     PolygonVectorLayerDescription(std::string identifier,
                                   std::string source,
@@ -122,14 +123,15 @@ public:
                                   std::optional<int32_t> renderPassIndex,
                                   std::shared_ptr<Value> interactable,
                                   bool multiselect,
-                                  bool selfMasked):
+                                  bool selfMasked,
+                                  bool singleCoverage = false):
     VectorLayerDescription(identifier, source, sourceId, minZoom, maxZoom, sourceMinZoom, sourceMaxZoom, filter, renderPassIndex, interactable, multiselect, selfMasked),
-    style(style) {};
+    style(style), singleCoverage(singleCoverage) {};
 
     std::unique_ptr<VectorLayerDescription> clone() override {
         auto cloned = std::make_unique<PolygonVectorLayerDescription>(identifier, source, sourceLayer, minZoom, maxZoom, sourceMinZoom, sourceMaxZoom,
                                                                       filter ? filter->clone() : nullptr, style, renderPassIndex,
-                                                                      interactable ? interactable->clone() : nullptr, multiselect, selfMasked);
+                                                                      interactable ? interactable->clone() : nullptr, multiselect, selfMasked, singleCoverage);
         copyRenderPassOptionsTo(*cloned);
         return cloned;
     }

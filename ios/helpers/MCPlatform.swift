@@ -25,8 +25,7 @@ import Foundation
         }
 
         static func pixelsPerInch(for view: MTKView?) -> CGFloat {
-            _ = view
-            return UIScreen.pixelsPerInch
+            UIScreen.pixelsPerInch(for: view?.window?.windowScene?.screen)
         }
     }
 #elseif canImport(AppKit) && !canImport(UIKit)
@@ -72,16 +71,7 @@ import Foundation
 extension CGImage {
     func toImage() -> MCPlatformImage? {
         #if canImport(UIKit)
-            let w = Double(width)
-            let h = Double(height)
-            UIGraphicsBeginImageContext(CGSize(width: w, height: h))
-            let context = UIGraphicsGetCurrentContext()
-            context?.draw(self, in: CGRect(x: 0, y: 0, width: w, height: h))
-
-            let newImage = UIGraphicsGetImageFromCurrentImageContext()
-            UIGraphicsEndImageContext()
-
-            return newImage
+            return UIImage(cgImage: self)
         #elseif canImport(AppKit) && !canImport(UIKit)
             return NSImage(cgImage: self, size: NSSize(width: width, height: height))
         #else

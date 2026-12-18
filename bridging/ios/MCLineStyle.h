@@ -17,6 +17,7 @@ NS_SWIFT_SENDABLE
                                  blur:(float)blur
                             widthType:(MCSizeType)widthType
                                 width:(float)width
+                             gapWidth:(float)gapWidth
                             dashArray:(nonnull NSArray<NSNumber *> *)dashArray
                              dashFade:(float)dashFade
                    dashAnimationSpeed:(float)dashAnimationSpeed
@@ -31,6 +32,7 @@ NS_SWIFT_SENDABLE
                                       blur:(float)blur
                                  widthType:(MCSizeType)widthType
                                      width:(float)width
+                                  gapWidth:(float)gapWidth
                                  dashArray:(nonnull NSArray<NSNumber *> *)dashArray
                                   dashFade:(float)dashFade
                         dashAnimationSpeed:(float)dashAnimationSpeed
@@ -51,6 +53,8 @@ NS_SWIFT_SENDABLE
 @property (nonatomic, readonly) MCSizeType widthType;
 
 @property (nonatomic, readonly) float width;
+
+@property (nonatomic, readonly) float gapWidth;
 
 @property (nonatomic, readonly, nonnull) NSArray<NSNumber *> * dashArray;
 

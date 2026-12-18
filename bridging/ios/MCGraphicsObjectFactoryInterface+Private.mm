@@ -7,18 +7,24 @@
 #import "DJIError.h"
 #import "DJIMarshal+Private.h"
 #import "DJIObjcWrapperCache+Private.h"
+#import "DataRef_objc.hpp"
 #import "MCIcosahedronInterface+Private.h"
 #import "MCLineGroup2dInterface+Private.h"
+#import "MCMutableTextureHolderInterface+Private.h"
 #import "MCPolygon2dInterface+Private.h"
+#import "MCPolygonExtrusionPatternGroup2dInterface+Private.h"
 #import "MCPolygonGroup2dInterface+Private.h"
 #import "MCPolygonPatternGroup2dInterface+Private.h"
 #import "MCQuad2dInstancedInterface+Private.h"
 #import "MCQuad2dInterface+Private.h"
 #import "MCQuad2dStretchedInstancedInterface+Private.h"
+#import "MCRenderTargetCompositeInterface+Private.h"
 #import "MCShaderProgramInterface+Private.h"
 #import "MCTextInstancedInterface+Private.h"
 #import "MCTextInterface+Private.h"
+#import "MCTextureHolderInterface+Private.h"
 #import "MCTexturedPolygonInterface+Private.h"
+#import "MCTriangleMeshInterface+Private.h"
 #include <exception>
 #include <stdexcept>
 #include <utility>
@@ -43,6 +49,40 @@ static_assert(__has_feature(objc_arc), "Djinni requires ARC to be enabled for th
     return self;
 }
 
+- (BOOL)supportsHardwareTessellation {
+    try {
+        auto objcpp_result_ = _cppRefHandle.get()->supportsHardwareTessellation();
+        return ::djinni::Bool::fromCpp(objcpp_result_);
+    } DJINNI_TRANSLATE_EXCEPTIONS()
+}
+
+- (BOOL)supportsTextureDecoding {
+    try {
+        auto objcpp_result_ = _cppRefHandle.get()->supportsTextureDecoding();
+        return ::djinni::Bool::fromCpp(objcpp_result_);
+    } DJINNI_TRANSLATE_EXCEPTIONS()
+}
+
+- (nullable id<MCTextureHolderInterface>)decodeTexture:(nonnull NSData *)data
+                                       retainCpuPixels:(BOOL)retainCpuPixels {
+    try {
+        auto objcpp_result_ = _cppRefHandle.get()->decodeTexture(::djinni::NativeDataRef::toCpp(data),
+                                                                 ::djinni::Bool::toCpp(retainCpuPixels));
+        return ::djinni::Optional<std::optional, ::djinni_generated::TextureHolderInterface>::fromCpp(objcpp_result_);
+    } DJINNI_TRANSLATE_EXCEPTIONS()
+}
+
+- (nullable id<MCMutableTextureHolderInterface>)createMutableTextureHolder:(nonnull NSData *)rgbaBytes
+                                                                     width:(int32_t)width
+                                                                    height:(int32_t)height {
+    try {
+        auto objcpp_result_ = _cppRefHandle.get()->createMutableTextureHolder(::djinni::NativeDataRef::toCpp(rgbaBytes),
+                                                                              ::djinni::I32::toCpp(width),
+                                                                              ::djinni::I32::toCpp(height));
+        return ::djinni_generated::MutableTextureHolderInterface::fromCpp(objcpp_result_);
+    } DJINNI_TRANSLATE_EXCEPTIONS()
+}
+
 - (nullable id<MCQuad2dInterface>)createQuad:(nullable id<MCShaderProgramInterface>)shader {
     try {
         auto objcpp_result_ = _cppRefHandle.get()->createQuad(::djinni_generated::ShaderProgramInterface::toCpp(shader));
@@ -64,9 +104,9 @@ static_assert(__has_feature(objc_arc), "Djinni requires ARC to be enabled for th
     } DJINNI_TRANSLATE_EXCEPTIONS()
 }
 
-- (nullable id<MCQuad2dInterface>)createQuadTessellatedDisplaced {
+- (nullable id<MCQuad2dInterface>)createQuadTessellatedDisplaced:(nullable id<MCShaderProgramInterface>)shader {
     try {
-        auto objcpp_result_ = _cppRefHandle.get()->createQuadTessellatedDisplaced();
+        auto objcpp_result_ = _cppRefHandle.get()->createQuadTessellatedDisplaced(::djinni_generated::ShaderProgramInterface::toCpp(shader));
         return ::djinni_generated::Quad2dInterface::fromCpp(objcpp_result_);
     } DJINNI_TRANSLATE_EXCEPTIONS()
 }
@@ -89,6 +129,20 @@ static_assert(__has_feature(objc_arc), "Djinni requires ARC to be enabled for th
     try {
         auto objcpp_result_ = _cppRefHandle.get()->createIcosahedronObject(::djinni_generated::ShaderProgramInterface::toCpp(shader));
         return ::djinni_generated::IcosahedronInterface::fromCpp(objcpp_result_);
+    } DJINNI_TRANSLATE_EXCEPTIONS()
+}
+
+- (nullable id<MCTriangleMeshInterface>)createTriangleMesh:(nullable id<MCShaderProgramInterface>)shader {
+    try {
+        auto objcpp_result_ = _cppRefHandle.get()->createTriangleMesh(::djinni_generated::ShaderProgramInterface::toCpp(shader));
+        return ::djinni_generated::TriangleMeshInterface::fromCpp(objcpp_result_);
+    } DJINNI_TRANSLATE_EXCEPTIONS()
+}
+
+- (nullable id<MCRenderTargetCompositeInterface>)createRenderTargetComposite {
+    try {
+        auto objcpp_result_ = _cppRefHandle.get()->createRenderTargetComposite();
+        return ::djinni::Optional<std::optional, ::djinni_generated::RenderTargetCompositeInterface>::fromCpp(objcpp_result_);
     } DJINNI_TRANSLATE_EXCEPTIONS()
 }
 
@@ -117,6 +171,13 @@ static_assert(__has_feature(objc_arc), "Djinni requires ARC to be enabled for th
     try {
         auto objcpp_result_ = _cppRefHandle.get()->createPolygonGroup(::djinni_generated::ShaderProgramInterface::toCpp(shader));
         return ::djinni_generated::PolygonGroup2dInterface::fromCpp(objcpp_result_);
+    } DJINNI_TRANSLATE_EXCEPTIONS()
+}
+
+- (nullable id<MCPolygonExtrusionPatternGroup2dInterface>)createPolygonExtrusionPatternGroup:(nullable id<MCShaderProgramInterface>)shader {
+    try {
+        auto objcpp_result_ = _cppRefHandle.get()->createPolygonExtrusionPatternGroup(::djinni_generated::ShaderProgramInterface::toCpp(shader));
+        return ::djinni_generated::PolygonExtrusionPatternGroup2dInterface::fromCpp(objcpp_result_);
     } DJINNI_TRANSLATE_EXCEPTIONS()
 }
 
@@ -171,6 +232,37 @@ class GraphicsObjectFactoryInterface::ObjcProxy final
     friend class ::djinni_generated::GraphicsObjectFactoryInterface;
 public:
     using ObjcProxyBase::ObjcProxyBase;
+    bool supportsHardwareTessellation() override
+    {
+        @autoreleasepool {
+            auto objcpp_result_ = [djinni_private_get_proxied_objc_object() supportsHardwareTessellation];
+            return ::djinni::Bool::toCpp(objcpp_result_);
+        }
+    }
+    bool supportsTextureDecoding() override
+    {
+        @autoreleasepool {
+            auto objcpp_result_ = [djinni_private_get_proxied_objc_object() supportsTextureDecoding];
+            return ::djinni::Bool::toCpp(objcpp_result_);
+        }
+    }
+    /*nullable*/ std::shared_ptr<::TextureHolderInterface> decodeTexture(const ::djinni::DataRef & c_data, bool c_retainCpuPixels) override
+    {
+        @autoreleasepool {
+            auto objcpp_result_ = [djinni_private_get_proxied_objc_object() decodeTexture:(::djinni::NativeDataRef::fromCpp(c_data))
+                                                                          retainCpuPixels:(::djinni::Bool::fromCpp(c_retainCpuPixels))];
+            return ::djinni::Optional<std::optional, ::djinni_generated::TextureHolderInterface>::toCpp(objcpp_result_);
+        }
+    }
+    /*not-null*/ std::shared_ptr<::MutableTextureHolderInterface> createMutableTextureHolder(const ::djinni::DataRef & c_rgbaBytes, int32_t c_width, int32_t c_height) override
+    {
+        @autoreleasepool {
+            auto objcpp_result_ = [djinni_private_get_proxied_objc_object() createMutableTextureHolder:(::djinni::NativeDataRef::fromCpp(c_rgbaBytes))
+                                                                                                 width:(::djinni::I32::fromCpp(c_width))
+                                                                                                height:(::djinni::I32::fromCpp(c_height))];
+            return ::djinni_generated::MutableTextureHolderInterface::toCpp(objcpp_result_);
+        }
+    }
     /*not-null*/ std::shared_ptr<::Quad2dInterface> createQuad(const /*not-null*/ std::shared_ptr<::ShaderProgramInterface> & c_shader) override
     {
         @autoreleasepool {
@@ -192,10 +284,10 @@ public:
             return ::djinni_generated::Quad2dInterface::toCpp(objcpp_result_);
         }
     }
-    /*not-null*/ std::shared_ptr<::Quad2dInterface> createQuadTessellatedDisplaced() override
+    /*not-null*/ std::shared_ptr<::Quad2dInterface> createQuadTessellatedDisplaced(const /*not-null*/ std::shared_ptr<::ShaderProgramInterface> & c_shader) override
     {
         @autoreleasepool {
-            auto objcpp_result_ = [djinni_private_get_proxied_objc_object() createQuadTessellatedDisplaced];
+            auto objcpp_result_ = [djinni_private_get_proxied_objc_object() createQuadTessellatedDisplaced:(::djinni_generated::ShaderProgramInterface::fromCpp(c_shader))];
             return ::djinni_generated::Quad2dInterface::toCpp(objcpp_result_);
         }
     }
@@ -218,6 +310,20 @@ public:
         @autoreleasepool {
             auto objcpp_result_ = [djinni_private_get_proxied_objc_object() createIcosahedronObject:(::djinni_generated::ShaderProgramInterface::fromCpp(c_shader))];
             return ::djinni_generated::IcosahedronInterface::toCpp(objcpp_result_);
+        }
+    }
+    /*not-null*/ std::shared_ptr<::TriangleMeshInterface> createTriangleMesh(const /*not-null*/ std::shared_ptr<::ShaderProgramInterface> & c_shader) override
+    {
+        @autoreleasepool {
+            auto objcpp_result_ = [djinni_private_get_proxied_objc_object() createTriangleMesh:(::djinni_generated::ShaderProgramInterface::fromCpp(c_shader))];
+            return ::djinni_generated::TriangleMeshInterface::toCpp(objcpp_result_);
+        }
+    }
+    /*nullable*/ std::shared_ptr<::RenderTargetCompositeInterface> createRenderTargetComposite() override
+    {
+        @autoreleasepool {
+            auto objcpp_result_ = [djinni_private_get_proxied_objc_object() createRenderTargetComposite];
+            return ::djinni::Optional<std::optional, ::djinni_generated::RenderTargetCompositeInterface>::toCpp(objcpp_result_);
         }
     }
     /*not-null*/ std::shared_ptr<::Quad2dInstancedInterface> createQuadInstanced(const /*not-null*/ std::shared_ptr<::ShaderProgramInterface> & c_shader) override
@@ -246,6 +352,13 @@ public:
         @autoreleasepool {
             auto objcpp_result_ = [djinni_private_get_proxied_objc_object() createPolygonGroup:(::djinni_generated::ShaderProgramInterface::fromCpp(c_shader))];
             return ::djinni_generated::PolygonGroup2dInterface::toCpp(objcpp_result_);
+        }
+    }
+    /*not-null*/ std::shared_ptr<::PolygonExtrusionPatternGroup2dInterface> createPolygonExtrusionPatternGroup(const /*not-null*/ std::shared_ptr<::ShaderProgramInterface> & c_shader) override
+    {
+        @autoreleasepool {
+            auto objcpp_result_ = [djinni_private_get_proxied_objc_object() createPolygonExtrusionPatternGroup:(::djinni_generated::ShaderProgramInterface::fromCpp(c_shader))];
+            return ::djinni_generated::PolygonExtrusionPatternGroup2dInterface::toCpp(objcpp_result_);
         }
     }
     /*not-null*/ std::shared_ptr<::PolygonPatternGroup2dInterface> createPolygonPatternGroup(const /*not-null*/ std::shared_ptr<::ShaderProgramInterface> & c_shader) override

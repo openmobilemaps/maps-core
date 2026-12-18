@@ -6,4 +6,7 @@ package io.openmobilemaps.mapscore.shared.graphics.shader
 enum class BlendMode {
     NORMAL,
     MULTIPLY,
+    SCREEN,
+    DARKEN,
+    LIGHTEN,
 }

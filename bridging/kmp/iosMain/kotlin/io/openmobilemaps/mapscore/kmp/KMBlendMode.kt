@@ -16,6 +16,9 @@ import kotlin.native.ObjCName
 actual enum class KMBlendMode(internal val platformValue: Long) {
     NORMAL(0L),
     MULTIPLY(1L),
+    SCREEN(2L),
+    DARKEN(3L),
+    LIGHTEN(4L),
     ;
 
     companion object {
@@ -24,6 +27,9 @@ actual enum class KMBlendMode(internal val platformValue: Long) {
             return when (raw) {
                 0L -> KMBlendMode.NORMAL
                 1L -> KMBlendMode.MULTIPLY
+                2L -> KMBlendMode.SCREEN
+                3L -> KMBlendMode.DARKEN
+                4L -> KMBlendMode.LIGHTEN
                 else -> throw IllegalArgumentException("Unknown KMBlendMode value: " + raw)
             }
         }

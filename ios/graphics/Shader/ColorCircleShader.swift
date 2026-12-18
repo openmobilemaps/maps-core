@@ -17,6 +17,7 @@ class ColorCircleShader: BaseShader, @unchecked Sendable {
     private var fillColor = SIMD4<Float>([0.0, 0.0, 0.0, 0.0])
     private var strokeColor = SIMD4<Float>([0.0, 0.0, 0.0, 0.0])
     private var innerRadius: Float = 1.0
+    private var sizeType: UInt32 = 0
 
     override init(shader: PipelineType = .roundColorShader) {
         super.init(shader: shader)
@@ -34,6 +35,7 @@ class ColorCircleShader: BaseShader, @unchecked Sendable {
         let viewportSize = context.getViewportSize()
         var viewport = SIMD2<Float>(Float(viewportSize.x), Float(viewportSize.y))
         encoder.setVertexBytes(&viewport, length: MemoryLayout<SIMD2<Float>>.stride, index: 4)
+        encoder.setVertexBytes(&sizeType, length: MemoryLayout<UInt32>.stride, index: 5)
         encoder.setFragmentBytes(&fillColor, length: MemoryLayout<SIMD4<Float>>.stride, index: 1)
         encoder.setFragmentBytes(&strokeColor, length: MemoryLayout<SIMD4<Float>>.stride, index: 2)
         encoder.setFragmentBytes(&innerRadius, length: MemoryLayout<Float>.stride, index: 3)
@@ -53,6 +55,10 @@ extension ColorCircleShader: MCColorCircleShaderInterface {
         fillColor = [fillRed, fillGreen, fillBlue, fillAlpha]
         strokeColor = [strokeRed, strokeGreen, strokeBlue, strokeAlpha]
         self.innerRadius = min(1.0, max(0.0, innerRadius))
+    }
+
+    func setSizeType(_ sizeType: MCSizeType) {
+        self.sizeType = sizeType == .SCREEN_PIXEL ? 1 : 0
     }
 
     func asShaderProgram() -> MCShaderProgramInterface? {

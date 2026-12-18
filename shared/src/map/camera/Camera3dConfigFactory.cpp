@@ -38,3 +38,25 @@ Camera3dConfig Camera3dConfigFactory::getRestorConfig() {
     return Camera3dConfig("restor_config", true, std::nullopt, 1000, minZoom, maxZoom,
                           pitchInterpolationValues, verticalDisplacementInterpolationValues);
 }
+
+Camera3dConfig Camera3dConfigFactory::getGlobeConfig(float closestZoom) {
+    static constexpr float farthestZoom = 200000000.0f;
+    static constexpr float peakZoom = 46000000.0f;
+
+    const float peakStop = (farthestZoom - peakZoom) / (farthestZoom - closestZoom);
+
+    CameraInterpolation pitchInterpolationValues({
+        {0.0f, 0.0f},
+        {peakStop, 25.0f},
+        {1.0f, 0.0f}
+    });
+
+    CameraInterpolation verticalDisplacementInterpolationValues({
+        {0.0f, 0.0f},
+        {peakStop, 0.3f},
+        {1.0f, 0.0f}
+    });
+
+    return Camera3dConfig("globe_config", true, std::nullopt, 300, farthestZoom, closestZoom,
+                          pitchInterpolationValues, verticalDisplacementInterpolationValues);
+}

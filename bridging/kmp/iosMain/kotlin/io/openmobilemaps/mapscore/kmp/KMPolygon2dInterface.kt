@@ -21,9 +21,13 @@ import platform.darwin.NSObject
 actual interface KMPolygon2dInterface
 {
 
+    actual fun setScreenSpaceDepthTestEnabled(enabled: Boolean)
+
     actual fun setVertices(vertices: io.openmobilemaps.mapscore.kmp.KMSharedBytes, indices: io.openmobilemaps.mapscore.kmp.KMSharedBytes, origin: io.openmobilemaps.mapscore.kmp.KMVec3D, is3d: Boolean)
 
     actual fun setSubdivisionFactor(factor: Int)
+
+    actual fun setTerrainDisplacement(enabled: Boolean, heightOffset: Float)
 
     actual fun asGraphicsObject(): KMGraphicsObjectInterface
 
@@ -33,12 +37,20 @@ actual interface KMPolygon2dInterface
 private class KMPolygon2dInterfacePlatformWrapper(internal val nativeHandle: MCPolygon2dInterfaceProtocol) : KMPolygon2dInterface
 {
 
+    override fun setScreenSpaceDepthTestEnabled(enabled: Boolean) {
+        nativeHandle.setScreenSpaceDepthTestEnabled(enabled)
+    }
+
     override fun setVertices(vertices: io.openmobilemaps.mapscore.kmp.KMSharedBytes, indices: io.openmobilemaps.mapscore.kmp.KMSharedBytes, origin: io.openmobilemaps.mapscore.kmp.KMVec3D, is3d: Boolean) {
         nativeHandle.setVertices(vertices.asPlatform(), indices.asPlatform(), origin.asPlatform(), is3d)
     }
 
     override fun setSubdivisionFactor(factor: Int) {
         nativeHandle.setSubdivisionFactor(factor)
+    }
+
+    override fun setTerrainDisplacement(enabled: Boolean, heightOffset: Float) {
+        nativeHandle.setTerrainDisplacement(enabled, heightOffset)
     }
 
     override fun asGraphicsObject(): KMGraphicsObjectInterface {
@@ -55,12 +67,20 @@ private class KMPolygon2dInterfacePlatformWrapper(internal val nativeHandle: MCP
 private class KMPolygon2dInterfacePlatformProxy(private val delegate: KMPolygon2dInterface) : NSObject(), MCPolygon2dInterfaceProtocol
 {
 
+    override fun setScreenSpaceDepthTestEnabled(enabled: Boolean) {
+        delegate.setScreenSpaceDepthTestEnabled(enabled)
+    }
+
     override fun setVertices(vertices: MCSharedBytes, indices: MCSharedBytes, origin: MCVec3D, is3d: Boolean) {
         delegate.setVertices((vertices as MCSharedBytes).asKmp(), (indices as MCSharedBytes).asKmp(), (origin as MCVec3D).asKmp(), is3d)
     }
 
     override fun setSubdivisionFactor(factor: Int) {
         delegate.setSubdivisionFactor(factor)
+    }
+
+    override fun setTerrainDisplacement(enabled: Boolean, heightOffset: Float) {
+        delegate.setTerrainDisplacement(enabled, heightOffset)
     }
 
     override fun asGraphicsObject(): MCGraphicsObjectInterfaceProtocol? {

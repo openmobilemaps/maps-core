@@ -9,6 +9,7 @@
  */
 
 #include "Tiled2dMapVectorCircleTile.h"
+#include "CirclePointOwnership.h"
 
 #include "CoordinateSystemIdentifiers.h"
 #include "MapCameraInterface.h"
@@ -232,9 +233,14 @@ void Tiled2dMapVectorCircleTile::setVectorTileData(const Tiled2dMapVectorTileDat
 
         for (auto const &points : geometryHandler->getPointCoordinates()) {
             for (auto const &point : points) {
+                // Keep the whole circle across edges; deduplicate only sources
+                // whose owning tile is guaranteed to contain the center.
+                if (!ownsCirclePoint(point, tileInfo.tileInfo, geometryHandler->isGeoJson())) {
+                    continue;
+                }
                 auto coord = Vec2DHelper::toCoord(point, tileInfo.tileInfo.bounds.topLeft.systemIdentifier);
 
-                auto circleObject = std::make_shared<Circle2dLayerObject>(mapInterface);
+                auto circleObject = std::make_shared<Circle2dLayerObject>(mapInterface, SizeType::SCREEN_PIXEL);
 #ifdef DEBUG
                 circleObject->getGraphicsObject()->setDebugLabel(description->identifier + "_circle_" + tileInfo.tileInfo.to_string_short());
 #endif

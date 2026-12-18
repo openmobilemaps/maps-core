@@ -1,33 +1,7 @@
 #include <metal_stdlib>
 #include "DataStructures.metal"
+#include "Common.metal"
 using namespace metal;
-
-// Decodes elevation in meters from an RGBA-encoded pixel.
-// Matches the provided formula: ((r*256*256*255) + (g*256*255) + (b*255))/10 - 10000
-inline float decodeElevation(half4 rgbaAltitude) {
-    return (rgbaAltitude.r * 256.0 * 256.0 * 255.0 +
-            rgbaAltitude.g * 256.0 * 255.0 +
-            rgbaAltitude.b * 255.0) / 10.0 - 10000.0;
-}
-
-// Encodes elevation in meters back into RGB using the inverse of the above scheme.
-// We map elevation to a 24-bit integer value V in range [0, 256*256*256-1] where
-// elevationMeters = V/10 - 10000  =>  V = (elevationMeters + 10000) * 10
-inline half4 encodeElevation(float elevationMeters) {
-    // Clamp to representable range [0, 16777215]
-    float value = (elevationMeters + 10000.0) * 10.0;
-    value = clamp(value, 0.0, 16777215.0);
-
-    // Convert to 24-bit integer and split across R,G,B components.
-    uint V = (uint)round(value);
-    uint r = (V / (256u * 256u)) & 255u;
-    uint g = (V / 256u) & 255u;
-    uint b = V & 255u;
-
-    // Normalize to [0,1] range for storage in 8-bit per channel texture.
-    half4 outColor = half4((float)r / 255.0, (float)g / 255.0, (float)b / 255.0, 1.0);
-    return outColor;
-}
 
 // Simple bilinear sampling helper that decodes elevation from four neighbors and blends.
 inline float bilinearSampleElevation(texture2d<half> srcTex,
@@ -50,10 +24,10 @@ inline float bilinearSampleElevation(texture2d<half> srcTex,
     half4 c01 = srcTex.sample(s, uv01);
     half4 c11 = srcTex.sample(s, uv11);
 
-    float e00 = decodeElevation(c00);
-    float e10 = decodeElevation(c10);
-    float e01 = decodeElevation(c01);
-    float e11 = decodeElevation(c11);
+    float e00 = decodePackedElevationMeters(c00);
+    float e10 = decodePackedElevationMeters(c10);
+    float e01 = decodePackedElevationMeters(c01);
+    float e11 = decodePackedElevationMeters(c11);
 
     // Bilinear interpolation
     float e0 = mix(e00, e10, f.x);
@@ -70,5 +44,5 @@ elevationInterpolationFragmentShader(VertexOut in [[stage_in]],
                    sampler textureSampler [[sampler(0)]])
 {
     float elevation = bilinearSampleElevation(texture0, textureSampler, in.uv);
-    return encodeElevation(elevation);
+    return encodeElevationMeters(elevation);
 }

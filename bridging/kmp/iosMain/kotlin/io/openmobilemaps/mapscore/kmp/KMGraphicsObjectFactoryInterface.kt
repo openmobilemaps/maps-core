@@ -9,16 +9,21 @@ package io.openmobilemaps.mapscore.kmp
 import swiftPMImport.io.openmobilemaps.mapscore.kmp.MCGraphicsObjectFactoryInterfaceProtocol
 import swiftPMImport.io.openmobilemaps.mapscore.kmp.MCIcosahedronInterfaceProtocol
 import swiftPMImport.io.openmobilemaps.mapscore.kmp.MCLineGroup2dInterfaceProtocol
+import swiftPMImport.io.openmobilemaps.mapscore.kmp.MCMutableTextureHolderInterfaceProtocol
 import swiftPMImport.io.openmobilemaps.mapscore.kmp.MCPolygon2dInterfaceProtocol
+import swiftPMImport.io.openmobilemaps.mapscore.kmp.MCPolygonExtrusionPatternGroup2dInterfaceProtocol
 import swiftPMImport.io.openmobilemaps.mapscore.kmp.MCPolygonGroup2dInterfaceProtocol
 import swiftPMImport.io.openmobilemaps.mapscore.kmp.MCPolygonPatternGroup2dInterfaceProtocol
 import swiftPMImport.io.openmobilemaps.mapscore.kmp.MCQuad2dInstancedInterfaceProtocol
 import swiftPMImport.io.openmobilemaps.mapscore.kmp.MCQuad2dInterfaceProtocol
 import swiftPMImport.io.openmobilemaps.mapscore.kmp.MCQuad2dStretchedInstancedInterfaceProtocol
+import swiftPMImport.io.openmobilemaps.mapscore.kmp.MCRenderTargetCompositeInterfaceProtocol
 import swiftPMImport.io.openmobilemaps.mapscore.kmp.MCShaderProgramInterfaceProtocol
 import swiftPMImport.io.openmobilemaps.mapscore.kmp.MCTextInstancedInterfaceProtocol
 import swiftPMImport.io.openmobilemaps.mapscore.kmp.MCTextInterfaceProtocol
+import swiftPMImport.io.openmobilemaps.mapscore.kmp.MCTextureHolderInterfaceProtocol
 import swiftPMImport.io.openmobilemaps.mapscore.kmp.MCTexturedPolygonInterfaceProtocol
+import swiftPMImport.io.openmobilemaps.mapscore.kmp.MCTriangleMeshInterfaceProtocol
 
 import kotlin.experimental.ExperimentalObjCName
 import kotlin.native.ObjCName
@@ -29,19 +34,31 @@ import platform.darwin.NSObject
 actual interface KMGraphicsObjectFactoryInterface
 {
 
+    actual fun supportsHardwareTessellation(): Boolean
+
+    actual fun supportsTextureDecoding(): Boolean
+
+    actual fun decodeTexture(data: io.openmobilemaps.mapscore.kmp.KMDataRef, retainCpuPixels: Boolean): KMTextureHolderInterface?
+
+    actual fun createMutableTextureHolder(rgbaBytes: io.openmobilemaps.mapscore.kmp.KMDataRef, width: Int, height: Int): KMMutableTextureHolderInterface
+
     actual fun createQuad(shader: io.openmobilemaps.mapscore.kmp.KMShaderProgramInterface): KMQuad2dInterface
 
     actual fun createTexturedPolygon(shader: io.openmobilemaps.mapscore.kmp.KMShaderProgramInterface): KMTexturedPolygonInterface
 
     actual fun createQuadTessellated(shader: io.openmobilemaps.mapscore.kmp.KMShaderProgramInterface): KMQuad2dInterface
 
-    actual fun createQuadTessellatedDisplaced(): KMQuad2dInterface
+    actual fun createQuadTessellatedDisplaced(shader: io.openmobilemaps.mapscore.kmp.KMShaderProgramInterface): KMQuad2dInterface
 
     actual fun createPolygon(shader: io.openmobilemaps.mapscore.kmp.KMShaderProgramInterface): KMPolygon2dInterface
 
     actual fun createPolygonTessellated(shader: io.openmobilemaps.mapscore.kmp.KMShaderProgramInterface): KMPolygon2dInterface
 
     actual fun createIcosahedronObject(shader: io.openmobilemaps.mapscore.kmp.KMShaderProgramInterface): KMIcosahedronInterface
+
+    actual fun createTriangleMesh(shader: io.openmobilemaps.mapscore.kmp.KMShaderProgramInterface): KMTriangleMeshInterface
+
+    actual fun createRenderTargetComposite(): KMRenderTargetCompositeInterface?
 
     actual fun createQuadInstanced(shader: io.openmobilemaps.mapscore.kmp.KMShaderProgramInterface): KMQuad2dInstancedInterface
 
@@ -50,6 +67,8 @@ actual interface KMGraphicsObjectFactoryInterface
     actual fun createLineGroup(shader: io.openmobilemaps.mapscore.kmp.KMShaderProgramInterface): KMLineGroup2dInterface
 
     actual fun createPolygonGroup(shader: io.openmobilemaps.mapscore.kmp.KMShaderProgramInterface): KMPolygonGroup2dInterface
+
+    actual fun createPolygonExtrusionPatternGroup(shader: io.openmobilemaps.mapscore.kmp.KMShaderProgramInterface): KMPolygonExtrusionPatternGroup2dInterface
 
     actual fun createPolygonPatternGroup(shader: io.openmobilemaps.mapscore.kmp.KMShaderProgramInterface): KMPolygonPatternGroup2dInterface
 
@@ -67,6 +86,26 @@ actual interface KMGraphicsObjectFactoryInterface
 private class KMGraphicsObjectFactoryInterfacePlatformWrapper(internal val nativeHandle: MCGraphicsObjectFactoryInterfaceProtocol) : KMGraphicsObjectFactoryInterface
 {
 
+    override fun supportsHardwareTessellation(): Boolean {
+        val result = nativeHandle.supportsHardwareTessellation()
+        return result
+    }
+
+    override fun supportsTextureDecoding(): Boolean {
+        val result = nativeHandle.supportsTextureDecoding()
+        return result
+    }
+
+    override fun decodeTexture(data: io.openmobilemaps.mapscore.kmp.KMDataRef, retainCpuPixels: Boolean): KMTextureHolderInterface? {
+        val result = nativeHandle.decodeTexture(data.asPlatform(), retainCpuPixels)
+        return result?.let { (it as MCTextureHolderInterfaceProtocol).asKmp() }
+    }
+
+    override fun createMutableTextureHolder(rgbaBytes: io.openmobilemaps.mapscore.kmp.KMDataRef, width: Int, height: Int): KMMutableTextureHolderInterface {
+        val result = nativeHandle.createMutableTextureHolder(rgbaBytes.asPlatform(), width, height)
+        return (result as MCMutableTextureHolderInterfaceProtocol).asKmp()
+    }
+
     override fun createQuad(shader: io.openmobilemaps.mapscore.kmp.KMShaderProgramInterface): KMQuad2dInterface {
         val result = nativeHandle.createQuad(shader.asPlatform())
         return (result as MCQuad2dInterfaceProtocol).asKmp()
@@ -82,8 +121,8 @@ private class KMGraphicsObjectFactoryInterfacePlatformWrapper(internal val nativ
         return (result as MCQuad2dInterfaceProtocol).asKmp()
     }
 
-    override fun createQuadTessellatedDisplaced(): KMQuad2dInterface {
-        val result = nativeHandle.createQuadTessellatedDisplaced()
+    override fun createQuadTessellatedDisplaced(shader: io.openmobilemaps.mapscore.kmp.KMShaderProgramInterface): KMQuad2dInterface {
+        val result = nativeHandle.createQuadTessellatedDisplaced(shader.asPlatform())
         return (result as MCQuad2dInterfaceProtocol).asKmp()
     }
 
@@ -100,6 +139,16 @@ private class KMGraphicsObjectFactoryInterfacePlatformWrapper(internal val nativ
     override fun createIcosahedronObject(shader: io.openmobilemaps.mapscore.kmp.KMShaderProgramInterface): KMIcosahedronInterface {
         val result = nativeHandle.createIcosahedronObject(shader.asPlatform())
         return (result as MCIcosahedronInterfaceProtocol).asKmp()
+    }
+
+    override fun createTriangleMesh(shader: io.openmobilemaps.mapscore.kmp.KMShaderProgramInterface): KMTriangleMeshInterface {
+        val result = nativeHandle.createTriangleMesh(shader.asPlatform())
+        return (result as MCTriangleMeshInterfaceProtocol).asKmp()
+    }
+
+    override fun createRenderTargetComposite(): KMRenderTargetCompositeInterface? {
+        val result = nativeHandle.createRenderTargetComposite()
+        return result?.let { (it as MCRenderTargetCompositeInterfaceProtocol).asKmp() }
     }
 
     override fun createQuadInstanced(shader: io.openmobilemaps.mapscore.kmp.KMShaderProgramInterface): KMQuad2dInstancedInterface {
@@ -120,6 +169,11 @@ private class KMGraphicsObjectFactoryInterfacePlatformWrapper(internal val nativ
     override fun createPolygonGroup(shader: io.openmobilemaps.mapscore.kmp.KMShaderProgramInterface): KMPolygonGroup2dInterface {
         val result = nativeHandle.createPolygonGroup(shader.asPlatform())
         return (result as MCPolygonGroup2dInterfaceProtocol).asKmp()
+    }
+
+    override fun createPolygonExtrusionPatternGroup(shader: io.openmobilemaps.mapscore.kmp.KMShaderProgramInterface): KMPolygonExtrusionPatternGroup2dInterface {
+        val result = nativeHandle.createPolygonExtrusionPatternGroup(shader.asPlatform())
+        return (result as MCPolygonExtrusionPatternGroup2dInterfaceProtocol).asKmp()
     }
 
     override fun createPolygonPatternGroup(shader: io.openmobilemaps.mapscore.kmp.KMShaderProgramInterface): KMPolygonPatternGroup2dInterface {
@@ -156,6 +210,26 @@ private class KMGraphicsObjectFactoryInterfacePlatformWrapper(internal val nativ
 private class KMGraphicsObjectFactoryInterfacePlatformProxy(private val delegate: KMGraphicsObjectFactoryInterface) : NSObject(), MCGraphicsObjectFactoryInterfaceProtocol
 {
 
+    override fun supportsHardwareTessellation(): Boolean {
+        val result = delegate.supportsHardwareTessellation()
+        return result
+    }
+
+    override fun supportsTextureDecoding(): Boolean {
+        val result = delegate.supportsTextureDecoding()
+        return result
+    }
+
+    override fun decodeTexture(data: platform.Foundation.NSData, retainCpuPixels: Boolean): MCTextureHolderInterfaceProtocol? {
+        val result = delegate.decodeTexture((data as platform.Foundation.NSData).asKmp(), retainCpuPixels)
+        return result?.let { it.asPlatform() }
+    }
+
+    override fun createMutableTextureHolder(rgbaBytes: platform.Foundation.NSData, width: Int, height: Int): MCMutableTextureHolderInterfaceProtocol? {
+        val result = delegate.createMutableTextureHolder((rgbaBytes as platform.Foundation.NSData).asKmp(), width, height)
+        return result.asPlatform()
+    }
+
     override fun createQuad(shader: MCShaderProgramInterfaceProtocol?): MCQuad2dInterfaceProtocol? {
         val result = delegate.createQuad((shader as MCShaderProgramInterfaceProtocol).asKmp())
         return result.asPlatform()
@@ -171,8 +245,8 @@ private class KMGraphicsObjectFactoryInterfacePlatformProxy(private val delegate
         return result.asPlatform()
     }
 
-    override fun createQuadTessellatedDisplaced(): MCQuad2dInterfaceProtocol? {
-        val result = delegate.createQuadTessellatedDisplaced()
+    override fun createQuadTessellatedDisplaced(shader: MCShaderProgramInterfaceProtocol?): MCQuad2dInterfaceProtocol? {
+        val result = delegate.createQuadTessellatedDisplaced((shader as MCShaderProgramInterfaceProtocol).asKmp())
         return result.asPlatform()
     }
 
@@ -189,6 +263,16 @@ private class KMGraphicsObjectFactoryInterfacePlatformProxy(private val delegate
     override fun createIcosahedronObject(shader: MCShaderProgramInterfaceProtocol?): MCIcosahedronInterfaceProtocol? {
         val result = delegate.createIcosahedronObject((shader as MCShaderProgramInterfaceProtocol).asKmp())
         return result.asPlatform()
+    }
+
+    override fun createTriangleMesh(shader: MCShaderProgramInterfaceProtocol?): MCTriangleMeshInterfaceProtocol? {
+        val result = delegate.createTriangleMesh((shader as MCShaderProgramInterfaceProtocol).asKmp())
+        return result.asPlatform()
+    }
+
+    override fun createRenderTargetComposite(): MCRenderTargetCompositeInterfaceProtocol? {
+        val result = delegate.createRenderTargetComposite()
+        return result?.let { it.asPlatform() }
     }
 
     override fun createQuadInstanced(shader: MCShaderProgramInterfaceProtocol?): MCQuad2dInstancedInterfaceProtocol? {
@@ -208,6 +292,11 @@ private class KMGraphicsObjectFactoryInterfacePlatformProxy(private val delegate
 
     override fun createPolygonGroup(shader: MCShaderProgramInterfaceProtocol?): MCPolygonGroup2dInterfaceProtocol? {
         val result = delegate.createPolygonGroup((shader as MCShaderProgramInterfaceProtocol).asKmp())
+        return result.asPlatform()
+    }
+
+    override fun createPolygonExtrusionPatternGroup(shader: MCShaderProgramInterfaceProtocol?): MCPolygonExtrusionPatternGroup2dInterfaceProtocol? {
+        val result = delegate.createPolygonExtrusionPatternGroup((shader as MCShaderProgramInterfaceProtocol).asKmp())
         return result.asPlatform()
     }
 

@@ -33,7 +33,7 @@ function(add_library_mapscore name type arg_with_GL)
     set(mapscore_GL_SRC "")
   endif()
   add_library(${name} ${type} ${mapscore_SRC} ${mapscore_GL_SRC})
-  
+
   target_include_directories(${name} PRIVATE
     ${mapscore_DIR}/shared/src
     ${mapscore_DIR}/shared/src/external/pugixml
@@ -45,7 +45,9 @@ function(add_library_mapscore name type arg_with_GL)
     ${mapscore_DIR}/shared/src/map/camera
     ${mapscore_DIR}/shared/src/map/controls
     ${mapscore_DIR}/shared/src/map/coordinates
+    ${mapscore_DIR}/shared/src/map/fonts
     ${mapscore_DIR}/shared/src/map/layers
+    ${mapscore_DIR}/shared/src/map/layers/grid
     ${mapscore_DIR}/shared/src/map/layers/objects
     ${mapscore_DIR}/shared/src/map/layers/tiled
     ${mapscore_DIR}/shared/src/map/layers/tiled/raster
@@ -72,6 +74,7 @@ function(add_library_mapscore name type arg_with_GL)
     ${mapscore_DIR}/shared/src/map/layers/icon
     ${mapscore_DIR}/shared/src/map/layers/line
     ${mapscore_DIR}/shared/src/map/layers/text
+    ${mapscore_DIR}/shared/src/map/layers/triangle_mesh
     ${mapscore_DIR}/shared/src/map/scheduling
     ${mapscore_DIR}/shared/src/utils
   )
@@ -82,6 +85,7 @@ function(add_library_mapscore name type arg_with_GL)
   )
   if(with_GL)
     target_include_directories(${name} PUBLIC
+      ${mapscore_DIR}/shared/src/graphics
       ${mapscore_DIR}/android/src/main/cpp
       ${mapscore_DIR}/android/src/main/cpp/graphics
       ${mapscore_DIR}/android/src/main/cpp/graphics/objects
@@ -109,7 +113,7 @@ function(add_library_mapscore name type arg_with_GL)
   if(with_GL)
     target_compile_definitions(${name} PRIVATE OPENMOBILEMAPS_GL=1)
   endif()
-  # -Wno-deprecated-declarations: djinni uses some deprecated functions in its cpp support library headers. 
+  # -Wno-deprecated-declarations: djinni uses some deprecated functions in its cpp support library headers.
   #   Clang thinks that its important enough to warn about (certain) deprecations even in system headers.
   target_compile_options(${name} PRIVATE -Wno-deprecated-declarations)
 endfunction()
@@ -130,10 +134,11 @@ function(add_library_mapscore_jni name type)
   )
 
   add_library(${name} ${type} ${mapscore_jni_SRC})
-  target_include_directories(${name} SYSTEM PRIVATE
+  # Public so that satellite module bindings (such as MapsXR) can include the core JNI marshallers.
+  target_include_directories(${name} SYSTEM PUBLIC
     ${mapscore_DIR}/external/djinni/support-lib/jni
   )
-  target_include_directories(${name} PRIVATE
+  target_include_directories(${name} PUBLIC
     ${mapscore_DIR}/bridging/android/jni/graphics
     ${mapscore_DIR}/bridging/android/jni/graphics/common
     ${mapscore_DIR}/bridging/android/jni/graphics/objects
@@ -142,22 +147,32 @@ function(add_library_mapscore_jni name type)
     ${mapscore_DIR}/bridging/android/jni/map/controls
     ${mapscore_DIR}/bridging/android/jni/map/layers
     ${mapscore_DIR}/bridging/android/jni/map/layers/effect
+    ${mapscore_DIR}/bridging/android/jni/map/layers/grid
     ${mapscore_DIR}/bridging/android/jni/map/layers/icon
     ${mapscore_DIR}/bridging/android/jni/map/layers/line
     ${mapscore_DIR}/bridging/android/jni/map/layers/objects
     ${mapscore_DIR}/bridging/android/jni/map/layers/polygon
     ${mapscore_DIR}/bridging/android/jni/map/layers/skysphere
     ${mapscore_DIR}/bridging/android/jni/map/layers/text
+    ${mapscore_DIR}/bridging/android/jni/map/layers/triangle_mesh
     ${mapscore_DIR}/bridging/android/jni/map/layers/tiled
     ${mapscore_DIR}/bridging/android/jni/map/layers/tiled/raster
     ${mapscore_DIR}/bridging/android/jni/map/layers/tiled/vector
     ${mapscore_DIR}/bridging/android/jni/map/loader
+    ${mapscore_DIR}/bridging/android/jni/map/network
     ${mapscore_DIR}/bridging/android/jni/map/scheduling
     ${mapscore_DIR}/bridging/android/jni/map/coordinates
     ${mapscore_DIR}/bridging/android/jni/map/camera
+    ${mapscore_DIR}/bridging/android/jni/map/terrain
     ${mapscore_DIR}/bridging/android/jni/utils
   )
   openmobilemaps__target_default_compile_options(${name})
+  # Disable unity build for complicated files:
+  set_property(
+    SOURCE
+      ${mapscore_DIR}/shared/src/external/gpc/gpc.cpp
+    PROPERTY SKIP_UNITY_BUILD_INCLUSION ON)
+
   target_compile_options(${name} PRIVATE -Wno-deprecated-declarations)
   # Disable warnings in djinni support lib
   set_property(

@@ -10,6 +10,18 @@ abstract class RenderTargetInterface {
 
     abstract fun asGlRenderTargetInterface(): OpenGlRenderTargetInterface?
 
+    /** Opt-in retained target. Existing targets redraw on every frame by default. */
+    abstract fun setCached(cached: Boolean)
+
+    abstract fun invalidate()
+
+    abstract fun needsRender(): Boolean
+
+    abstract fun didRender()
+
+    /** Graphics-thread only; allocates/resizes a retained target and exposes its color texture. */
+    abstract fun getTexture(size: io.openmobilemaps.mapscore.shared.graphics.common.Vec2I): io.openmobilemaps.mapscore.shared.graphics.objects.TextureHolderInterface?
+
     public class CppProxy : RenderTargetInterface {
         private val nativeRef: Long
         private val destroyed: AtomicBoolean = AtomicBoolean(false)
@@ -30,5 +42,35 @@ abstract class RenderTargetInterface {
             return native_asGlRenderTargetInterface(this.nativeRef)
         }
         private external fun native_asGlRenderTargetInterface(_nativeRef: Long): OpenGlRenderTargetInterface?
+
+        override fun setCached(cached: Boolean) {
+            assert(!this.destroyed.get()) { error("trying to use a destroyed object") }
+            native_setCached(this.nativeRef, cached)
+        }
+        private external fun native_setCached(_nativeRef: Long, cached: Boolean)
+
+        override fun invalidate() {
+            assert(!this.destroyed.get()) { error("trying to use a destroyed object") }
+            native_invalidate(this.nativeRef)
+        }
+        private external fun native_invalidate(_nativeRef: Long)
+
+        override fun needsRender(): Boolean {
+            assert(!this.destroyed.get()) { error("trying to use a destroyed object") }
+            return native_needsRender(this.nativeRef)
+        }
+        private external fun native_needsRender(_nativeRef: Long): Boolean
+
+        override fun didRender() {
+            assert(!this.destroyed.get()) { error("trying to use a destroyed object") }
+            native_didRender(this.nativeRef)
+        }
+        private external fun native_didRender(_nativeRef: Long)
+
+        override fun getTexture(size: io.openmobilemaps.mapscore.shared.graphics.common.Vec2I): io.openmobilemaps.mapscore.shared.graphics.objects.TextureHolderInterface? {
+            assert(!this.destroyed.get()) { error("trying to use a destroyed object") }
+            return native_getTexture(this.nativeRef, size)
+        }
+        private external fun native_getTexture(_nativeRef: Long, size: io.openmobilemaps.mapscore.shared.graphics.common.Vec2I): io.openmobilemaps.mapscore.shared.graphics.objects.TextureHolderInterface?
     }
 }

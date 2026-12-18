@@ -64,7 +64,9 @@ public class OSMesa {
     // user-provided buffer. Currently, we make a couple of copies. (Could be
     // optimized using ByteBuffer).
     public BufferedImage getImage() {
-        var out = new BufferedImage(width, height, BufferedImage.TYPE_INT_ARGB);
+        // The framebuffer contains premultiplied colors. Preserve that representation so
+        // ImageIO unpremultiplies RGB when writing PNG instead of applying alpha twice.
+        var out = new BufferedImage(width, height, BufferedImage.TYPE_INT_ARGB_PRE);
         // Direct access to DataBuffer is much faster than initializing it via setDataElement or setRGB.
         var dataBuf = (DataBufferInt)out.getRaster().getDataBuffer();
         readARGB(state, dataBuf.getData());

@@ -53,10 +53,33 @@ Get started using Open Mobiles Maps by integrating a map into an Android or iOS 
 
 [Readme iOS](./ios/)
 
+Standalone `LineLayer` lines automatically follow the active terrain on 3D maps.
+Coordinate altitude is an offset above the terrain in meters; use zero to drape a
+line on the surface. Lines subdivide to the loaded DEM resolution and refresh as
+terrain tiles change. Without terrain coverage, supplied altitudes are preserved.
+2D rendering is unchanged.
+
+## Command-line rendering
+
+Use `omm-render` for offscreen rendering. Choose Metal or OpenGL according to the task, not
+just the host OS; the executable path selects the backend.
+
+- [Renderer selection for agents](../.github/copilot-instructions.md#choosing-a-renderer)
+- [Native macOS/Metal CLI](./ios/cli/README.md)
+- [Linux/OpenGL CLI and macOS Docker wrapper](./jvm/readme.md)
 
 ## Architecture
 
 [Architecture](./docs/architecture.md) describes, how C++ is used to shared most of the codebase between the two platforms.
+
+## Visual testing
+
+[Agent-Assisted Visual Testing with MapRenderCLI](./docs/map-render-cli-visual-testing.md)
+describes how agents should generate and visually validate review images without
+maintaining fixed scenarios or automated golden-image tests.
+
+## Testing
+This project is tested with BrowserStack.
 
 ## License
 This project is licensed under the terms of the MPL 2 license. See the [LICENSE](LICENSE) file.

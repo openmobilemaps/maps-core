@@ -6,4 +6,7 @@ package io.openmobilemaps.mapscore.kmp
 expect enum class KMBlendMode {
     NORMAL,
     MULTIPLY,
+    SCREEN,
+    DARKEN,
+    LIGHTEN,
 }

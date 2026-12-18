@@ -16,13 +16,13 @@ let djinniDependency: Package.Dependency =
     ? .package(name: "djinni", path: djinniLocalRelative)
     : .package(
         url: "https://github.com/UbiqueInnovation/djinni.git",
-        .upToNextMinor(from: "1.0.9"))
+        .upToNextMinor(from: "1.4.0"))
 
 let package = Package(
     name: "MapCore",
     platforms: [
         .iOS(.v14),
-        .macOS(.v12),
+        .macOS(.v10_15),
     ],
     products: [
         .library(
@@ -39,8 +39,7 @@ let package = Package(
         ),
     ],
     dependencies: [
-        djinniDependency,
-        .package(url: "https://github.com/apple/swift-atomics.git", from: "1.3.0"),
+        djinniDependency
     ],
     targets: [
         .target(
@@ -129,11 +128,10 @@ let package = Package(
         .target(
             name: "MapCore",
             dependencies: [
-                "MapCoreSharedModule",
-                .product(name: "Atomics", package: "swift-atomics"),
+                "MapCoreSharedModule"
             ],
             path: "ios",
-            exclude: ["readme.md"],
+            exclude: ["readme.md", "cli"],
             resources: [
                 .process("graphics/Shader/Metal/")
             ],
@@ -171,7 +169,9 @@ let package = Package(
                 .headerSearchPath("src/map/camera"),
                 .headerSearchPath("src/map/controls"),
                 .headerSearchPath("src/map/coordinates"),
+                .headerSearchPath("src/map/fonts"),
                 .headerSearchPath("src/map/layers"),
+                .headerSearchPath("src/map/layers/grid"),
                 .headerSearchPath("src/map/layers/objects"),
                 .headerSearchPath("src/map/layers/tiled"),
                 .headerSearchPath("src/map/layers/tiled/raster"),
@@ -198,6 +198,7 @@ let package = Package(
                 .headerSearchPath("src/map/layers/icon"),
                 .headerSearchPath("src/map/layers/line"),
                 .headerSearchPath("src/map/layers/text"),
+                .headerSearchPath("src/map/layers/triangle_mesh"),
                 .headerSearchPath("src/map/scheduling"),
                 .headerSearchPath("src/utils"),
                 .define("DEBUG", to: "1", .when(configuration: .debug)),
@@ -210,6 +211,11 @@ let package = Package(
                 // .disableWarning("reorder"),
             ]
         ),
+        .testTarget(
+            name: "MapCoreTests",
+            dependencies: ["MapCore"],
+            path: "iosTests"
+        ),
     ],
-    cxxLanguageStandard: .cxx17
+    cxxLanguageStandard: .cxx2b
 )

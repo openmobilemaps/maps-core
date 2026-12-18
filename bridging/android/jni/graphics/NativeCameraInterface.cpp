@@ -3,6 +3,7 @@
 
 #include "NativeCameraInterface.h"  // my header
 #include "Marshal.hpp"
+#include "NativeLogarithmicDepthSettings.h"
 #include "NativeVec3D.h"
 
 namespace djinni_generated {
@@ -38,6 +39,14 @@ double NativeCameraInterface::JavaProxy::getScalingFactor() {
     auto jret = jniEnv->CallObjectMethod(Handle::get().get(), data.method_getOrigin);
     ::djinni::jniExceptionCheck(jniEnv);
     return ::djinni_generated::NativeVec3D::toCpp(jniEnv, jret);
+}
+::LogarithmicDepthSettings NativeCameraInterface::JavaProxy::getLogarithmicDepthSettings() {
+    auto jniEnv = ::djinni::jniGetThreadEnv();
+    ::djinni::JniLocalScope jscope(jniEnv, 10);
+    const auto& data = ::djinni::JniClass<::djinni_generated::NativeCameraInterface>::get();
+    auto jret = jniEnv->CallObjectMethod(Handle::get().get(), data.method_getLogarithmicDepthSettings);
+    ::djinni::jniExceptionCheck(jniEnv);
+    return ::djinni_generated::NativeLogarithmicDepthSettings::toCpp(jniEnv, jret);
 }
 void NativeCameraInterface::JavaProxy::viewportSizeChanged() {
     auto jniEnv = ::djinni::jniGetThreadEnv();
@@ -78,6 +87,15 @@ CJNIEXPORT ::djinni_generated::NativeVec3D::JniType JNICALL Java_io_openmobilema
         const auto& ref = ::djinni::objectFromHandleAddress<::CameraInterface>(nativeRef);
         auto r = ref->getOrigin();
         return ::djinni::release(::djinni_generated::NativeVec3D::fromCpp(jniEnv, r));
+    } JNI_TRANSLATE_EXCEPTIONS_RETURN(jniEnv, 0 /* value doesn't matter */)
+}
+
+CJNIEXPORT jobject JNICALL Java_io_openmobilemaps_mapscore_shared_graphics_CameraInterface_00024CppProxy_native_1getLogarithmicDepthSettings(JNIEnv* jniEnv, jobject /*this*/, jlong nativeRef)
+{
+    try {
+        const auto& ref = ::djinni::objectFromHandleAddress<::CameraInterface>(nativeRef);
+        auto r = ref->getLogarithmicDepthSettings();
+        return ::djinni::release(::djinni_generated::NativeLogarithmicDepthSettings::fromCpp(jniEnv, r));
     } JNI_TRANSLATE_EXCEPTIONS_RETURN(jniEnv, 0 /* value doesn't matter */)
 }
 

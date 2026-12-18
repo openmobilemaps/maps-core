@@ -8,6 +8,12 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 abstract class LineGroupShaderInterface {
 
+    /** 256 premultiplied RGBA float samples; empty disables the gradient. */
+    abstract fun setGradient(colors: io.openmobilemaps.mapscore.shared.graphics.common.SharedBytes)
+
+    /** Enable progress rendering before setup; eight floats: trim start/end, fades, premultiplied RGBA. */
+    abstract fun setLineTrim(properties: io.openmobilemaps.mapscore.shared.graphics.common.SharedBytes)
+
     abstract fun setStyles(styles: io.openmobilemaps.mapscore.shared.graphics.common.SharedBytes)
 
     abstract fun setDashingScaleFactor(factor: Float)
@@ -28,6 +34,18 @@ abstract class LineGroupShaderInterface {
             @JvmStatic
             external fun nativeDestroy(nativeRef: Long)
         }
+
+        override fun setGradient(colors: io.openmobilemaps.mapscore.shared.graphics.common.SharedBytes) {
+            assert(!this.destroyed.get()) { error("trying to use a destroyed object") }
+            native_setGradient(this.nativeRef, colors)
+        }
+        private external fun native_setGradient(_nativeRef: Long, colors: io.openmobilemaps.mapscore.shared.graphics.common.SharedBytes)
+
+        override fun setLineTrim(properties: io.openmobilemaps.mapscore.shared.graphics.common.SharedBytes) {
+            assert(!this.destroyed.get()) { error("trying to use a destroyed object") }
+            native_setLineTrim(this.nativeRef, properties)
+        }
+        private external fun native_setLineTrim(_nativeRef: Long, properties: io.openmobilemaps.mapscore.shared.graphics.common.SharedBytes)
 
         override fun setStyles(styles: io.openmobilemaps.mapscore.shared.graphics.common.SharedBytes) {
             assert(!this.destroyed.get()) { error("trying to use a destroyed object") }

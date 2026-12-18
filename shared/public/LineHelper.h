@@ -15,6 +15,7 @@
 #include "Coord.h"
 #include "Vec2D.h"
 #include "Vec2F.h"
+struct ElevationTileReference;
 
 class LineHelper {
   public:
@@ -34,7 +35,16 @@ class LineHelper {
                             double pointSystemDistance,
                             const std::shared_ptr<CoordinateConversionHelperInterface> &conversionHelper);
 
-    static std::vector<Vec2D> subdividePolyline(const std::vector<Vec2D>& polyline, double maxSegmentLength);
+    static std::vector<Vec2D> subdividePolyline(const std::vector<Vec2D>& polyline, double maxSegmentLength,
+                                                const std::vector<double>* progress = nullptr,
+                                                std::vector<double>* subdividedProgress = nullptr);
+
+    // Subdivide at DEM resolution and add terrain to the supplied altitude. Returns sphere coordinates.
+    // Skip elevation when a subsequent stroke-mesh pass samples each extruded vertex instead.
+    static std::vector<Coord> drapePolyline(const std::vector<Coord> &coordinates,
+                                          const std::vector<ElevationTileReference> &elevationTiles,
+                                          const std::shared_ptr<CoordinateConversionHelperInterface> &conversionHelper,
+                                          bool applyElevation = true);
 
     /**
      * Distance squared from pt to line [segmentStart,segmentEnd]

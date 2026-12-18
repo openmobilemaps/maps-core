@@ -13,6 +13,7 @@
 class GraphicsObjectInterface;
 class TextureHolderInterface;
 enum class TextureFilterType;
+enum class TextureProjection;
 
 class TexturedPolygonInterface {
 public:
@@ -20,13 +21,24 @@ public:
 
     virtual void setVertices(const ::SharedBytes & vertices, const ::SharedBytes & indices, const ::Vec3D & origin, bool is3d) = 0;
 
+    /** Set before set_vertices; defaults to linear. */
+    virtual void setTextureProjection(TextureProjection projection) = 0;
+
     virtual void setSubdivisionFactor(int32_t factor) = 0;
 
     virtual void setMinMagFilter(TextureFilterType filterType) = 0;
 
     virtual void loadTexture(const /*not-null*/ std::shared_ptr<::RenderingContextInterface> & context, const /*not-null*/ std::shared_ptr<TextureHolderInterface> & textureHolder) = 0;
 
-    virtual void loadDualTexture(const /*not-null*/ std::shared_ptr<::RenderingContextInterface> & context, const /*not-null*/ std::shared_ptr<TextureHolderInterface> & textureHolder, const /*nullable*/ std::shared_ptr<TextureHolderInterface> & elevationHolder) = 0;
+    /** Explicit color + lookup binding for terrain-draped raster polygons. */
+    virtual void loadTextures(const /*not-null*/ std::shared_ptr<::RenderingContextInterface> & context, const /*not-null*/ std::shared_ptr<TextureHolderInterface> & textureHolder, const /*nullable*/ std::shared_ptr<TextureHolderInterface> & lookupHolder) = 0;
+
+    /**
+     * Drapes the object onto the terrain height field bound by the rendering context (3d only): its
+     * vertices are lifted by the field height minus heightOffset (render system units). Disabled
+     * objects stay on the sphere.
+     */
+    virtual void setTerrainDisplacement(bool enabled, float heightOffset) = 0;
 
     virtual void removeTexture() = 0;
 

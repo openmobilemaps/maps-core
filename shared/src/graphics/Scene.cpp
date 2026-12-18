@@ -38,6 +38,8 @@ std::shared_ptr<RendererInterface> Scene::getRenderer() { return renderer; }
 std::shared_ptr<RenderingContextInterface> Scene::getRenderingContext() { return renderingContext; }
 
 void Scene::prepare() {
+    // Readiness polling can prepare repeatedly without drawing.
+    renderer->clearQueues();
 }
 
 void Scene::drawFrame(const /*nullable*/ std::shared_ptr<RenderTargetInterface> & target) {

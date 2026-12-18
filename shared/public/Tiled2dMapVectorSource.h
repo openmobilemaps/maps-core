@@ -49,11 +49,13 @@ protected:
     
     virtual void cancelLoad(Tiled2dMapTileInfo tile, size_t loaderIndex) override;
     
-    virtual ::djinni::Future<std::shared_ptr<DataLoaderResult>> loadDataAsync(Tiled2dMapTileInfo tile, size_t loaderIndex) override;
+    virtual djinni::Future<std::shared_ptr<DataLoaderResult>> loadDataAsync(Tiled2dMapTileInfo tile, size_t loaderIndex) override;
+    virtual djinni::Future<std::shared_ptr<DataLoaderResult>> getDataRefreshFuture(std::shared_ptr<DataLoaderResult> loadedData) override;
+    virtual bool isTileAvailableFromCache(Tiled2dMapTileInfo tile) const override;
 
     virtual bool hasExpensivePostLoadingTask() override;
     
-    virtual Tiled2dMapVectorTileInfo::FeatureMap postLoadingTask(std::shared_ptr<DataLoaderResult> loadedData, Tiled2dMapTileInfo tile) override;
+    virtual Tiled2dMapVectorTileInfo::FeatureMap postLoadingTask(std::shared_ptr<DataLoaderResult> loadedData, Tiled2dMapTileInfo tile, uint64_t requestId, std::stop_token stop_token) override;
 
     const std::vector<std::shared_ptr<::LoaderInterface>> loaders;
     const std::unordered_set<std::string> layersToDecode;

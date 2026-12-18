@@ -17,7 +17,7 @@
 #include <string>
 
 enum VectorLayerType {
- background, raster, line, polygon, circle, symbol, custom
+ background, raster, line, polygon, circle, symbol, custom, polygonExtrusion
 };
 
 class VectorLayerDescription {
@@ -36,11 +36,15 @@ public:
     std::optional<std::string> maskSourceLayer;
     std::optional<std::string> maskLayerIdentifier;
     bool maskInverseRead = false;
-    std::optional<std::string> maskTargetLayerIdentifier;
+    bool isRasterMask = false;
     bool multiselect;
     bool selfMasked;
 
     virtual VectorLayerType getType() = 0;
+
+    // Geometry that uses depth even without terrain (for example extrusions).
+    // Declare this independently of tile readiness, visibility and zoom filters.
+    virtual bool requiresDepth() const { return false; }
 
     virtual UsedKeysCollection getUsedKeys() const {
         UsedKeysCollection usedKeys;
@@ -99,6 +103,6 @@ public:
         layerDescription.maskSourceLayer = maskSourceLayer;
         layerDescription.maskLayerIdentifier = maskLayerIdentifier;
         layerDescription.maskInverseRead = maskInverseRead;
-        layerDescription.maskTargetLayerIdentifier = maskTargetLayerIdentifier;
+        layerDescription.isRasterMask = isRasterMask;
     }
 };

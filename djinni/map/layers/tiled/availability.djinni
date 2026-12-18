@@ -1,0 +1,22 @@
+@extern "../../../../external/djinni/support-lib/dataref.yaml"
+
+# A parsed TAV file: which tiles a source actually has, for sources whose coverage is neither
+# rectangular nor uniform in depth. See maps-core/docs/tav/SPEC.md for the file format.
+#
+# A style json can name one with "availabilityUrl"; this interface is for the layers that are
+# built in code rather than from a style, where the app has the bytes itself.
+tav_index_interface = interface +c {
+    # Parses a TAV file. Returns nothing when the bytes are not a well-formed one.
+    static parse(data: DataRef): optional<tav_index_interface>;
+
+    # Does the source have a tile at this position, in the tile scheme crs() names?
+    is_available(x: i32, y: i32, zoom: i32): bool;
+
+    min_zoom(): i32;
+    max_zoom(): i32;
+
+    # Which tile scheme the file describes, as a coordinate_system_identifiers value. The same
+    # x/y/zoom mean different ground under a different scheme, so a consumer must check this
+    # rather than assume.
+    crs(): i32;
+}

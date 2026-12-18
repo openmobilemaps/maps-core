@@ -37,6 +37,8 @@ struct NativeShaderFactoryInterface : ::djinni::JsInterface<::ShaderFactoryInter
     static em::val createColorCircleShader(const CppType& self);
     static em::val createUnitSphereColorCircleShader(const CppType& self);
     static em::val createPolygonGroupShader(const CppType& self, bool w_isStriped,bool w_unitSphere);
+    static em::val createPolygonExtrusionGroupShader(const CppType& self, bool w_unitSphere);
+    static em::val createPolygonExtrusionPatternGroupShader(const CppType& self, bool w_unitSphere);
     static em::val createPolygonPatternGroupShader(const CppType& self, bool w_fadeInPattern,bool w_unitSphere);
     static em::val createTextShader(const CppType& self);
     static em::val createTextInstancedShader(const CppType& self);
@@ -44,13 +46,21 @@ struct NativeShaderFactoryInterface : ::djinni::JsInterface<::ShaderFactoryInter
     static em::val createRasterShader(const CppType& self);
     static em::val createUnitSphereRasterShader(const CppType& self);
     static em::val createQuadTessellatedShader(const CppType& self);
+    static em::val createQuadTessellatedDisplacedShader(const CppType& self);
+    static em::val createQuadTessellatedDisplacedColorShader(const CppType& self);
+    static em::val createRasterSamplingVisualizationShader(const CppType& self);
+    static em::val createUnitSphereRasterSamplingVisualizationShader(const CppType& self);
+    static em::val createQuadTessellatedSamplingVisualizationShader(const CppType& self);
+    static em::val createQuadTessellatedDisplacedSamplingVisualizationShader(const CppType& self);
     static em::val createStretchShader(const CppType& self);
     static em::val createStretchInstancedShader(const CppType& self, bool w_unitSphere);
     static em::val createIcosahedronColorShader(const CppType& self);
+    static em::val createMeshLitShader(const CppType& self);
     static em::val createSphereEffectShader(const CppType& self);
     static em::val createSkySphereShader(const CppType& self);
     static em::val createSkySphereLocalShader(const CppType& self);
     static em::val createElevationInterpolationShader(const CppType& self);
+    static em::val createTerrainHeightFieldBlitShader(const CppType& self);
 
 };
 

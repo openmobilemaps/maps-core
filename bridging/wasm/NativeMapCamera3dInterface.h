@@ -25,15 +25,27 @@ struct NativeMapCamera3dInterface : ::djinni::JsInterface<::MapCamera3dInterface
 
     static em::val getCameraConfig(const CppType& self);
     static void setCameraConfig(const CppType& self, const em::val& w_config,const em::val& w_durationSeconds,const em::val& w_targetZoom,const em::val& w_targetCoordinate);
+    static void setVerticalFieldOfView(const CppType& self, const em::val& w_degrees);
+    static em::val getVerticalFieldOfView(const CppType& self);
+    static void setPitchLimits(const CppType& self, const em::val& w_minPitchDegrees,const em::val& w_maxPitchDegrees);
+    static em::val getMinPitch(const CppType& self);
+    static em::val getMaxPitch(const CppType& self);
+    static float getPitch(const CppType& self);
+    static void setPitch(const CppType& self, float w_pitchDegrees);
+    static bool isTiltGestureEnabled(const CppType& self);
+    static void applyTiltGesture(const CppType& self, float w_deltaPoints);
     static int32_t getCameraMode(const CppType& self);
     static void setCameraMode(const CppType& self, int32_t w_mode);
     static bool isPoseCameraActive(const CppType& self);
-    static void setPoseCamera(const CppType& self, const em::val& w_position,float w_yawDegrees,float w_pitchDegrees,float w_rollDegrees,float w_verticalFovDegrees,float w_nearPlaneMeters,float w_farPlaneMeters);
+    static void setPoseCamera(const CppType& self, const em::val& w_position,float w_yawDegrees,float w_pitchDegrees,float w_rollDegrees,float w_verticalFovDegrees);
+    static void setPoseCameraWithProjection(const CppType& self, const em::val& w_position,float w_yawDegrees,float w_pitchDegrees,float w_rollDegrees,float w_verticalFovDegrees,const em::val& w_projectionMatrix);
     static void clearPoseCamera(const CppType& self);
+    static em::val getPoseCameraPosition(const CppType& self);
     static void setCustomViewMatrix(const CppType& self, const em::val& w_viewMatrix);
     static void clearCustomViewMatrix(const CppType& self);
     static void setCustomProjectionMatrix(const CppType& self, const em::val& w_projectionMatrix);
     static void clearCustomProjectionMatrix(const CppType& self);
+    static em::val asMapCameraInterface(const CppType& self);
 
 };
 

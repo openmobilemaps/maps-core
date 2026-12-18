@@ -3,6 +3,7 @@
 
 #include "NativeColorCircleShaderInterface.h"  // my header
 #include "NativeShaderProgramInterface.h"
+#include "NativeSizeType.h"
 
 namespace djinni_generated {
 
@@ -10,6 +11,7 @@ em::val NativeColorCircleShaderInterface::cppProxyMethods() {
     static const em::val methods = em::val::array(std::vector<std::string> {
         "setColor",
         "setCircleStyle",
+        "setSizeType",
         "asShaderProgramInterface",
     });
     return methods;
@@ -42,6 +44,14 @@ void NativeColorCircleShaderInterface::setCircleStyle(const CppType& self, float
         return ::djinni::ExceptionHandlingTraits<void>::handleNativeException(e);
     }
 }
+void NativeColorCircleShaderInterface::setSizeType(const CppType& self, int32_t w_sizeType) {
+    try {
+        self->setSizeType(::djinni_generated::NativeSizeType::toCpp(w_sizeType));
+    }
+    catch(const std::exception& e) {
+        return ::djinni::ExceptionHandlingTraits<void>::handleNativeException(e);
+    }
+}
 em::val NativeColorCircleShaderInterface::asShaderProgramInterface(const CppType& self) {
     try {
         auto r = self->asShaderProgramInterface();
@@ -58,6 +68,7 @@ EMSCRIPTEN_BINDINGS(_color_circle_shader_interface) {
         .function("nativeDestroy", &NativeColorCircleShaderInterface::nativeDestroy)
         .function("setColor", NativeColorCircleShaderInterface::setColor)
         .function("setCircleStyle", NativeColorCircleShaderInterface::setCircleStyle)
+        .function("setSizeType", NativeColorCircleShaderInterface::setSizeType)
         .function("asShaderProgramInterface", NativeColorCircleShaderInterface::asShaderProgramInterface)
         ;
 }

@@ -28,6 +28,13 @@ struct NativeTiled2dMapVectorLayerLocalDataProviderInterface : ::djinni::JsInter
     static em::val loadSpriteJsonAsync(const CppType& self, const std::string& w_spriteId,const std::string& w_url,int32_t w_scale);
     static em::val loadGeojson(const CppType& self, const std::string& w_sourceName,const std::string& w_url);
 
+    struct JsProxy: ::djinni::JsProxyBase, ::Tiled2dMapVectorLayerLocalDataProviderInterface, ::djinni::InstanceTracker<JsProxy> {
+        JsProxy(const em::val& v) : JsProxyBase(v) {}
+        std::optional<std::string> getStyleJson() override;
+        ::djinni::Future<::TextureLoaderResult> loadSpriteAsync(const std::string & spriteId,const std::string & url,int32_t scale) override;
+        ::djinni::Future<::DataLoaderResult> loadSpriteJsonAsync(const std::string & spriteId,const std::string & url,int32_t scale) override;
+        ::djinni::Future<::DataLoaderResult> loadGeojson(const std::string & sourceName,const std::string & url) override;
+    };
 };
 
 } // namespace djinni_generated

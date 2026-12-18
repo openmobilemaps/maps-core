@@ -1,5 +1,7 @@
+@extern "../../../external/djinni/support-lib/dataref.yaml"
 @extern "../../yaml/rendering_context_interface.yaml"
 @extern "../../yaml/render_pass_config.yaml"
+@extern "../../yaml/render_target_interface.yaml"
 @extern "../../yaml/shader_program_interface.yaml"
 @extern "../../yaml/rect_d.yaml"
 @extern "../../yaml/quad_2d_d.yaml"
@@ -7,9 +9,11 @@
 @extern "../../yaml/vec_3_d.yaml"
 @extern "../../yaml/vec_2_d.yaml"
 @extern "../../yaml/vec_2_f.yaml"
+@extern "../../yaml/vec_3_f.yaml"
 @extern "../../yaml/owned_bytes.yaml"
 @extern "../../yaml/shared_bytes.yaml"
 @extern "../../yaml/font_data.yaml"
+@extern "../../yaml/triangle_mesh_texture_kind.yaml"
 
 graphics_object_interface = interface +c +j +o {
     # Returns true, if graphics object is ready to be drawn
@@ -41,18 +45,31 @@ compute_object_interface = interface +c +j +o {
 }
 
 graphics_object_factory_interface = interface +c +j +o {
+    supports_hardware_tessellation() : bool;
+    # Whether encoded-image decoding is available on this backend/device.
+    # True permits a decoding attempt; individual images may still require the loader fallback.
+    supports_texture_decoding(): bool;
+    # Decode an encoded image on a computation thread; concurrent calls are allowed.
+    # retain_cpu_pixels requests retention of exact RGBA pixels where supported.
+    # False allows CPU pixels to be discarded after upload. No fetching/caching.
+    # Null requests the existing load_texture fallback for unsupported data/backends.
+    decode_texture(data: DataRef, retain_cpu_pixels: bool): optional<texture_holder_interface>;
+    create_mutable_texture_holder(rgba_bytes: DataRef, width: i32, height: i32): mutable_texture_holder_interface;
     create_quad(shader: shader_program_interface) : quad_2d_interface;
     create_textured_polygon(shader: shader_program_interface) : textured_polygon_interface;
     create_quad_tessellated(shader: shader_program_interface) : quad_2d_interface;
-    create_quad_tessellated_displaced() : quad_2d_interface;
+    create_quad_tessellated_displaced(shader: shader_program_interface) : quad_2d_interface;
     create_polygon(shader: shader_program_interface) : polygon_2d_interface;
     create_polygon_tessellated(shader: shader_program_interface) : polygon_2d_interface;
     create_icosahedron_object(shader: shader_program_interface) : icosahedron_interface;
+    create_triangle_mesh(shader: shader_program_interface) : triangle_mesh_interface;
+    create_render_target_composite(): optional<render_target_composite_interface>;
 
     create_quad_instanced(shader: shader_program_interface): quad_2d_instanced_interface;
     create_quad_stretched_instanced(shader: shader_program_interface): quad_2d_stretched_instanced_interface;
     create_line_group(shader: shader_program_interface): line_group_2d_interface;
     create_polygon_group(shader: shader_program_interface): polygon_group_2d_interface;
+    create_polygon_extrusion_pattern_group(shader: shader_program_interface): polygon_extrusion_pattern_group_2d_interface;
     create_polygon_pattern_group(shader: shader_program_interface): polygon_pattern_group_2d_interface;
 
     create_quad_mask(is_3d: bool) : quad_2d_interface;
@@ -64,18 +81,58 @@ graphics_object_factory_interface = interface +c +j +o {
     create_text_instanced(shader: shader_program_interface): text_instanced_interface;
 }
 
+# Projection in which a texture's pixels are laid out. Subdivided vertices are interpolated
+# in this projection instead of linearly in render space, so that the linear texture
+# coordinates stay aligned with the geometry.
+texture_projection = enum {
+    linear;
+    web_mercator;
+}
+
+# CPU terrain batch: eight Float32 values per vertex and unsigned triangle indices.
+terrain_mesh_batch = record {
+    vertices: DataRef;
+    indices: DataRef;
+    # Consecutive patches, with equal index counts, packed into this batch.
+    first_patch: i32;
+    patch_count: i32;
+    # Two bytes when the mesh fits UInt16, otherwise four to avoid extra batches.
+    index_element_size: i32;
+}
+
+terrain_mesh_interface = interface +c {
+    # Input vertices use the twelve-float terrain layout. Input indices are UInt16;
+    # empty indices denote consecutive quad control points.
+    static create(vertices: DataRef, indices: DataRef, origin: vec_3_d, web_mercator: bool, subdivisions: i32, patch_subdivisions: i32): terrain_mesh_interface;
+    # RGBA samples and decode values in metres. Provider bounds are spherical frame coordinates;
+    # absent bounds use vertex texture coordinates. Used for culling and the CPU fallback, without GPU readback.
+    set_elevation(pixels: DataRef, width: i32, height: i32, decode: vec_3_f, shift: f32, bounds: optional<rect_d>);
+    # Conservative absolute displacement in render units, including the object's height offset.
+    # Negative or non-finite values disable culling when the bound is unknown.
+    set_displacement_bound(maximum: f32);
+    get_vertices(): DataRef;
+    # Six Float32 values per patch: four outer, two inner; triangle inner is at index 4.
+    get_factors(): DataRef;
+    # Fixed-resolution CPU fallback. Uses UInt16 indices for small meshes, UInt32 otherwise.
+    # Large meshes are split to keep each vertex buffer within 32 MiB.
+    get_software_batches(): list<terrain_mesh_batch>;
+    # UInt32 patch indices. Uses side and eye planes because terrain depth is logarithmic.
+    visible_patches(vp: DataRef, model: DataRef, render_origin: vec_3_d): DataRef;
+}
+
 quad_2d_interface = interface +c +j +o {
     set_frame(frame: quad_3d_d, texture_coordinates: rect_d, origin: vec_3_d, is_3d: bool);
+    # Set before set_frame; defaults to linear.
+    set_texture_projection(projection: texture_projection);
     set_subdivision_factor(factor: i32);
     set_min_mag_filter(filter_type: texture_filter_type);
     load_texture(context: rendering_context_interface, texture_holder: texture_holder_interface);
-    load_dual_texture(context: rendering_context_interface, texture_holder: texture_holder_interface, elevation_holder: optional<texture_holder_interface>);
-    # Explicit binding for the color texture plus an optional lookup sprite (sampled in the fragment stage)
-    # and an optional elevation heightmap (sampled in the vertex/tessellation stage). This lets displaced
-    # raster tiles use the raster texture lookup, which load_dual_texture cannot express because it only
-    # carries a single secondary texture (interpreted as elevation by displaced quads). Non-displaced quads
-    # keep the default behaviour and treat lookup_holder like the load_dual_texture secondary texture.
-    load_textures(context: rendering_context_interface, texture_holder: texture_holder_interface, lookup_holder: optional<texture_holder_interface>, elevation_holder: optional<texture_holder_interface>);
+    # Explicit binding for the color texture plus an optional lookup sprite (sampled in the fragment stage).
+    load_textures(context: rendering_context_interface, texture_holder: texture_holder_interface, lookup_holder: optional<texture_holder_interface>);
+    # Drapes the object onto the terrain height field bound by the rendering context (3d only): its
+    # vertices are lifted by the field height minus height_offset (render system units). Disabled
+    # objects stay on the sphere.
+    set_terrain_displacement(enabled: bool, height_offset: f32);
     remove_texture();
     as_graphics_object(): graphics_object_interface;
     as_masking_object(): masking_object_interface;
@@ -83,10 +140,17 @@ quad_2d_interface = interface +c +j +o {
 
 textured_polygon_interface = interface +c +j +o {
     set_vertices(vertices: shared_bytes, indices: shared_bytes, origin: vec_3_d, is_3d: bool);
+    # Set before set_vertices; defaults to linear.
+    set_texture_projection(projection: texture_projection);
     set_subdivision_factor(factor: i32);
     set_min_mag_filter(filter_type: texture_filter_type);
     load_texture(context: rendering_context_interface, texture_holder: texture_holder_interface);
-    load_dual_texture(context: rendering_context_interface, texture_holder: texture_holder_interface, elevation_holder: optional<texture_holder_interface>);
+    # Explicit color + lookup binding for terrain-draped raster polygons.
+    load_textures(context: rendering_context_interface, texture_holder: texture_holder_interface, lookup_holder: optional<texture_holder_interface>);
+    # Drapes the object onto the terrain height field bound by the rendering context (3d only): its
+    # vertices are lifted by the field height minus height_offset (render system units). Disabled
+    # objects stay on the sphere.
+    set_terrain_displacement(enabled: bool, height_offset: f32);
     remove_texture();
     as_graphics_object(): graphics_object_interface;
 }
@@ -152,14 +216,35 @@ render_line_description = record {
     style_index: i32;
 }
 
+# Immutable vertex/index storage. Styles, textures and draw state belong to the draw object.
+# References keep the resource alive; replacing one object's geometry never mutates another's.
+indexed_geometry_interface = interface +c +j +o {
+}
+
 line_group_2d_interface = interface +c +j +o {
+    get_geometry(): optional<indexed_geometry_interface>;
+    set_geometry(geometry: indexed_geometry_interface);
     set_lines(lines: owned_bytes, indices: owned_bytes, origin: vec_3_d, is_3d: bool);
+    # Enables terrain depth testing and perspective width for geometry already displaced on the CPU.
+    set_terrain_draped(draped: bool);
+    # Drapes the object onto the terrain height field bound by the rendering context (3d only): its
+    # vertices are lifted by the field height minus height_offset (render system units). Disabled
+    # objects stay on the sphere.
+    set_terrain_displacement(enabled: bool, height_offset: f32);
     as_graphics_object(): graphics_object_interface;
 }
 
 polygon_2d_interface = interface +c +j +o {
+    # Read-only depth testing for unmasked screen-space draws. Disabled by default.
+    # Does not affect world-space polygons or mask draws, and never writes depth.
+    set_screen_space_depth_test_enabled(enabled: bool);
     set_vertices(vertices: shared_bytes, indices: shared_bytes, origin: vec_3_d, is_3d: bool);
     set_subdivision_factor(factor: i32);
+
+    # Drapes the object onto the terrain height field bound by the rendering context (3d only): its
+    # vertices are lifted by the field height minus height_offset (render system units). Disabled
+    # objects stay on the sphere.
+    set_terrain_displacement(enabled: bool, height_offset: f32);
 
     as_graphics_object(): graphics_object_interface;
     as_masking_object(): masking_object_interface;
@@ -171,12 +256,28 @@ render_vertices_description = record {
 }
 
 polygon_group_2d_interface = interface +c +j +o {
+    get_geometry(): optional<indexed_geometry_interface>;
+    set_geometry(geometry: indexed_geometry_interface);
     set_vertices(vertices: shared_bytes, indices: shared_bytes, origin: vec_3_d);
+    # Drapes the object onto the terrain height field bound by the rendering context (3d only): its
+    # vertices are lifted by the field height minus height_offset (render system units). Disabled
+    # objects stay on the sphere.
+    set_terrain_displacement(enabled: bool, height_offset: f32);
     as_graphics_object(): graphics_object_interface;
     as_masking_object(): masking_object_interface;
 }
 
+# Extrusion pattern texture ownership is separate from ordinary polygon objects.
+# Geometry, elevation, and lifecycle use the shared polygon-group interface.
+polygon_extrusion_pattern_group_2d_interface = interface +c +j +o {
+    as_polygon_group_2d_interface(): polygon_group_2d_interface;
+    load_texture(context: rendering_context_interface, texture_holder: texture_holder_interface);
+    remove_texture();
+}
+
 polygon_pattern_group_2d_interface = interface +c +j +o {
+    get_geometry(): optional<indexed_geometry_interface>;
+    set_geometry(geometry: indexed_geometry_interface);
     set_vertices(vertices: shared_bytes, indices: shared_bytes, origin: vec_3_d);
     set_opacities(values: shared_bytes);
     # 4 floats (x, y, width and height) in uv space and 2 uint_16 values for the pixel with and height for each instanced
@@ -185,6 +286,10 @@ polygon_pattern_group_2d_interface = interface +c +j +o {
     set_scaling_factors(factor: vec_2_f);
     load_texture(context: rendering_context_interface, texture_holder: texture_holder_interface);
     remove_texture();
+    # Drapes the object onto the terrain height field bound by the rendering context (3d only): its
+    # vertices are lifted by the field height minus height_offset (render system units). Disabled
+    # objects stay on the sphere.
+    set_terrain_displacement(enabled: bool, height_offset: f32);
     as_graphics_object(): graphics_object_interface;
 }
 
@@ -194,7 +299,18 @@ texture_holder_interface = interface +c +j +o {
     get_texture_width() : i32;
     get_texture_height() : i32;
     attachToGraphics() : i32;
+    get_texture_rgba_bytes() : DataRef;
+    # CPU-only pixels, empty when unavailable. Must never wait for or read back the GPU.
+    get_retained_texture_rgba_bytes() : DataRef;
     clearFromGraphics();
+}
+
+# A texture holder that can also receive partial updates after creation (e.g. a growable
+# glyph atlas). Only returned by create_texture_holder; regular texture holders (icons,
+# raster tiles, ...)
+mutable_texture_holder_interface = interface +c +j +o {
+    upload_texture_region(rgba_bytes: DataRef, x: i32, y: i32, width: i32, height: i32);
+    as_texture_holder(): texture_holder_interface;
 }
 
 texture_filter_type = enum {
@@ -260,5 +376,24 @@ glyph_description = record {
 
 icosahedron_interface = interface +c +j +o {
     set_vertices(vertices: shared_bytes, indices: shared_bytes, origin: vec_3_d);
+    as_graphics_object(): graphics_object_interface;
+}
+
+# Indexed triangles in render-space cartesian coordinates.
+# Vertex layout is 12 floats per vertex: float4 position (xyz + uv.x), float4 normal
+# (xyz + uv.y), and float4 material color (rgb + alpha).
+# indices are uint32. Textures are optional; missing maps use shader fallbacks.
+triangle_mesh_interface = interface +c +j +o {
+    set_vertices(vertices: shared_bytes, indices: shared_bytes, origin: vec_3_d);
+    # Move the mesh origin without reuploading vertices.
+    set_origin(origin: vec_3_d);
+    load_texture(context: rendering_context_interface, texture_holder: texture_holder_interface);
+    load_texture_map(context: rendering_context_interface, kind: triangle_mesh_texture_kind, texture_holder: texture_holder_interface);
+    as_graphics_object(): graphics_object_interface;
+}
+
+# Full-screen composite of an offscreen render-target color texture onto the main framebuffer.
+render_target_composite_interface = interface +c +j +o {
+    set_source_render_target(target: render_target_interface);
     as_graphics_object(): graphics_object_interface;
 }

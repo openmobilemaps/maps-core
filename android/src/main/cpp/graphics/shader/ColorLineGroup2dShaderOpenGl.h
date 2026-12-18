@@ -12,6 +12,7 @@
 
 #include "BaseShaderProgramOpenGl.h"
 #include "LineGroupShaderInterface.h"
+#include <array>
 #include "ShaderProgramInterface.h"
 #include <mutex>
 #include <vector>
@@ -30,6 +31,10 @@ public:
 
     virtual void preRender(const std::shared_ptr<::RenderingContextInterface> &context, bool isScreenSpaceCoords) override;
 
+    void setLineTrim(const SharedBytes &properties) override;
+
+    void setGradient(const SharedBytes &colors) override;
+
     virtual void setStyles(const ::SharedBytes & styles) override;
 
     virtual void setDashingScaleFactor(float factor) override;
@@ -39,6 +44,8 @@ public:
     virtual void clearGlObjects() override;
 
     virtual bool isRenderable() override;
+
+    bool rendersVerticalLines();
 
     virtual bool usesModelMatrix() override { return false; };
 
@@ -61,6 +68,15 @@ private:
 
     std::recursive_mutex styleMutex;
     GLuint lineStyleBuffer = 0;
+    bool lineProgressEnabled = false;
+    std::array<float, 8> trim{};
+    GLint trimHandle = -1;
+    GLuint gradientTexture = 0;
+    std::vector<uint8_t> gradient;
+    GLint gradientEnabled = 0;
+    GLint gradientEnabledHandle = -1;
+    GLint gradientTextureHandle = -1;
+    bool gradientUpdated = false;
     std::vector<GLfloat> lineValues;
     bool stylesUpdated = false;
     GLint numStyles = 0;
@@ -74,7 +90,9 @@ private:
     //const int sizeGapColorValues = 4;
     //const int maxNumDashValues = 4;
    // const int sizeDashValues = maxNumDashValues + 3;
-    const int sizeFullLineValues = 24; //sizeStyleValues + sizeColorValues + sizeGapColorValues + sizeDashValues + 1 => 23, with padding (to have styles aligned to 4 floats - std140);
+    // renderedWidth (1) + color/gapColor (8) + dashWidth/opacity/blur/width (4) + dash fields (7)
+    // + offset/dotted/dottedSkew (3), progress (2), vertical/anchor/fade (3).
+    const int sizeFullLineValues = 28;
     const int sizeSimpleLineValues = 8; // ensure size multiple of 4 floats - std140
 
     const int sizeLineValuesArray;

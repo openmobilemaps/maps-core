@@ -8,13 +8,19 @@
 #include "Vec2F.h"
 #include "Vec3D.h"
 #include <memory>
+#include <optional>
 
 class GraphicsObjectInterface;
+class IndexedGeometryInterface;
 class TextureHolderInterface;
 
 class PolygonPatternGroup2dInterface {
 public:
     virtual ~PolygonPatternGroup2dInterface() = default;
+
+    virtual /*nullable*/ std::shared_ptr<IndexedGeometryInterface> getGeometry() = 0;
+
+    virtual void setGeometry(const /*not-null*/ std::shared_ptr<IndexedGeometryInterface> & geometry) = 0;
 
     virtual void setVertices(const ::SharedBytes & vertices, const ::SharedBytes & indices, const ::Vec3D & origin) = 0;
 
@@ -30,6 +36,13 @@ public:
     virtual void loadTexture(const /*not-null*/ std::shared_ptr<::RenderingContextInterface> & context, const /*not-null*/ std::shared_ptr<TextureHolderInterface> & textureHolder) = 0;
 
     virtual void removeTexture() = 0;
+
+    /**
+     * Drapes the object onto the terrain height field bound by the rendering context (3d only): its
+     * vertices are lifted by the field height minus heightOffset (render system units). Disabled
+     * objects stay on the sphere.
+     */
+    virtual void setTerrainDisplacement(bool enabled, float heightOffset) = 0;
 
     virtual /*not-null*/ std::shared_ptr<GraphicsObjectInterface> asGraphicsObject() = 0;
 };

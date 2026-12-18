@@ -21,47 +21,52 @@ size_t Tiled2dMapVectorReadyManager::registerManager() {
 
 void Tiled2dMapVectorReadyManager::didProcessData(size_t managerIndex, const Tiled2dMapVersionedTileInfo &tile, const size_t notReadyCount) {
     auto tileProcessIt = tileDataProcessCount.find(tile);
-    if (tileProcessIt != tileDataProcessCount.end()){
+    if (tileProcessIt != tileDataProcessCount.end()) {
         tileProcessIt->second |= managerIndex;
-        if (tileProcessIt->second == managerCountControlVal && notReadyCount == 0) {
-            auto tileIt = tileNotReadyCount.find(tile);
-            if (tileIt == tileNotReadyCount.end()) {
-                tileDataProcessCount.erase(tileProcessIt);
-                vectorSource.message(MFN(&Tiled2dMapSourceReadyInterface::setTileReady), tile);
-                return;
-            }
-        }
     } else if (managerCount == 1 && notReadyCount == 0) {
         vectorSource.message(MFN(&Tiled2dMapSourceReadyInterface::setTileReady), tile);
         return;
     } else {
-        tileDataProcessCount.insert({tile, managerIndex});
+        tileProcessIt = tileDataProcessCount.insert({tile, managerIndex}).first;
     }
-
     if (notReadyCount != 0) {
         auto tileIt = tileNotReadyCount.find(tile);
-        if (tileIt != tileNotReadyCount.end()){
+        if (tileIt != tileNotReadyCount.end()) {
             tileIt->second += notReadyCount;
         } else {
             tileNotReadyCount.insert({tile, notReadyCount});
         }
     }
+    notifyIfReady(tile);
 }
 
 void Tiled2dMapVectorReadyManager::setReady(size_t managerIndex, const Tiled2dMapVersionedTileInfo &tile, const size_t readyCount) {
     auto tileIt = tileNotReadyCount.find(tile);
-    if (tileIt != tileNotReadyCount.end()){
-        tileIt->second -= readyCount;
-        if (tileIt->second <= 0) {
-            auto tileProcessIt = tileDataProcessCount.find(tile);
-            if (tileProcessIt->second == managerCountControlVal) {
-                tileDataProcessCount.erase(tileProcessIt);
-                tileNotReadyCount.erase(tileIt);
-                vectorSource.message(MFN(&Tiled2dMapSourceReadyInterface::setTileReady), tile);
-            }
-        }
+    if (tileIt == tileNotReadyCount.end()) {
+        return;
     }
-    
+    // never underflow: a manager may confirm more items than it announced
+    tileIt->second = readyCount >= tileIt->second ? 0 : tileIt->second - readyCount;
+    notifyIfReady(tile);
+}
+
+void Tiled2dMapVectorReadyManager::notifyIfReady(const Tiled2dMapVersionedTileInfo &tile) {
+    // A tile is ready once every manager processed it and no announced item is outstanding. The
+    // outstanding items may already have been confirmed (count 0) before the last manager reports,
+    // e.g. symbol groups set up before the tile manager finds nothing to draw for the tile.
+    const auto tileProcessIt = tileDataProcessCount.find(tile);
+    if (tileProcessIt == tileDataProcessCount.end() || tileProcessIt->second != managerCountControlVal) {
+        return;
+    }
+    const auto tileIt = tileNotReadyCount.find(tile);
+    if (tileIt != tileNotReadyCount.end() && tileIt->second != 0) {
+        return;
+    }
+    if (tileIt != tileNotReadyCount.end()) {
+        tileNotReadyCount.erase(tileIt);
+    }
+    tileDataProcessCount.erase(tileProcessIt);
+    vectorSource.message(MFN(&Tiled2dMapSourceReadyInterface::setTileReady), tile);
 }
 
 void Tiled2dMapVectorReadyManager::remove(const std::unordered_set<Tiled2dMapVersionedTileInfo> &tilesToRemove) {

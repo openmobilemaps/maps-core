@@ -3,6 +3,7 @@
 
 #include "NativeDataLoaderResult.h"  // my header
 #include "DataRef_wasm.hpp"
+#include "NativeDataLoaderResultFutureInterface.h"
 #include "NativeLoaderStatus.h"
 
 namespace djinni_generated {
@@ -11,7 +12,8 @@ auto NativeDataLoaderResult::toCpp(const JsType& j) -> CppType {
     return {::djinni::Optional<std::optional, ::djinni::NativeDataRef>::Boxed::toCpp(j["data"]),
             ::djinni::Optional<std::optional, ::djinni::String>::Boxed::toCpp(j["etag"]),
             ::djinni_generated::NativeLoaderStatus::Boxed::toCpp(j["status"]),
-            ::djinni::Optional<std::optional, ::djinni::String>::Boxed::toCpp(j["errorCode"])};
+            ::djinni::Optional<std::optional, ::djinni::String>::Boxed::toCpp(j["errorCode"]),
+            ::djinni::Optional<std::optional, ::djinni_generated::NativeDataLoaderResultFutureInterface>::Boxed::toCpp(j["refresh"])};
 }
 auto NativeDataLoaderResult::fromCpp(const CppType& c) -> JsType {
     em::val js = em::val::object();
@@ -19,6 +21,7 @@ auto NativeDataLoaderResult::fromCpp(const CppType& c) -> JsType {
     js.set("etag", ::djinni::Optional<std::optional, ::djinni::String>::Boxed::fromCpp(c.etag));
     js.set("status", ::djinni_generated::NativeLoaderStatus::Boxed::fromCpp(c.status));
     js.set("errorCode", ::djinni::Optional<std::optional, ::djinni::String>::Boxed::fromCpp(c.errorCode));
+    js.set("refresh", ::djinni::Optional<std::optional, ::djinni_generated::NativeDataLoaderResultFutureInterface>::Boxed::fromCpp(c.refresh));
     return js;
 }
 

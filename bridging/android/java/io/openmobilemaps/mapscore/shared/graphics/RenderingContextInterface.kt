@@ -20,7 +20,31 @@ abstract class RenderingContextInterface {
 
     abstract fun setCulling(mode: RenderingCullMode)
 
-    abstract fun setupDrawFrame(vpMatrix: Long, origin: io.openmobilemaps.mapscore.shared.graphics.common.Vec3D, screenPixelAsRealMeterFactor: Double)
+    abstract fun setupDrawFrame(vpMatrix: Long, origin: io.openmobilemaps.mapscore.shared.graphics.common.Vec3D, screenPixelAsRealMeterFactor: Double, logarithmicDepthSettings: LogarithmicDepthSettings)
+
+    /**
+     * Capture the current depth buffer (called by the renderer between passes); a CPU-readable
+     * copy must afterwards be available via get_depth_snapshot_data.
+     */
+    abstract fun prepareDepthTexture()
+
+    /**
+     * Graphics-thread, main-output pass only. Uses same-frame offscreen depth without copying
+     * it into the main buffer. Objects must not write depth or stencil.
+     * Nil restores main depth testing. False means the target is unavailable or unsupported.
+     * Metal uses a depth attachment. OpenGL samples packed depth for compatible screen-space color polygons.
+     */
+    abstract fun setDepthTestTarget(target: RenderTargetInterface?): Boolean
+
+    /**
+     * CPU copy of the last captured depth snapshot as float32 values directly comparable to the
+     * NDC z (z/w) produced by the vp matrix. Row-major, row 0 at NDC y = +1 (top). May be sized
+     * differently than the viewport (see get_depth_snapshot_size) and be one or more frames old.
+     * Empty if no snapshot is available.
+     */
+    abstract fun getDepthSnapshotData(): java.nio.ByteBuffer
+
+    abstract fun getDepthSnapshotSize(): io.openmobilemaps.mapscore.shared.graphics.common.Vec2I
 
     abstract fun preRenderStencilMask()
 
@@ -38,6 +62,20 @@ abstract class RenderingContextInterface {
     abstract fun deleteOffscreenRenderTarget(name: String)
 
     abstract fun getOffscreenRenderTargets(): ArrayList<RenderTargetInterface>
+
+    /**
+     * Retained offscreen target with a single 32-bit float channel and a fixed size, used as the
+     * shared terrain height field. Null when the backend has no float render targets.
+     */
+    abstract fun getCreateTerrainHeightFieldTarget(name: String, size: io.openmobilemaps.mapscore.shared.graphics.common.Vec2I): RenderTargetInterface?
+
+    /**
+     * Binds the terrain height field levels for all draped objects of the next frames: one float
+     * texture per level, finest first, with its window in render system coordinates (north-west
+     * corner, width > 0, height < 0). Empty lists unbind the field.
+     * maximumHeight is a conservative absolute bound in render units; negative means unknown.
+     */
+    abstract fun setTerrainHeightField(textures: ArrayList<io.openmobilemaps.mapscore.shared.graphics.objects.TextureHolderInterface>, windows: ArrayList<io.openmobilemaps.mapscore.shared.graphics.common.RectD>, maximumHeight: Float)
 
     abstract fun asOpenGlRenderingContext(): OpenGlRenderingContextInterface?
 
@@ -86,11 +124,35 @@ abstract class RenderingContextInterface {
         }
         private external fun native_setCulling(_nativeRef: Long, mode: RenderingCullMode)
 
-        override fun setupDrawFrame(vpMatrix: Long, origin: io.openmobilemaps.mapscore.shared.graphics.common.Vec3D, screenPixelAsRealMeterFactor: Double) {
+        override fun setupDrawFrame(vpMatrix: Long, origin: io.openmobilemaps.mapscore.shared.graphics.common.Vec3D, screenPixelAsRealMeterFactor: Double, logarithmicDepthSettings: LogarithmicDepthSettings) {
             assert(!this.destroyed.get()) { error("trying to use a destroyed object") }
-            native_setupDrawFrame(this.nativeRef, vpMatrix, origin, screenPixelAsRealMeterFactor)
+            native_setupDrawFrame(this.nativeRef, vpMatrix, origin, screenPixelAsRealMeterFactor, logarithmicDepthSettings)
         }
-        private external fun native_setupDrawFrame(_nativeRef: Long, vpMatrix: Long, origin: io.openmobilemaps.mapscore.shared.graphics.common.Vec3D, screenPixelAsRealMeterFactor: Double)
+        private external fun native_setupDrawFrame(_nativeRef: Long, vpMatrix: Long, origin: io.openmobilemaps.mapscore.shared.graphics.common.Vec3D, screenPixelAsRealMeterFactor: Double, logarithmicDepthSettings: LogarithmicDepthSettings)
+
+        override fun prepareDepthTexture() {
+            assert(!this.destroyed.get()) { error("trying to use a destroyed object") }
+            native_prepareDepthTexture(this.nativeRef)
+        }
+        private external fun native_prepareDepthTexture(_nativeRef: Long)
+
+        override fun setDepthTestTarget(target: RenderTargetInterface?): Boolean {
+            assert(!this.destroyed.get()) { error("trying to use a destroyed object") }
+            return native_setDepthTestTarget(this.nativeRef, target)
+        }
+        private external fun native_setDepthTestTarget(_nativeRef: Long, target: RenderTargetInterface?): Boolean
+
+        override fun getDepthSnapshotData(): java.nio.ByteBuffer {
+            assert(!this.destroyed.get()) { error("trying to use a destroyed object") }
+            return native_getDepthSnapshotData(this.nativeRef)
+        }
+        private external fun native_getDepthSnapshotData(_nativeRef: Long): java.nio.ByteBuffer
+
+        override fun getDepthSnapshotSize(): io.openmobilemaps.mapscore.shared.graphics.common.Vec2I {
+            assert(!this.destroyed.get()) { error("trying to use a destroyed object") }
+            return native_getDepthSnapshotSize(this.nativeRef)
+        }
+        private external fun native_getDepthSnapshotSize(_nativeRef: Long): io.openmobilemaps.mapscore.shared.graphics.common.Vec2I
 
         override fun preRenderStencilMask() {
             assert(!this.destroyed.get()) { error("trying to use a destroyed object") }
@@ -139,6 +201,18 @@ abstract class RenderingContextInterface {
             return native_getOffscreenRenderTargets(this.nativeRef)
         }
         private external fun native_getOffscreenRenderTargets(_nativeRef: Long): ArrayList<RenderTargetInterface>
+
+        override fun getCreateTerrainHeightFieldTarget(name: String, size: io.openmobilemaps.mapscore.shared.graphics.common.Vec2I): RenderTargetInterface? {
+            assert(!this.destroyed.get()) { error("trying to use a destroyed object") }
+            return native_getCreateTerrainHeightFieldTarget(this.nativeRef, name, size)
+        }
+        private external fun native_getCreateTerrainHeightFieldTarget(_nativeRef: Long, name: String, size: io.openmobilemaps.mapscore.shared.graphics.common.Vec2I): RenderTargetInterface?
+
+        override fun setTerrainHeightField(textures: ArrayList<io.openmobilemaps.mapscore.shared.graphics.objects.TextureHolderInterface>, windows: ArrayList<io.openmobilemaps.mapscore.shared.graphics.common.RectD>, maximumHeight: Float) {
+            assert(!this.destroyed.get()) { error("trying to use a destroyed object") }
+            native_setTerrainHeightField(this.nativeRef, textures, windows, maximumHeight)
+        }
+        private external fun native_setTerrainHeightField(_nativeRef: Long, textures: ArrayList<io.openmobilemaps.mapscore.shared.graphics.objects.TextureHolderInterface>, windows: ArrayList<io.openmobilemaps.mapscore.shared.graphics.common.RectD>, maximumHeight: Float)
 
         override fun asOpenGlRenderingContext(): OpenGlRenderingContextInterface? {
             assert(!this.destroyed.get()) { error("trying to use a destroyed object") }

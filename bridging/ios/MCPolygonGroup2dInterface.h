@@ -5,14 +5,27 @@
 #import "MCVec3D.h"
 #import <Foundation/Foundation.h>
 @protocol MCGraphicsObjectInterface;
+@protocol MCIndexedGeometryInterface;
 @protocol MCMaskingObjectInterface;
 
 
 @protocol MCPolygonGroup2dInterface
 
+- (nullable id<MCIndexedGeometryInterface>)getGeometry;
+
+- (void)setGeometry:(nullable id<MCIndexedGeometryInterface>)geometry;
+
 - (void)setVertices:(nonnull MCSharedBytes *)vertices
             indices:(nonnull MCSharedBytes *)indices
              origin:(nonnull MCVec3D *)origin;
+
+/**
+ * Drapes the object onto the terrain height field bound by the rendering context (3d only): its
+ * vertices are lifted by the field height minus heightOffset (render system units). Disabled
+ * objects stay on the sphere.
+ */
+- (void)setTerrainDisplacement:(BOOL)enabled
+                  heightOffset:(float)heightOffset;
 
 - (nullable id<MCGraphicsObjectInterface>)asGraphicsObject;
 

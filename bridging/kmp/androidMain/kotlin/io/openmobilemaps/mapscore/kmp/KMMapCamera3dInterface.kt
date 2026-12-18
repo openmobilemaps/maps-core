@@ -20,6 +20,47 @@ actual class KMMapCamera3dInterface actual public constructor(
         native.setCameraConfig(config.asPlatform(), durationSeconds?.let { it }, targetZoom?.let { it }, targetCoordinate?.let { it.asPlatform() })
     }
 
+    actual fun setVerticalFieldOfView(degrees: Float?) {
+        native.setVerticalFieldOfView(degrees?.let { it })
+    }
+
+    actual fun getVerticalFieldOfView(): Float? {
+        val result = native.getVerticalFieldOfView()
+        return result?.let { it }
+    }
+
+    actual fun setPitchLimits(minPitchDegrees: Float?, maxPitchDegrees: Float?) {
+        native.setPitchLimits(minPitchDegrees?.let { it }, maxPitchDegrees?.let { it })
+    }
+
+    actual fun getMinPitch(): Float? {
+        val result = native.getMinPitch()
+        return result?.let { it }
+    }
+
+    actual fun getMaxPitch(): Float? {
+        val result = native.getMaxPitch()
+        return result?.let { it }
+    }
+
+    actual fun getPitch(): Float {
+        val result = native.getPitch()
+        return result
+    }
+
+    actual fun setPitch(pitchDegrees: Float) {
+        native.setPitch(pitchDegrees)
+    }
+
+    actual fun isTiltGestureEnabled(): Boolean {
+        val result = native.isTiltGestureEnabled()
+        return result
+    }
+
+    actual fun applyTiltGesture(deltaPoints: Float) {
+        native.applyTiltGesture(deltaPoints)
+    }
+
     actual fun getCameraMode(): KMMapCamera3dMode {
         val result = native.getCameraMode()
         return (result as io.openmobilemaps.mapscore.shared.map.MapCamera3dMode).asKmp()
@@ -34,12 +75,21 @@ actual class KMMapCamera3dInterface actual public constructor(
         return result
     }
 
-    actual fun setPoseCamera(position: io.openmobilemaps.mapscore.kmp.KMCoord, yawDegrees: Float, pitchDegrees: Float, rollDegrees: Float, verticalFovDegrees: Float, nearPlaneMeters: Float, farPlaneMeters: Float) {
-        native.setPoseCamera(position.asPlatform(), yawDegrees, pitchDegrees, rollDegrees, verticalFovDegrees, nearPlaneMeters, farPlaneMeters)
+    actual fun setPoseCamera(position: io.openmobilemaps.mapscore.kmp.KMCoord, yawDegrees: Float, pitchDegrees: Float, rollDegrees: Float, verticalFovDegrees: Float) {
+        native.setPoseCamera(position.asPlatform(), yawDegrees, pitchDegrees, rollDegrees, verticalFovDegrees)
+    }
+
+    actual fun setPoseCameraWithProjection(position: io.openmobilemaps.mapscore.kmp.KMCoord, yawDegrees: Float, pitchDegrees: Float, rollDegrees: Float, verticalFovDegrees: Float, projectionMatrix: List<Float>) {
+        native.setPoseCameraWithProjection(position.asPlatform(), yawDegrees, pitchDegrees, rollDegrees, verticalFovDegrees, ArrayList(projectionMatrix.map { it }))
     }
 
     actual fun clearPoseCamera() {
         native.clearPoseCamera()
+    }
+
+    actual fun getPoseCameraPosition(): io.openmobilemaps.mapscore.kmp.KMCoord? {
+        val result = native.getPoseCameraPosition()
+        return result?.let { (it as io.openmobilemaps.mapscore.shared.map.coordinates.Coord).asKmp() }
     }
 
     actual fun setCustomViewMatrix(viewMatrix: List<Float>) {
@@ -56,6 +106,11 @@ actual class KMMapCamera3dInterface actual public constructor(
 
     actual fun clearCustomProjectionMatrix() {
         native.clearCustomProjectionMatrix()
+    }
+
+    actual fun asMapCameraInterface(): KMMapCameraInterface {
+        val result = native.asMapCameraInterface()
+        return (result as io.openmobilemaps.mapscore.shared.map.MapCameraInterface).asKmp()
     }
 }
 

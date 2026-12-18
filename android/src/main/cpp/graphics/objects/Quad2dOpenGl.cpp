@@ -9,11 +9,15 @@
  */
 
 #include "Quad2dOpenGl.h"
+#include "RasterShaderOpenGl.h"
+#include <algorithm>
 #include "TextureHolderInterface.h"
 #include "TextureFilterType.h"
 #include <cmath>
 #include <cstring>
 #include "Logger.h"
+#include "WebMercatorTessellation.h"
+#include "TextureProjection.h"
 
 Quad2dOpenGl::Quad2dOpenGl(const std::shared_ptr<::BaseShaderProgramOpenGl> &shader)
     : shaderProgram(shader) {}
@@ -26,7 +30,7 @@ std::shared_ptr<MaskingObjectInterface> Quad2dOpenGl::asMaskingObject() { return
 
 void Quad2dOpenGl::clear() {
     std::lock_guard<std::recursive_mutex> lock(dataMutex);
-    if (ready) {
+    if (glDataBuffersGenerated) {
         removeGlBuffers();
     }
     if (textureCoordsReady) {
@@ -68,6 +72,26 @@ void Quad2dOpenGl::setFrame(const Quad3dD &frame, const RectD &textureCoordinate
     this->textureCoordinates = textureCoordinates;
     this->quadOrigin = origin;
     this->is3d = is3d;
+    if (is3d) {
+        std::vector<float> control;
+        const Vec3D corners[] = {frame.topLeft, frame.topRight, frame.bottomLeft, frame.bottomRight};
+        for (int i = 0; i < 4; ++i) {
+            const auto &c = corners[i];
+            control.insert(control.end(), {float(std::sin(c.y)*std::cos(c.x)-origin.x), float(std::cos(c.y)-origin.y), float(-std::sin(c.x)*std::sin(c.y)-origin.z), 0,
+                float(c.x), float(c.y), float(textureCoordinates.x + (i%2)*textureCoordinates.width), float(textureCoordinates.y+(i/2)*textureCoordinates.height),0,0,0,0});
+        }
+        terrain.setGeometry(djinni::DataRef(control.data(), control.size()*4), djinni::DataRef(0), origin, webMercator);
+    }
+
+}
+
+void Quad2dOpenGl::setTextureProjection(TextureProjection projection) {
+    std::lock_guard<std::recursive_mutex> lock(dataMutex);
+    const bool enabled = projection == TextureProjection::WEB_MERCATOR;
+    if (webMercator != enabled) {
+        webMercator = enabled;
+        ready = false;
+    }
 }
 
 void Quad2dOpenGl::setCustomGeometry(const ::SharedBytes &vertices_, const ::SharedBytes &indices_, const ::Vec3D &origin, bool is3d) {
@@ -79,19 +103,33 @@ void Quad2dOpenGl::setCustomGeometry(const ::SharedBytes &vertices_, const ::Sha
     this->is3d = is3d;
 
     if (indices_.elementCount > 0) {
-        indices.resize(indices_.elementCount);
-        std::memcpy(indices.data(), reinterpret_cast<void *>(indices_.address), indices_.elementCount * indices_.bytesPerElement);
+        customIndices.resize(indices_.elementCount);
+        std::memcpy(customIndices.data(), reinterpret_cast<void *>(indices_.address), indices_.elementCount * indices_.bytesPerElement);
     } else {
-        indices.clear();
+        customIndices.clear();
     }
 
     int vertexCount = 0;
-    for (auto index : indices) {
+    for (auto index : customIndices) {
         vertexCount = std::max(vertexCount, static_cast<int>(index) + 1);
     }
 
     const auto *source = reinterpret_cast<const float *>(vertices_.address);
     const int stride = vertexCount > 0 ? vertices_.elementCount / vertexCount : 0;
+    if (is3d && (stride == 8 || stride == 12)) {
+        std::vector<float> control;
+        for (int i=0;i<vertexCount;++i) {
+            const float *v=source+i*stride;
+            const double x=v[0]+origin.x,y=v[1]+origin.y,z=v[2]+origin.z;
+            const double radius=std::sqrt(x*x+y*y+z*z);
+            const float fx=stride==12?v[4]:float(std::atan2(z,-x));
+            const float fy=stride==12?v[5]:float(-std::acos(std::clamp(y/std::max(radius,1e-30),-1.0,1.0)));
+            const int uv=stride==12?6:4;
+            control.insert(control.end(),{v[0],v[1],v[2],0,fx,fy,v[uv],v[uv+1],stride==12?v[8]:v[6],0,0,0});
+        }
+        terrain.setGeometry(djinni::DataRef(control.data(),control.size()*4),djinni::DataRef(reinterpret_cast<void *>(indices_.address),indices_.elementCount*indices_.bytesPerElement),origin,webMercator);
+    }
+
     const int uvOffset = stride >= 12 ? 6 : 4;
 
     vertices.clear();
@@ -114,6 +152,9 @@ void Quad2dOpenGl::setCustomGeometry(const ::SharedBytes &vertices_, const ::Sha
 }
 
 void Quad2dOpenGl::setSubdivisionFactor(int32_t factor) {
+    std::lock_guard<std::recursive_mutex> lock(dataMutex);
+    terrain.setSubdivisionFactor(factor);
+    factor = std::clamp(factor, 0, 9);
     if (factor != subdivisionFactor) {
         subdivisionFactor = factor;
         ready = false;
@@ -134,21 +175,29 @@ void Quad2dOpenGl::setup(const std::shared_ptr<::RenderingContextInterface> &con
     computeGeometry(false);
 
     std::shared_ptr<OpenGlContext> openGlContext = std::static_pointer_cast<OpenGlContext>(context);
-    programName = shaderProgram->getProgramName();
-    program = openGlContext->getProgram(programName);
+    depthFreeRasterShader = !usesDepthTest() ? std::dynamic_pointer_cast<RasterShaderOpenGl>(shaderProgram) : nullptr;
+    program = depthFreeRasterShader ? depthFreeRasterShader->getOrCreateDepthFreeProgram(openGlContext) : 0;
     if (program == 0) {
-        shaderProgram->setupProgram(openGlContext);
+        depthFreeRasterShader.reset();
+        const auto programName = shaderProgram->getProgramName();
         program = openGlContext->getProgram(programName);
+        if (program == 0) {
+            shaderProgram->setupProgram(openGlContext);
+            program = openGlContext->getProgram(programName);
+        }
+    }
+    if (program == 0) {
+        return;
     }
 
-    prepareGlData(program);
+    prepareGlData(program, *openGlContext);
     prepareTextureCoordsGlData(program);
 
     ready = true;
 }
 
 void Quad2dOpenGl::computeGeometry(bool texCoordsOnly) {
-    // Data mutex covered by caller Quad2dOpenGL::setup()
+    // The caller holds dataMutex.
     if (usesCustomGeometry) {
         if (texCoordsOnly) {
             updateCustomTextureCoords();
@@ -156,7 +205,10 @@ void Quad2dOpenGl::computeGeometry(bool texCoordsOnly) {
         return;
     }
 
-    if (subdivisionFactor == 0) {
+    const float textureWidthFactor = textureAttachment.isSet() ? textureAttachment.widthFactor() : 1.0f;
+    const float textureHeightFactor = textureAttachment.isSet() ? textureAttachment.heightFactor() : 1.0f;
+
+    if (terrain.enabled() || subdivisionFactor == 0) {
         if (!texCoordsOnly) {
             if (is3d) {
                 vertices = {
@@ -184,80 +236,87 @@ void Quad2dOpenGl::computeGeometry(bool texCoordsOnly) {
                         (float) (frame.topRight.x - quadOrigin.x), (float) (frame.topRight.y - quadOrigin.y), (float) (-quadOrigin.z),
                 };
             }
-            indices = {
-                    0, 1, 2, 0, 2, 3,
-            };
         }
 
-        float tMinX = textureAttachment.widthFactor() * textureCoordinates.x;
-        float tMaxX = textureAttachment.widthFactor() * (textureCoordinates.x + textureCoordinates.width);
-        float tMinY = textureAttachment.heightFactor() * textureCoordinates.y;
-        float tMaxY = textureAttachment.heightFactor() * (textureCoordinates.y + textureCoordinates.height);
+        float tMinX = textureWidthFactor * textureCoordinates.x;
+        float tMaxX = textureWidthFactor * (textureCoordinates.x + textureCoordinates.width);
+        float tMinY = textureHeightFactor * textureCoordinates.y;
+        float tMaxY = textureHeightFactor * (textureCoordinates.y + textureCoordinates.height);
 
         textureCoords = {tMinX, tMinY, tMinX, tMaxY, tMaxX, tMaxY, tMaxX, tMinY};
 
-    } else {
-        if (!texCoordsOnly) {
-            vertices = {};
-            indices = {};
+        return;
+    }
+
+    const int segments = 1 << subdivisionFactor;
+    const int vertexCount = (segments + 1) * (segments + 1);
+    textureCoords.resize(vertexCount * 2);
+    auto *uv = textureCoords.data();
+    for (int column = 0; column <= segments; ++column) {
+        const float uFraction = column / static_cast<float>(segments);
+        const float u = textureWidthFactor * (textureCoordinates.x + uFraction * textureCoordinates.width);
+        for (int row = 0; row <= segments; ++row) {
+            const float vFraction = row / static_cast<float>(segments);
+            *uv++ = u;
+            *uv++ = textureHeightFactor * (textureCoordinates.y + vFraction * textureCoordinates.height);
         }
-        textureCoords = {};
+    }
+    if (texCoordsOnly) {
+        return;
+    }
 
+    const float topDx = frame.topRight.x - frame.topLeft.x;
+    const float topDy = frame.topRight.y - frame.topLeft.y;
+    const float leftDx = frame.bottomLeft.x - frame.topLeft.x;
+    const float leftDy = frame.bottomLeft.y - frame.topLeft.y;
+    const float rightDx = frame.bottomRight.x - frame.topRight.x;
+    const float rightDy = frame.bottomRight.y - frame.topRight.y;
 
+    // Tiles with equal latitudes along each horizontal edge share the Mercator rows.
+    const bool sharedMercatorRows = webMercator && frame.topLeft.y == frame.topRight.y && frame.bottomLeft.y == frame.bottomRight.y;
+    std::vector<double> mercatorRows;
+    if (sharedMercatorRows) {
+        const double top = WebMercatorTessellation::y(frame.topLeft.y);
+        const double delta = WebMercatorTessellation::y(frame.bottomLeft.y) - top;
+        mercatorRows.resize(segments + 1);
+        for (int row = 0; row <= segments; ++row) {
+            const float vFraction = row / static_cast<float>(segments);
+            mercatorRows[row] = WebMercatorTessellation::theta(top + vFraction * delta);
+        }
+    }
 
-        int32_t numSubd = std::pow(2.0, subdivisionFactor);
-        std::vector<float> deltaRTop = {(float) (frame.topRight.x - frame.topLeft.x),
-                                        (float) (frame.topRight.y - frame.topLeft.y),
-                                        (float) (frame.topRight.z - frame.topLeft.z)};
-        std::vector<float> deltaDLeft = {(float) (frame.bottomLeft.x - frame.topLeft.x),
-                                        (float) (frame.bottomLeft.y - frame.topLeft.y),
-                                        (float) (frame.bottomLeft.z - frame.topLeft.z)};
-        std::vector<float> deltaDRight = {(float) (frame.bottomRight.x - frame.topRight.x),
-                                        (float) (frame.bottomRight.y - frame.topRight.y),
-                                        (float) (frame.bottomRight.z - frame.topRight.z)};
-
-        float pcR, originX, originY, originZ, pcD, deltaDX, deltaDY, deltaDZ;
-        for (int iR = 0; iR <= numSubd; ++iR) {
-            pcR = iR / (float) numSubd;
-            originX = frame.topLeft.x + pcR * deltaRTop[0];
-            originY = frame.topLeft.y + pcR * deltaRTop[1];
-            originZ = frame.topLeft.z + pcR * deltaRTop[2];
-            for (int iD = 0; iD <= numSubd; ++iD) {
-                pcD = iD / (float) numSubd;
-                deltaDX = pcD * ((1.0 - pcR) * deltaDLeft[0] + pcR * deltaDRight[0]);
-                deltaDY = pcD * ((1.0 - pcR) * deltaDLeft[1] + pcR * deltaDRight[1]);
-                deltaDZ = pcD * ((1.0 - pcR) * deltaDLeft[2] + pcR * deltaDRight[2]);
-
-                if (!texCoordsOnly) {
-                    double x = originX + deltaDX;
-                    double y = originY + deltaDY;
-                    double z = is3d ? originZ + deltaDZ : 0.0;
-                    if (is3d) {
-                        vertices.push_back((float) (1.0 * std::sin(y) * std::cos(x) - quadOrigin.x));
-                        vertices.push_back((float) (1.0 * cos(y) - quadOrigin.y));
-                        vertices.push_back((float) (-1.0 * std::sin(x) * std::sin(y) - quadOrigin.z));
-                    } else {
-                        vertices.push_back((float) (x - quadOrigin.x));
-                        vertices.push_back((float) (y - quadOrigin.y));
-                        vertices.push_back((float) (z - quadOrigin.z));
-                    }
-
-                    if (iR < numSubd && iD < numSubd) {
-                        int baseInd = iD + (iR * (numSubd + 1));
-                        int baseIndNextCol = baseInd + (numSubd + 1);
-                        indices.push_back(baseInd);
-                        indices.push_back(baseInd + 1);
-                        indices.push_back(baseIndNextCol + 1);
-                        indices.push_back(baseInd);
-                        indices.push_back(baseIndNextCol + 1);
-                        indices.push_back(baseIndNextCol);
-                    }
-                }
-                float u = textureAttachment.widthFactor() * (textureCoordinates.x + pcR * textureCoordinates.width);
-                float v = textureAttachment.heightFactor() * (textureCoordinates.y + pcD * textureCoordinates.height);
-                textureCoords.push_back(u);
-                textureCoords.push_back(v);
-
+    vertices.resize(vertexCount * 3);
+    auto *position = vertices.data();
+    for (int column = 0; column <= segments; ++column) {
+        const float uFraction = column / static_cast<float>(segments);
+        const float startX = frame.topLeft.x + uFraction * topDx;
+        const float startY = frame.topLeft.y + uFraction * topDy;
+        const double downX = (1.0 - uFraction) * leftDx + uFraction * rightDx;
+        const double downY = (1.0 - uFraction) * leftDy + uFraction * rightDy;
+        double mercatorTop = 0.0;
+        double mercatorDelta = 0.0;
+        if (webMercator && !sharedMercatorRows) {
+            const double topTheta = frame.topLeft.y + uFraction * (frame.topRight.y - frame.topLeft.y);
+            const double bottomTheta = frame.bottomLeft.y + uFraction * (frame.bottomRight.y - frame.bottomLeft.y);
+            mercatorTop = WebMercatorTessellation::y(topTheta);
+            mercatorDelta = WebMercatorTessellation::y(bottomTheta) - mercatorTop;
+        }
+        for (int row = 0; row <= segments; ++row) {
+            const float vFraction = row / static_cast<float>(segments);
+            const double x = startX + static_cast<float>(vFraction * downX);
+            double y = startY + static_cast<float>(vFraction * downY);
+            if (webMercator) {
+                y = sharedMercatorRows ? mercatorRows[row] : WebMercatorTessellation::theta(mercatorTop + vFraction * mercatorDelta);
+            }
+            if (is3d) {
+                const double sinY = std::sin(y);
+                *position++ = sinY * std::cos(x) - quadOrigin.x;
+                *position++ = std::cos(y) - quadOrigin.y;
+                *position++ = -std::sin(x) * sinY - quadOrigin.z;
+            } else {
+                *position++ = x - quadOrigin.x;
+                *position++ = y - quadOrigin.y;
+                *position++ = -quadOrigin.z;
             }
         }
     }
@@ -266,13 +325,17 @@ void Quad2dOpenGl::computeGeometry(bool texCoordsOnly) {
 void Quad2dOpenGl::updateCustomTextureCoords() {
     textureCoords.clear();
     textureCoords.reserve(unscaledTextureCoords.size());
+
+    const float textureWidthFactor = textureAttachment.isSet() ? textureAttachment.widthFactor() : 1.0f;
+    const float textureHeightFactor = textureAttachment.isSet() ? textureAttachment.heightFactor() : 1.0f;
+
     for (size_t i = 0; i + 1 < unscaledTextureCoords.size(); i += 2) {
-        textureCoords.push_back(textureAttachment.widthFactor() * unscaledTextureCoords[i]);
-        textureCoords.push_back(textureAttachment.heightFactor() * unscaledTextureCoords[i + 1]);
+        textureCoords.push_back(textureWidthFactor * unscaledTextureCoords[i]);
+        textureCoords.push_back(textureHeightFactor * unscaledTextureCoords[i + 1]);
     }
 }
 
-void Quad2dOpenGl::prepareGlData(int program) {
+void Quad2dOpenGl::prepareGlData(int program, OpenGlContext &context) {
     glUseProgram(program);
 
     if (!glDataBuffersGenerated) {
@@ -285,7 +348,7 @@ void Quad2dOpenGl::prepareGlData(int program) {
         glGenBuffers(1, &vertexBuffer);
     }
     glBindBuffer(GL_ARRAY_BUFFER, vertexBuffer);
-    glBufferData(GL_ARRAY_BUFFER, sizeof(GLfloat) * vertices.size(), &vertices[0], GL_STATIC_DRAW);
+    glBufferData(GL_ARRAY_BUFFER, sizeof(GLfloat) * vertices.size(), vertices.data(), GL_STATIC_DRAW);
 
     // enable vPosition attribs
     glEnableVertexAttribArray(positionHandle);
@@ -293,15 +356,18 @@ void Quad2dOpenGl::prepareGlData(int program) {
 
     glBindBuffer(GL_ARRAY_BUFFER, 0);
 
-    if (!glDataBuffersGenerated) {
-        glGenBuffers(1, &indexBuffer);
+    if (usesCustomGeometry) {
+        if (privateIndexBuffer == 0) {
+            glGenBuffers(1, &privateIndexBuffer);
+        }
+        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, privateIndexBuffer);
+        glBufferData(GL_ELEMENT_ARRAY_BUFFER, sizeof(GLushort) * customIndices.size(), customIndices.data(), GL_STATIC_DRAW);
+        indexCount = static_cast<GLsizei>(customIndices.size());
+    } else {
+        indexCount = context.bindQuadIndexBuffer(terrain.enabled() ? 0 : subdivisionFactor, privateIndexBuffer);
     }
-    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, indexBuffer);
-    glBufferData(GL_ELEMENT_ARRAY_BUFFER, sizeof(GLushort ) * indices.size(), &indices[0], GL_STATIC_DRAW);
 
     glBindVertexArray(0);
-
-    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
 
     mMatrixHandle = glGetUniformLocation(program, "umMatrix");
     originOffsetHandle = glGetUniformLocation(program, "uOriginOffset");
@@ -328,7 +394,7 @@ void Quad2dOpenGl::prepareTextureCoordsGlData(int program) {
     }
 
     glBindBuffer(GL_ARRAY_BUFFER, textureCoordsBuffer);
-    glBufferData(GL_ARRAY_BUFFER, sizeof(GLfloat) * textureCoords.size(), &textureCoords[0], GL_STATIC_DRAW);
+    glBufferData(GL_ARRAY_BUFFER, sizeof(GLfloat) * textureCoords.size(), textureCoords.data(), GL_STATIC_DRAW);
 
     glEnableVertexAttribArray(textureCoordinateHandle);
     glVertexAttribPointer(textureCoordinateHandle, 2, GL_FLOAT, false, 0, nullptr);
@@ -341,9 +407,13 @@ void Quad2dOpenGl::prepareTextureCoordsGlData(int program) {
 }
 
 void Quad2dOpenGl::removeGlBuffers() {
+    terrain.clear();
     if (glDataBuffersGenerated) {
         glDeleteBuffers(1, &vertexBuffer);
-        glDeleteBuffers(1, &indexBuffer);
+        if (privateIndexBuffer != 0) {
+            glDeleteBuffers(1, &privateIndexBuffer);
+            privateIndexBuffer = 0;
+        }
         glDeleteVertexArrays(1, &vao);
         glDataBuffersGenerated = false;
     }
@@ -372,18 +442,9 @@ void Quad2dOpenGl::loadTexture(const std::shared_ptr<::RenderingContextInterface
     lookupTextureAttachment.clear();
 }
 
-void Quad2dOpenGl::loadDualTexture(const std::shared_ptr<::RenderingContextInterface> &context,
-                                   const std::shared_ptr<TextureHolderInterface> &textureHolder,
-                                   const std::shared_ptr<TextureHolderInterface> &elevationHolder) {
-    loadTexture(context, textureHolder);
-    std::lock_guard<std::recursive_mutex> lock(dataMutex);
-    lookupTextureAttachment.attach(elevationHolder);
-}
-
 void Quad2dOpenGl::loadTextures(const std::shared_ptr<::RenderingContextInterface> &context,
                                 const std::shared_ptr<TextureHolderInterface> &textureHolder,
-                                const std::shared_ptr<TextureHolderInterface> &lookupHolder,
-                                const std::shared_ptr<TextureHolderInterface> &elevationHolder) {
+                                const std::shared_ptr<TextureHolderInterface> &lookupHolder) {
     std::lock_guard<std::recursive_mutex> lock(dataMutex);
     const bool newlyAttached = textureAttachment.attach(textureHolder);
     if (newlyAttached) {
@@ -419,28 +480,7 @@ void Quad2dOpenGl::render(const std::shared_ptr<::RenderingContextInterface> &co
     if (!ready || (usesTextureCoords && !textureCoordsReady) || !shaderProgram->isRenderable())
         return;
 
-    GLuint stencilMask = 0;
-    GLuint validTarget = 0;
-    GLenum zpass = GL_KEEP;
-    if (isMasked) {
-        if (renderPass.stencilReadMask != 0) {
-            stencilMask = static_cast<GLuint>(renderPass.stencilReadMask);
-            validTarget = static_cast<GLuint>(renderPass.stencilReadReference);
-        } else {
-            stencilMask += 128;
-            validTarget = isMaskInversed ? 0 : 128;
-        }
-    }
-    if (renderPass.isPassMasked) {
-        stencilMask |= 127;
-        zpass = GL_INCR;
-    }
-
-    if (stencilMask != 0) {
-        glStencilMask(0xFF);
-        glStencilFunc(GL_EQUAL, validTarget, stencilMask);
-        glStencilOp(GL_KEEP, GL_KEEP, zpass);
-    }
+    applyMaskStencilState(isMasked, renderPass, isMaskInversed);
 
     glUseProgram(program);
     glBindVertexArray(vao);
@@ -449,7 +489,11 @@ void Quad2dOpenGl::render(const std::shared_ptr<::RenderingContextInterface> &co
         prepareTextureDraw(program);
     }
 
-    shaderProgram->preRender(context, isScreenSpaceCoords);
+    if (depthFreeRasterShader) {
+        depthFreeRasterShader->applyDrawState(context, isScreenSpaceCoords, program);
+    } else {
+        shaderProgram->preRender(context, isScreenSpaceCoords);
+    }
 
     if(shaderProgram->usesModelMatrix()) {
         glUniformMatrix4fv(mMatrixHandle, 1, false, (GLfloat *) mMatrix);
@@ -458,7 +502,13 @@ void Quad2dOpenGl::render(const std::shared_ptr<::RenderingContextInterface> &co
     glUniform4f(originOffsetHandle, quadOrigin.x - origin.x, quadOrigin.y - origin.y, quadOrigin.z - origin.z, 0.0);
 
     // Draw the triangles
-    glDrawElements(GL_TRIANGLES, indices.size(), GL_UNSIGNED_SHORT, nullptr);
+    const bool terrainDepth = usesDepthTest();
+    if (terrainDepth) enableDepthTest();
+    std::static_pointer_cast<OpenGlContext>(context)->bindTerrainField(program, false, 0.0f);
+    terrain.setDisplacementBound(0.0f);
+    if (!is3d || !terrain.draw(std::static_pointer_cast<OpenGlContext>(context)->getTerrainMeshLocations(program),vpMatrix,mMatrix,origin,false))
+        glDrawElements(GL_TRIANGLES, indexCount, GL_UNSIGNED_SHORT, nullptr);
+    if (terrainDepth) disableDepthTest();
 
     glBindVertexArray(0);
 

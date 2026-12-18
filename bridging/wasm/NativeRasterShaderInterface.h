@@ -24,6 +24,7 @@ struct NativeRasterShaderInterface : ::djinni::JsInterface<::RasterShaderInterfa
     static em::val cppProxyMethods();
 
     static void setStyle(const CppType& self, const em::val& w_style);
+    static void setDrapedDepth(const CppType& self, bool w_writesDepth,float w_toleranceMeters);
     static em::val asShaderProgramInterface(const CppType& self);
 
 };

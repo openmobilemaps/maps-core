@@ -14,6 +14,7 @@ import swiftPMImport.io.openmobilemaps.mapscore.kmp.MCRectD
 import swiftPMImport.io.openmobilemaps.mapscore.kmp.MCRenderingContextInterfaceProtocol
 import swiftPMImport.io.openmobilemaps.mapscore.kmp.MCTextureFilterType
 import swiftPMImport.io.openmobilemaps.mapscore.kmp.MCTextureHolderInterfaceProtocol
+import swiftPMImport.io.openmobilemaps.mapscore.kmp.MCTextureProjection
 import swiftPMImport.io.openmobilemaps.mapscore.kmp.MCVec3D
 
 import kotlin.experimental.ExperimentalObjCName
@@ -27,15 +28,17 @@ actual interface KMQuad2dInterface
 
     actual fun setFrame(frame: io.openmobilemaps.mapscore.kmp.KMQuad3dD, textureCoordinates: io.openmobilemaps.mapscore.kmp.KMRectD, origin: io.openmobilemaps.mapscore.kmp.KMVec3D, is3d: Boolean)
 
+    actual fun setTextureProjection(projection: KMTextureProjection)
+
     actual fun setSubdivisionFactor(factor: Int)
 
     actual fun setMinMagFilter(filterType: KMTextureFilterType)
 
     actual fun loadTexture(context: io.openmobilemaps.mapscore.kmp.KMRenderingContextInterface, textureHolder: KMTextureHolderInterface)
 
-    actual fun loadDualTexture(context: io.openmobilemaps.mapscore.kmp.KMRenderingContextInterface, textureHolder: KMTextureHolderInterface, elevationHolder: KMTextureHolderInterface?)
+    actual fun loadTextures(context: io.openmobilemaps.mapscore.kmp.KMRenderingContextInterface, textureHolder: KMTextureHolderInterface, lookupHolder: KMTextureHolderInterface?)
 
-    actual fun loadTextures(context: io.openmobilemaps.mapscore.kmp.KMRenderingContextInterface, textureHolder: KMTextureHolderInterface, lookupHolder: KMTextureHolderInterface?, elevationHolder: KMTextureHolderInterface?)
+    actual fun setTerrainDisplacement(enabled: Boolean, heightOffset: Float)
 
     actual fun removeTexture()
 
@@ -51,6 +54,10 @@ private class KMQuad2dInterfacePlatformWrapper(internal val nativeHandle: MCQuad
         nativeHandle.setFrame(frame.asPlatform(), textureCoordinates.asPlatform(), origin.asPlatform(), is3d)
     }
 
+    override fun setTextureProjection(projection: KMTextureProjection) {
+        nativeHandle.setTextureProjection(projection.asPlatform())
+    }
+
     override fun setSubdivisionFactor(factor: Int) {
         nativeHandle.setSubdivisionFactor(factor)
     }
@@ -63,12 +70,12 @@ private class KMQuad2dInterfacePlatformWrapper(internal val nativeHandle: MCQuad
         nativeHandle.loadTexture(context.asPlatform(), textureHolder.asPlatform())
     }
 
-    override fun loadDualTexture(context: io.openmobilemaps.mapscore.kmp.KMRenderingContextInterface, textureHolder: KMTextureHolderInterface, elevationHolder: KMTextureHolderInterface?) {
-        nativeHandle.loadDualTexture(context.asPlatform(), textureHolder.asPlatform(), elevationHolder?.let { it.asPlatform() })
+    override fun loadTextures(context: io.openmobilemaps.mapscore.kmp.KMRenderingContextInterface, textureHolder: KMTextureHolderInterface, lookupHolder: KMTextureHolderInterface?) {
+        nativeHandle.loadTextures(context.asPlatform(), textureHolder.asPlatform(), lookupHolder?.let { it.asPlatform() })
     }
 
-    override fun loadTextures(context: io.openmobilemaps.mapscore.kmp.KMRenderingContextInterface, textureHolder: KMTextureHolderInterface, lookupHolder: KMTextureHolderInterface?, elevationHolder: KMTextureHolderInterface?) {
-        nativeHandle.loadTextures(context.asPlatform(), textureHolder.asPlatform(), lookupHolder?.let { it.asPlatform() }, elevationHolder?.let { it.asPlatform() })
+    override fun setTerrainDisplacement(enabled: Boolean, heightOffset: Float) {
+        nativeHandle.setTerrainDisplacement(enabled, heightOffset)
     }
 
     override fun removeTexture() {
@@ -93,6 +100,10 @@ private class KMQuad2dInterfacePlatformProxy(private val delegate: KMQuad2dInter
         delegate.setFrame((frame as MCQuad3dD).asKmp(), (textureCoordinates as MCRectD).asKmp(), (origin as MCVec3D).asKmp(), is3d)
     }
 
+    override fun setTextureProjection(projection: MCTextureProjection) {
+        delegate.setTextureProjection(KMTextureProjection.fromPlatform((projection as MCTextureProjection)))
+    }
+
     override fun setSubdivisionFactor(factor: Int) {
         delegate.setSubdivisionFactor(factor)
     }
@@ -105,12 +116,12 @@ private class KMQuad2dInterfacePlatformProxy(private val delegate: KMQuad2dInter
         delegate.loadTexture((context as MCRenderingContextInterfaceProtocol).asKmp(), (textureHolder as MCTextureHolderInterfaceProtocol).asKmp())
     }
 
-    override fun loadDualTexture(context: MCRenderingContextInterfaceProtocol?, textureHolder: MCTextureHolderInterfaceProtocol?, elevationHolder: MCTextureHolderInterfaceProtocol?) {
-        delegate.loadDualTexture((context as MCRenderingContextInterfaceProtocol).asKmp(), (textureHolder as MCTextureHolderInterfaceProtocol).asKmp(), elevationHolder?.let { (it as MCTextureHolderInterfaceProtocol).asKmp() })
+    override fun loadTextures(context: MCRenderingContextInterfaceProtocol?, textureHolder: MCTextureHolderInterfaceProtocol?, lookupHolder: MCTextureHolderInterfaceProtocol?) {
+        delegate.loadTextures((context as MCRenderingContextInterfaceProtocol).asKmp(), (textureHolder as MCTextureHolderInterfaceProtocol).asKmp(), lookupHolder?.let { (it as MCTextureHolderInterfaceProtocol).asKmp() })
     }
 
-    override fun loadTextures(context: MCRenderingContextInterfaceProtocol?, textureHolder: MCTextureHolderInterfaceProtocol?, lookupHolder: MCTextureHolderInterfaceProtocol?, elevationHolder: MCTextureHolderInterfaceProtocol?) {
-        delegate.loadTextures((context as MCRenderingContextInterfaceProtocol).asKmp(), (textureHolder as MCTextureHolderInterfaceProtocol).asKmp(), lookupHolder?.let { (it as MCTextureHolderInterfaceProtocol).asKmp() }, elevationHolder?.let { (it as MCTextureHolderInterfaceProtocol).asKmp() })
+    override fun setTerrainDisplacement(enabled: Boolean, heightOffset: Float) {
+        delegate.setTerrainDisplacement(enabled, heightOffset)
     }
 
     override fun removeTexture() {

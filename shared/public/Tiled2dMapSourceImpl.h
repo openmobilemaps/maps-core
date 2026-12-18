@@ -8,11 +8,17 @@
  *  SPDX-License-Identifier: MPL-2.0
  */
 
+#pragma once
+
+#include "Logger.h"
 #include "CoordinatesUtil.h"
 #include "DateHelper.h"
 #include "HashedTuple.h"
 #include "DisplacedTerrainTiled2dMap3dTileSelection.h"
+#include "TileCacheMemoryState.h"
 #include "Tiled2dMapSource.h"
+#include "TileMaskRects.h"
+#include "Tiled2dMapVectorLayerConfig.h"
 #include "TiledLayerError.h"
 
 #include "Matrix.h"
@@ -26,6 +32,22 @@
 #include <cmath>
 #include <cstdint>
 #include <limits>
+#include <unordered_map>
+
+static bool forceDrawPreviousLayersForConfig(const std::shared_ptr<Tiled2dMapLayerConfig> &layerConfig) {
+    auto vectorLayerConfig = std::dynamic_pointer_cast<Tiled2dMapVectorLayerConfig>(layerConfig);
+    return vectorLayerConfig && vectorLayerConfig->getForceDrawPreviousLayers();
+}
+
+static bool precisionMetricAffectsVisibleTileHash(const std::shared_ptr<Tiled2dMapLayerConfig> &layerConfig,
+                                                  bool forceDrawPreviousLayers) {
+    if (!forceDrawPreviousLayers) {
+        return false;
+    }
+
+    auto vectorLayerConfig = std::dynamic_pointer_cast<Tiled2dMapVectorLayerConfig>(layerConfig);
+    return vectorLayerConfig && vectorLayerConfig->getCrossfadeDrawPreviousLayers();
+}
 
 template <class L, class R>
 Tiled2dMapSource<L, R>::Tiled2dMapSource(const MapConfig &mapConfig, const std::shared_ptr<Tiled2dMapLayerConfig> &layerConfig,
@@ -38,6 +60,7 @@ Tiled2dMapSource<L, R>::Tiled2dMapSource(const MapConfig &mapConfig, const std::
     , scheduler(scheduler)
     , zoomLevelInfos(layerConfig->getZoomLevelInfos())
     , zoomInfo(layerConfig->getZoomInfo())
+    , forceDrawPreviousLayers(forceDrawPreviousLayersForConfig(layerConfig))
     , layerSystemId(layerConfig->getCoordinateSystemIdentifier())
     , isPaused(false)
     , screenDensityPpi(screenDensityPpi)
@@ -82,6 +105,39 @@ template <class L, class R> void Tiled2dMapSource<L, R>::initializeZoomLevelGeom
 const static double VIEWBOUNDS_PADDING_MIN_DIM_PC = 0.15;
 const static int8_t ALWAYS_KEEP_LEVEL_TARGET_ZOOM_OFFSET = -8;
 
+static int effectiveNumDrawPreviousLayers(const Tiled2dMapZoomInfo &zoomInfo, bool forceDrawPreviousLayers) {
+    return forceDrawPreviousLayers ? std::max(1, zoomInfo.numDrawPreviousLayers) : zoomInfo.numDrawPreviousLayers;
+}
+
+static std::optional<int> zoomLevelIndexForIdentifier(const std::vector<Tiled2dMapZoomLevelInfo> &zoomLevelInfos,
+                                                      int32_t zoomIdentifier) {
+    for (int index = 0; index < zoomLevelInfos.size(); ++index) {
+        if (zoomLevelInfos[index].zoomLevelIdentifier == zoomIdentifier) {
+            return index;
+        }
+    }
+    return std::nullopt;
+}
+
+[[maybe_unused]] static bool isForcedPreviousLayer(const std::vector<Tiled2dMapZoomLevelInfo> &zoomLevelInfos,
+                                                   const Tiled2dMapZoomInfo &zoomInfo,
+                                                   bool forceDrawPreviousLayers,
+                                                   int32_t currentZoomLevelIdentifier,
+                                                   int32_t tileZoomLevelIdentifier) {
+    if (!forceDrawPreviousLayers || tileZoomLevelIdentifier == currentZoomLevelIdentifier) {
+        return false;
+    }
+
+    const auto currentZoomLevelIndex = zoomLevelIndexForIdentifier(zoomLevelInfos, currentZoomLevelIdentifier);
+    const auto tileZoomLevelIndex = zoomLevelIndexForIdentifier(zoomLevelInfos, tileZoomLevelIdentifier);
+    if (!currentZoomLevelIndex || !tileZoomLevelIndex || *tileZoomLevelIndex >= *currentZoomLevelIndex) {
+        return false;
+    }
+
+    const int numPreviousLayers = effectiveNumDrawPreviousLayers(zoomInfo, forceDrawPreviousLayers);
+    return (*currentZoomLevelIndex - *tileZoomLevelIndex) <= numPreviousLayers;
+}
+
 template <class L, class R> bool Tiled2dMapSource<L, R>::isTileVisible(const Tiled2dMapTileInfo &tileInfo) {
     return currentVisibleTiles.count(tileInfo) > 0;
 }
@@ -94,6 +150,83 @@ template <class L, class R> void Tiled2dMapSource<L, R>::setMaskTileGeometryTile
     maskTileGeometryTileSelectionOptimizationEnabled = enabled;
     lastVisibleTilesHash = -1;
     lastCameraInputHash = -1;
+}
+
+template <class L, class R> void Tiled2dMapSource<L, R>::setDisplacedTerrainTileSelectionEnabled(bool enabled) {
+    if (displacedTerrainTileSelectionEnabled == enabled) {
+        return;
+    }
+
+    displacedTerrainTileSelectionEnabled = enabled;
+    update3dTileSelection();
+}
+
+template <class L, class R> void Tiled2dMapSource<L, R>::update3dTileSelection() {
+    tileSelection = (displacedTerrainTileSelectionEnabled || poseCameraActive)
+                        ? makeDisplacedTerrainTiled2dMap3dTileSelection<Tiled2dMapSource<L, R>>()
+                        : makeDefaultTiled2dMap3dTileSelection<Tiled2dMapSource<L, R>>();
+    lastVisibleTilesHash = -1;
+    lastCameraInputHash = -1;
+}
+
+static double precisionStartMetricForZoomLevelPair(const Tiled2dMapZoomLevelInfo &previousZoomLevelInfo,
+                                                   const Tiled2dMapZoomLevelInfo &currentZoomLevelInfo) {
+    if (previousZoomLevelInfo.numTilesX > 0 &&
+        previousZoomLevelInfo.numTilesY > 0 &&
+        currentZoomLevelInfo.numTilesX > previousZoomLevelInfo.numTilesX &&
+        currentZoomLevelInfo.numTilesY > previousZoomLevelInfo.numTilesY) {
+        const double scaleX = currentZoomLevelInfo.numTilesX / static_cast<double>(previousZoomLevelInfo.numTilesX);
+        const double scaleY = currentZoomLevelInfo.numTilesY / static_cast<double>(previousZoomLevelInfo.numTilesY);
+        return 1.0 / std::max(scaleX, scaleY);
+    }
+
+    const int zoomDelta = currentZoomLevelInfo.zoomLevelIdentifier - previousZoomLevelInfo.zoomLevelIdentifier;
+    if (zoomDelta > 0 && zoomDelta <= 16) {
+        return 1.0 / static_cast<double>(1 << zoomDelta);
+    }
+
+    return 0.5;
+}
+
+template <class L, class R>
+double Tiled2dMapSource<L, R>::precisionMetricForZoomInterval(const Tiled2dMapZoomLevelInfo &previousLevel,
+                                                              const Tiled2dMapZoomLevelInfo &currentLevel,
+                                                              double startZoom, double endZoom, double normalizedZoom) {
+    if (startZoom <= endZoom || !std::isfinite(normalizedZoom)) {
+        return 1.0;
+    }
+    const double progress = std::clamp((startZoom - normalizedZoom) / (startZoom - endZoom), 0.0, 1.0);
+    const double startMetric = precisionStartMetricForZoomLevelPair(previousLevel, currentLevel);
+    return startMetric + progress * (1.0 - startMetric);
+}
+
+template <class L, class R>
+double Tiled2dMapSource<L, R>::precisionMetricFor2dZoomLevel(const std::vector<Tiled2dMapZoomLevelInfo> &zoomLevelInfos,
+                                                             int zoomLevelIndex, double normalizedZoom) {
+    if (zoomLevelIndex <= 0 || zoomLevelIndex >= zoomLevelInfos.size()) {
+        return 1.0;
+    }
+
+    const auto &currentZoomLevelInfo = zoomLevelInfos[zoomLevelIndex];
+    const auto &previousZoomLevelInfo = zoomLevelInfos[zoomLevelIndex - 1];
+    const double zoomRange = zoomLevelIndex + 1 < zoomLevelInfos.size()
+        ? currentZoomLevelInfo.zoom - zoomLevelInfos[zoomLevelIndex + 1].zoom
+        : previousZoomLevelInfo.zoom - currentZoomLevelInfo.zoom;
+    if (!std::isfinite(normalizedZoom) || zoomRange == 0.0) {
+        return 1.0;
+    }
+
+    const double startPrecisionMetric = precisionStartMetricForZoomLevelPair(previousZoomLevelInfo, currentZoomLevelInfo);
+    if (normalizedZoom > currentZoomLevelInfo.zoom) {
+        const double previousLevelRange = previousZoomLevelInfo.zoom - currentZoomLevelInfo.zoom;
+        if (previousLevelRange != 0.0) {
+            const double previousLevelProgress = std::clamp((previousZoomLevelInfo.zoom - normalizedZoom) / previousLevelRange, 0.0, 1.0);
+            return startPrecisionMetric + previousLevelProgress * (1.0 - startPrecisionMetric);
+        }
+    }
+
+    const double currentLevelProgress = std::clamp((currentZoomLevelInfo.zoom - normalizedZoom) / zoomRange, 0.0, 1.0);
+    return startPrecisionMetric + currentLevelProgress * (1.0 - startPrecisionMetric);
 }
 
 template <class L, class R>
@@ -143,24 +276,55 @@ void Tiled2dMapSource<L, R>::onCameraChange(const std::vector<float> &viewMatrix
                                             const ::Vec3D &origin, float verticalFov, float horizontalFov, float width,
                                             float height, float focusPointAltitude, const ::Coord &focusPointPosition, float zoom,
                                             const std::optional<::Vec3D> &cameraPosition, ::MapCamera3dMode cameraMode) {
+    if (!isLayerAttached) return;
+
+    const bool nextPoseCameraActive = cameraMode == MapCamera3dMode::POSE && cameraPosition.has_value();
+    if (poseCameraActive != nextPoseCameraActive) {
+        poseCameraActive = nextPoseCameraActive;
+        update3dTileSelection();
+    }
+    if (!isPaused && !isTileLoadingPaused && width > 0 && height > 0) {
+        receivedVisibleBounds = true;
+    }
+    applyPoseTileCacheTrim();
+    lastCameraInput = CameraInput{viewMatrix, projectionMatrix, origin, verticalFov, horizontalFov, width, height,
+                                  focusPointAltitude, focusPointPosition, zoom, cameraPosition, cameraMode};
+    // Pose cameras live on the unit sphere: moving the eye about 100 m restarts the surround refinement,
+    // turning keeps it.
+    if (nextPoseCameraActive) {
+        constexpr double resetDistance = 100.0 / 6378137.0;
+        const ::Vec3D eye = *cameraPosition + origin;
+        if (!poseSurroundRefinementEye || std::hypot(eye.x - poseSurroundRefinementEye->x, eye.y - poseSurroundRefinementEye->y,
+                                                     eye.z - poseSurroundRefinementEye->z) > resetDistance) {
+            poseSurroundRefinementEye = eye;
+            poseSurroundRefinement = 0;
+        }
+    } else {
+        poseSurroundRefinementEye = std::nullopt;
+        poseSurroundRefinement = 0;
+    }
     get3dTileSelection().onCameraChange(*this, viewMatrix, projectionMatrix, origin, verticalFov, horizontalFov, width, height,
                                         focusPointAltitude, focusPointPosition, zoom, cameraPosition, cameraMode);
 }
 
 template <class L, class R>
 void Tiled2dMapSource<L, R>::onVisibleBoundsChanged(const ::RectCoord &visibleBounds, int curT_, double zoom) {
-    if (isPaused || isTileLoadingPaused) {
+    if (!isLayerAttached || isPaused || isTileLoadingPaused) {
         return;
     }
-
-    std::vector<PrioritizedTiled2dMapTileInfo> visibleTilesVec;
-
     RectCoord visibleBoundsLayer = conversionHelper->convertRect(layerSystemId, visibleBounds);
+    double visibleWidth = visibleBoundsLayer.bottomRight.x - visibleBoundsLayer.topLeft.x;
+    double visibleHeight = visibleBoundsLayer.topLeft.y - visibleBoundsLayer.bottomRight.y;
+    // Globe cameras can supply an empty placeholder before their 3D tile update.
+    if (!std::isfinite(visibleWidth) || !std::isfinite(visibleHeight) || visibleWidth == 0 || visibleHeight == 0) {
+        return;
+    }
+    receivedVisibleBounds = true;
 
     if (((currentViewBoundsRect && visibleBoundsLayer != *currentViewBoundsRect) || curT != curT_)) {
         for (auto it = currentlyLoading.begin(); it != currentlyLoading.end();) {
             if (it->first.t != curT_) {
-                cancelLoad(it->first, it->second);
+                cancelLoad(it->first, it->second.loaderIndex);
                 it = currentlyLoading.erase(it);
             } else
                 it++;
@@ -177,11 +341,13 @@ void Tiled2dMapSource<L, R>::onVisibleBoundsChanged(const ::RectCoord &visibleBo
     size_t numZoomLevels = zoomLevelInfos.size();
     int targetZoomLayer = -1;
 
-    // Each pixel is assumed to be 0.28mm – https://gis.stackexchange.com/a/315989
-    const float screenScaleFactor = zoomInfo.adaptScaleToScreen ? screenDensityPpi / (0.0254 / 0.00028) : 1.0;
+    const auto zoomScale = tileZoomScaleFactor();
+    const double normalizedZoom = zoom / zoomScale;
+    const bool includePrecisionMetricInVisibleTileHash =
+        precisionMetricAffectsVisibleTileHash(layerConfig, forceDrawPreviousLayers);
 
     if (!zoomInfo.underzoom &&
-        (zoomLevelInfos.empty() || zoomLevelInfos[0].zoom * zoomInfo.zoomLevelScaleFactor * screenScaleFactor < zoom) &&
+        (zoomLevelInfos.empty() || zoomLevelInfos[0].zoom * zoomScale < zoom) &&
         (zoomLevelInfos.empty() ||
          zoomLevelInfos[0].zoomLevelIdentifier != 0)) { // enable underzoom if the first zoomLevel is zoomLevelIdentifier == 0
         if (lastVisibleTilesHash != 0) {
@@ -193,7 +359,7 @@ void Tiled2dMapSource<L, R>::onVisibleBoundsChanged(const ::RectCoord &visibleBo
 
     for (int i = 0; i < numZoomLevels; i++) {
         const Tiled2dMapZoomLevelInfo &zoomLevelInfo = zoomLevelInfos.at(i);
-        if (zoomInfo.zoomLevelScaleFactor * screenScaleFactor * zoomLevelInfo.zoom < zoom) {
+        if (zoomScale * zoomLevelInfo.zoom < zoom) {
             targetZoomLayer = std::max(i - 1, 0);
             break;
         }
@@ -221,8 +387,6 @@ void Tiled2dMapSource<L, R>::onVisibleBoundsChanged(const ::RectCoord &visibleBo
 
     std::vector<VisibleTilesLayer> layers;
 
-    double visibleWidth = visibleBoundsLayer.bottomRight.x - visibleBoundsLayer.topLeft.x;
-    double visibleHeight = visibleBoundsLayer.topLeft.y - visibleBoundsLayer.bottomRight.y;
     double viewboundsPadding = VIEWBOUNDS_PADDING_MIN_DIM_PC * std::min(std::abs(visibleWidth), std::abs(visibleHeight));
 
     double signWidth = visibleWidth / std::abs(visibleWidth);
@@ -239,6 +403,7 @@ void Tiled2dMapSource<L, R>::onVisibleBoundsChanged(const ::RectCoord &visibleBo
 
     for (int i = startZoomLayer; i <= endZoomLevel; i++) {
         const Tiled2dMapZoomLevelInfo &zoomLevelInfo = zoomLevelInfos.at(i);
+        const double precisionMetric = precisionMetricFor2dZoomLevel(zoomLevelInfos, i, normalizedZoom);
 
         // If there is only one zoom level (zoomLevel 0), we disregard the min and max zoomLevel settings.
         // This is because a GeoJSON with only points inherently has zoomLevel 0, and restricting the zoom level
@@ -253,8 +418,7 @@ void Tiled2dMapSource<L, R>::onVisibleBoundsChanged(const ::RectCoord &visibleBo
             }
         }
 
-        VisibleTilesLayer curVisibleTiles(i - targetZoomLayer, curT);
-        std::vector<PrioritizedTiled2dMapTileInfo> curVisibleTilesVec;
+        VisibleTilesLayer curLayer(i - targetZoomLayer, curT);
 
         const double boundsRatio =
             std::abs(((zoomLevelInfo.bounds.bottomRight.y - zoomLevelInfo.bounds.topLeft.y) / zoomLevelInfo.numTilesY) /
@@ -334,6 +498,9 @@ void Tiled2dMapSource<L, R>::onVisibleBoundsChanged(const ::RectCoord &visibleBo
         std::hash_combine(visibleTileHash, std::hash<int>{}(startTileTop));
         std::hash_combine(visibleTileHash, std::hash<int>{}(maxTileTop));
         std::hash_combine(visibleTileHash, std::hash<int>{}(curT));
+        if (includePrecisionMetricInVisibleTileHash) {
+            std::hash_combine(visibleTileHash, quantizeHashValue(precisionMetric, 10000.0));
+        }
 
         for (int x = startTileLeft; x <= maxTileLeft && x < zoomLevelInfo.numTilesX; x++) {
             for (int y = startTileTop; y <= maxTileTop && y < zoomLevelInfo.numTilesY; y++) {
@@ -364,48 +531,154 @@ void Tiled2dMapSource<L, R>::onVisibleBoundsChanged(const ::RectCoord &visibleBo
                     const int priority = std::ceil(distanceFactor + onScreenFactor + zoomlevelFactor + zDistanceFactor);
 
                     const RectCoord rect(topLeft, bottomRight);
-                    curVisibleTilesVec.push_back(PrioritizedTiled2dMapTileInfo(
-                        Tiled2dMapTileInfo(rect, x, y, t, zoomLevelInfo.zoomLevelIdentifier, zoomLevelInfo.zoom), priority));
+                    auto tileInfo = Tiled2dMapTileInfo(rect, x, y, t, zoomLevelInfo.zoomLevelIdentifier, zoomLevelInfo.zoom);
+                    tileInfo.precisionMetric = precisionMetric;
 
-                    visibleTilesVec.push_back(curVisibleTilesVec.back());
+                    // Keep tiles the source already knows are absent out of the pyramid entirely,
+                    // rather than building them and dropping them again in onVisibleTilesChanged.
+                    // That filter still has to exist for absence learned *after* a pyramid was
+                    // built, but this is what stops a source whose deep levels only cover one
+                    // region from enumerating those levels for the whole viewport.
+                    if (isTileKnownUnavailable(tileInfo)) {
+                        continue;
+                    }
+
+                    curLayer.visibleTiles.insert(PrioritizedTiled2dMapTileInfo(tileInfo, priority));
                 }
             }
         }
-
-        curVisibleTiles.visibleTiles.insert(curVisibleTilesVec.begin(), curVisibleTilesVec.end());
 
         if (startTileLeft == maxTileLeft && startTileTop == maxTileTop) {
             if (!layers.empty()) {
                 layers.back().isLastSingleCover = false;
             }
-            curVisibleTiles.isLastSingleCover = true;
+            curLayer.isLastSingleCover = true;
         }
 
-        layers.push_back(curVisibleTiles);
+        layers.push_back(curLayer);
     }
 
-    {
-        currentZoomLevelIdentifier = targetZoomLevelIdentifier;
-    }
+    currentZoomLevelIdentifier = targetZoomLevelIdentifier;
+    currentViewBoundsRect = visibleBoundsLayer;
+    currentViewBounds = {PolygonCoord({
+        Coord(visibleBoundsLayer.topLeft.systemIdentifier, visibleLeft, visibleTop, 0),
+        Coord(visibleBoundsLayer.topLeft.systemIdentifier, visibleRight, visibleTop, 0),
+        Coord(visibleBoundsLayer.topLeft.systemIdentifier, visibleRight, visibleBottom, 0),
+        Coord(visibleBoundsLayer.topLeft.systemIdentifier, visibleLeft, visibleBottom, 0),
+        }, {})};
 
     if (lastVisibleTilesHash != visibleTileHash) {
         lastVisibleTilesHash = visibleTileHash;
         onVisibleTilesChanged(layers, false, keepZoomLevelOffset);
     }
+}
 
-    currentViewBounds = {PolygonCoord(
-        {visibleBoundsLayer.topLeft,
-         Coord(visibleBoundsLayer.topLeft.systemIdentifier, visibleBoundsLayer.bottomRight.x, visibleBoundsLayer.topLeft.y, 0),
-         visibleBoundsLayer.bottomRight,
-         Coord(visibleBoundsLayer.topLeft.systemIdentifier, visibleBoundsLayer.topLeft.x, visibleBoundsLayer.bottomRight.y, 0)},
-        {})};
-    currentViewBoundsRect = visibleBoundsLayer;
+
+template <class L, class R>
+void Tiled2dMapSource<L, R>::setTileAvailabilityProvider(
+    std::function<std::optional<bool>(const Tiled2dMapTileInfo &)> provider) {
+    tileAvailabilityProvider = std::move(provider);
+    lastCameraInputHash = size_t(-1);
+    lastVisibleTilesHash = size_t(-1);
+}
+
+template <class L, class R>
+void Tiled2dMapSource<L, R>::setTileAvailability(const std::shared_ptr<::TavIndexInterface> &availability) {
+    if (!availability) {
+        setTileAvailabilityProvider(nullptr);
+        return;
+    }
+    // The file's tile scheme has to be the one this layer uses, or its x/y/zoom refer to different
+    // ground and every answer would be wrong in a way nothing downstream could notice.
+    const int32_t layerCrs = layerConfig->getCoordinateSystemIdentifier();
+    if (availability->crs() != layerCrs) {
+        LogError << "Ignoring the tile availability index for " << layerConfig->getLayerName() << ": it describes crs "
+                 << availability->crs() << ", the layer uses " <<= layerCrs;
+        return;
+    }
+    setTileAvailabilityProvider([availability](const Tiled2dMapTileInfo &tile) -> std::optional<bool> {
+        return availability->isAvailable(tile.x, tile.y, tile.zoomIdentifier);
+    });
+}
+
+template <class L, class R> bool Tiled2dMapSource<L, R>::isTileKnownUnavailable(const Tiled2dMapTileInfo &tile) const {
+    // Called for every tile of every selection pass, so a source that declares nothing must not
+    // pay more than one branch.
+    if (tileAvailabilityProvider) {
+        const auto available = tileAvailabilityProvider(tile);
+        // nullopt: the provider cannot answer yet, so fall back to requesting the tile.
+        return available.has_value() && !*available;
+    }
+    return false;
+}
+
+template <class L, class R>
+std::unordered_set<Tiled2dMapTileInfo>
+Tiled2dMapSource<L, R>::computeAvailabilityPromotions(const std::vector<VisibleTilesLayer> &pyramid) const {
+    std::unordered_set<Tiled2dMapTileInfo> promoted;
+    // Terrain pose leaves load without parent fallbacks, so a leaf that turned out missing needs
+    // its parent promoted even when the source declares no availability.
+    const bool promotesNotFound = usesPoseTileCache() && !notFoundTiles.empty();
+    if (!tileAvailabilityProvider && !promotesNotFound) {
+        return promoted;
+    }
+
+    // A coarser tile stands in for the target level exactly where it is the deepest thing that
+    // exists: it is available, and the tile one level down covering the same ground is not. That is
+    // decidable from the tile itself, so nothing has to be remembered about which tiles the
+    // selection walk dropped.
+    for (const auto &layer : pyramid) {
+        if (layer.targetZoomLevelOffset >= 0) {
+            continue;
+        }
+        for (const auto &tile : layer.visibleTiles) {
+            const auto &b = tile.tileInfo.bounds;
+            const int32_t system = b.topLeft.systemIdentifier;
+            const double xm = 0.5 * (b.topLeft.x + b.bottomRight.x);
+            const double ym = 0.5 * (b.topLeft.y + b.bottomRight.y);
+
+            // Any of the four children being absent is enough: a tile straddling the edge of an
+            // availability region has some children that exist and some that do not, and the ones
+            // that do not still need this tile standing in for them. Halving the bounds in
+            // topLeft->bottomRight order matches child index order whichever way the axes run.
+            for (int j = 0; j < 2 && promoted.count(tile.tileInfo) == 0; j++) {
+                for (int i = 0; i < 2; i++) {
+                    const RectCoord childBounds(Coord(system, i == 0 ? b.topLeft.x : xm, j == 0 ? b.topLeft.y : ym, 0),
+                                                Coord(system, i == 0 ? xm : b.bottomRight.x, j == 0 ? ym : b.bottomRight.y, 0));
+                    const Tiled2dMapTileInfo child(childBounds, tile.tileInfo.x * 2 + i, tile.tileInfo.y * 2 + j,
+                                                   tile.tileInfo.t, tile.tileInfo.zoomIdentifier + 1, tile.tileInfo.zoomLevel);
+                    if (isTileKnownUnavailable(child) || (promotesNotFound && notFoundTiles.count(child) != 0)) {
+                        promoted.insert(tile.tileInfo);
+                        break;
+                    }
+                }
+            }
+        }
+    }
+    return promoted;
+}
+
+template <class L, class R>
+bool Tiled2dMapSource<L, R>::hasTileLoadingError(const Tiled2dMapTileInfo &tile) const {
+    if (notFoundTiles.contains(tile)) {
+        return true;
+    }
+    for (auto const &[index, errors] : errorTiles) {
+        if (errors.contains(tile)) {
+            return true;
+        }
+    }
+    return false;
 }
 
 template <class L, class R>
 void Tiled2dMapSource<L, R>::onVisibleTilesChanged(const std::vector<VisibleTilesLayer> &pyramid, bool enforceMultipleLevels,
                                                    int keepZoomLevelOffset) {
+    if (!isLayerAttached) return;
+
     currentVisibleTiles.clear();
+
+    const auto promotedTiles = computeAvailabilityPromotions(pyramid);
 
     size_t pyramidTileCount = 0;
     for (const auto &layer : pyramid) {
@@ -419,36 +692,112 @@ void Tiled2dMapSource<L, R>::onVisibleTilesChanged(const std::vector<VisibleTile
     // 3D selection already builds a refinement pyramid ordered by priority. In that mode every
     // generated layer is loading-relevant: sharp pose tiles load first, but coarse parents must also
     // be allowed to load and remain alive so fast camera movement does not expose empty terrain.
+    // Terrain pose leaves are requested without parent fallbacks: once the leaves are ready the
+    // parents are never drawn. Parents that are already loaded or cached still stand in for them.
+    const bool leavesOnly = usesPoseTileCache();
     for (const auto &layer : pyramid) {
-        if (enforceMultipleLevels ||
-            (layer.targetZoomLevelOffset <= 0 && layer.targetZoomLevelOffset >= -zoomInfo.numDrawPreviousLayers) ||
-            layer.targetZoomLevelOffset == keepZoomLevelOffset) {
-            for (auto const &tileInfo : layer.visibleTiles) {
-                if (abs(tileInfo.tileInfo.t - layer.curT) > zoomInfo.numDrawPreviousOrLaterTLayers) {
-                    continue;
+        const bool levelRelevant = leavesOnly ? layer.targetZoomLevelOffset == 0 :
+                                   enforceMultipleLevels ||
+                                   (layer.targetZoomLevelOffset <= 0 &&
+                                    layer.targetZoomLevelOffset >=
+                                        -effectiveNumDrawPreviousLayers(zoomInfo, forceDrawPreviousLayers)) ||
+                                   layer.targetZoomLevelOffset == keepZoomLevelOffset;
+        // Nothing promoted means an irrelevant level has nothing to contribute, so skip it whole
+        // rather than testing every tile in it -- this is the common case and the hot path.
+        if (!levelRelevant && promotedTiles.empty() && !leavesOnly) {
+            continue;
+        }
+        for (auto const &tileInfo : layer.visibleTiles) {
+            // A promoted tile stands in for target-level tiles that do not exist, so it is loading
+            // relevant even when its level is not.
+            if (!levelRelevant && promotedTiles.count(tileInfo.tileInfo) == 0) {
+                // A loaded or cached parent costs no request, so it keeps covering the leaves.
+                if (leavesOnly && (currentTiles.count(tileInfo.tileInfo) != 0 || restorePoseTile(tileInfo.tileInfo))) {
+                    currentVisibleTiles.insert(tileInfo.tileInfo);
                 }
-                currentVisibleTiles.insert(tileInfo.tileInfo);
+                continue;
+            }
+            if (abs(tileInfo.tileInfo.t - layer.curT) > zoomInfo.numDrawPreviousOrLaterTLayers) {
+                continue;
+            }
+            const bool newlyVisible = currentVisibleTiles.insert(tileInfo.tileInfo).second;
+            // Flat pose leaves and fallback parents can name the same tile at different offsets.
+            if (poseCameraActive && !displacedTerrainTileSelectionEnabled && !newlyVisible) {
+                continue;
+            }
 
-                size_t currentTilesCount = currentTiles.count(tileInfo.tileInfo);
-                size_t currentlyLoadingCount = currentlyLoading.count(tileInfo.tileInfo);
-                size_t notFoundCount = notFoundTiles.count(tileInfo.tileInfo);
-                // error tiles also don't need to be re-added, they will be retried after the appropriate delay.
-                size_t errorTileCount = 0;
-                for (auto const &[index, errors] : errorTiles) {
-                    errorTileCount += errors.count(tileInfo.tileInfo);
+            if (!currentTiles.contains(tileInfo.tileInfo) && !currentlyLoading.contains(tileInfo.tileInfo) && !hasTileLoadingError(tileInfo.tileInfo) &&
+                !restorePoseTile(tileInfo.tileInfo)) {
+                toAdd.push_back(tileInfo);
+            }
+        }
+    }
+
+    if (cachedTilePromotionEnabled && (zoomInfo.maskTile || shouldRetainLoadedTileUntilReplacementReady())) {
+        std::unordered_set<Tiled2dMapTileInfo> cachePromotions;
+
+        std::unordered_map<Tiled2dMapTileInfo, bool> tileAvailableFromCache;
+        auto checkIsTileAvailableFromCache = [this, &tileAvailableFromCache](Tiled2dMapTileInfo tile) {
+            if (auto it = tileAvailableFromCache.find(tile); it != tileAvailableFromCache.end()) {
+                return it->second;
+            }
+            const bool isAvailable = this->isTileAvailableFromCache(tile);
+            tileAvailableFromCache[tile] = isAvailable;
+            return isAvailable;
+        };
+
+        int cachedTilePriorityBoost = 1'000'000;
+        for (const auto &layer : pyramid) {
+            for (auto const &tile : layer.visibleTiles) {
+                if (currentVisibleTiles.contains(tile.tileInfo)
+                    && !currentTiles.contains(tile.tileInfo) 
+                    && !hasTileLoadingError(tile.tileInfo) 
+                    && !checkIsTileAvailableFromCache(tile.tileInfo)) 
+                {
+                    // Note: this walk assumes a regular, quad-tree-like tile pyramid (like web mercator).
+                    // We don't have a simple way to determine if layer config is regular.
+                    // Pessimizing to the general case is too awkward; just ignore it, nothing too bad will
+                    // happen if we get this wrong here.
+                    auto parent = tile.tileInfo;
+                    while (parent.zoomIdentifier > 0) {
+                        parent.x /= 2;
+                        parent.y /= 2;
+                        parent.zoomIdentifier--;
+                        if (currentVisibleTiles.contains(parent) || cachePromotions.contains(parent)) {
+                            break;
+                        }
+                        if (checkIsTileAvailableFromCache(parent)) {
+                            cachePromotions.insert(parent);
+                            break;
+                        }
+                    }
                 }
-
-                if (currentTilesCount == 0 && currentlyLoadingCount == 0 && notFoundCount == 0 && errorTileCount == 0) {
-                    toAdd.push_back(tileInfo);
+            }
+        }
+        for (auto &tileToAdd : toAdd) {
+            if (checkIsTileAvailableFromCache(tileToAdd.tileInfo)) {
+                tileToAdd.priority -= cachedTilePriorityBoost;
+            }
+        }
+        if (!cachePromotions.empty()) {
+            for (const auto &layer : pyramid) {
+                for (auto const &tileInfo : layer.visibleTiles) {
+                    if (!cachePromotions.contains(tileInfo.tileInfo)) {
+                        continue;
+                    }
+                    currentVisibleTiles.insert(tileInfo.tileInfo);
+                    if (!currentTiles.contains(tileInfo.tileInfo) && !currentlyLoading.contains(tileInfo.tileInfo) && !hasTileLoadingError(tileInfo.tileInfo)) {
+                        toAdd.push_back({tileInfo.tileInfo, tileInfo.priority - cachedTilePriorityBoost });
+                    }
                 }
             }
         }
     }
 
-    std::unordered_map<Tiled2dMapTileInfo, int> visibleTileTessellationFactors;
+    std::unordered_map<Tiled2dMapTileInfo, Tiled2dMapTileInfo> visibleTileInfos;
     std::unordered_set<Tiled2dMapTileInfo> loadingRelevantTiles;
     std::unordered_set<Tiled2dMapTileInfo> errorVisibleTiles;
-    visibleTileTessellationFactors.reserve(pyramidTileCount);
+    visibleTileInfos.reserve(pyramidTileCount);
     loadingRelevantTiles.reserve(pyramidTileCount);
     errorVisibleTiles.reserve(pyramidTileCount);
 
@@ -458,7 +807,7 @@ void Tiled2dMapSource<L, R>::onVisibleTilesChanged(const std::vector<VisibleTile
                 continue;
             }
 
-            visibleTileTessellationFactors.insert_or_assign(tile.tileInfo, tile.tileInfo.tessellationFactor);
+            visibleTileInfos.insert_or_assign(tile.tileInfo, tile.tileInfo);
             errorVisibleTiles.insert(tile.tileInfo);
 
             if (abs(tile.tileInfo.t - layer.curT) <= zoomInfo.numDrawPreviousOrLaterTLayers || layer.isLastSingleCover) {
@@ -475,17 +824,21 @@ void Tiled2dMapSource<L, R>::onVisibleTilesChanged(const std::vector<VisibleTile
     std::vector<Tiled2dMapTileInfo> toRemove;
 
     int currentZoomLevelIdentifier = this->currentZoomLevelIdentifier;
-    bool onlyCurrent = !zoomInfo.maskTile && zoomInfo.numDrawPreviousLayers == 0;
+    bool onlyCurrent = !zoomInfo.maskTile && effectiveNumDrawPreviousLayers(zoomInfo, forceDrawPreviousLayers) == 0;
     for (auto &[tileInfo, tileWrapper] : currentTiles) {
         bool found = false;
 
-        if ((!onlyCurrent && tileInfo.zoomIdentifier <= currentZoomLevelIdentifier) ||
+        // Pose leaves span many levels at once: any tile the pose still selects stays loaded.
+        if ((poseCameraActive && currentVisibleTiles.count(tileInfo) != 0) ||
+            (!onlyCurrent && tileInfo.zoomIdentifier <= currentZoomLevelIdentifier) ||
             (onlyCurrent && tileInfo.zoomIdentifier == currentZoomLevelIdentifier) ||
-            tileInfo.zoomIdentifier == (currentZoomLevelIdentifier + keepZoomLevelOffset) || enforceMultipleLevels) {
-            auto visibleTileIt = visibleTileTessellationFactors.find(tileInfo);
-            if (visibleTileIt != visibleTileTessellationFactors.end()) {
+            tileInfo.zoomIdentifier == (currentZoomLevelIdentifier + keepZoomLevelOffset) || enforceMultipleLevels)
+        {
+            auto visibleTileIt = visibleTileInfos.find(tileInfo);
+            if (visibleTileIt != visibleTileInfos.end()) {
                 found = true;
-                tileWrapper.tessellationFactor = visibleTileIt->second;
+                tileWrapper.tessellationFactor = visibleTileIt->second.tessellationFactor;
+                tileWrapper.precisionMetric = visibleTileIt->second.precisionMetric;
             }
         }
 
@@ -501,6 +854,10 @@ void Tiled2dMapSource<L, R>::onVisibleTilesChanged(const std::vector<VisibleTile
     }
 
     for (const auto &removedTile : toRemove) {
+        if (usesPoseTileCache() && readyTiles.count(removedTile) != 0) {
+            const auto removed = currentTiles.find(removedTile);
+            if (removed != currentTiles.end()) cachePoseTile(removedTile, removed->second.result);
+        }
         currentTiles.erase(removedTile);
         currentlyLoading.erase(removedTile);
         retainedFallbackTiles.erase(removedTile);
@@ -519,7 +876,7 @@ void Tiled2dMapSource<L, R>::onVisibleTilesChanged(const std::vector<VisibleTile
         }
 
         if (!found) {
-            cancelLoad(it->first, it->second);
+            cancelLoad(it->first, it->second.loaderIndex);
             it = currentlyLoading.erase(it);
         } else
             it++;
@@ -549,13 +906,21 @@ void Tiled2dMapSource<L, R>::onVisibleTilesChanged(const std::vector<VisibleTile
             notFoundTiles.insert(t.tileInfo);
         }
     } else {
+        // A mixed-detail pyramid can name a leaf again as another leaf's ancestor.
+        // Keep the first (highest-priority) request after sorting, including fallback boosts.
+        std::unordered_set<Tiled2dMapTileInfo> queuedTiles;
+        queuedTiles.reserve(toAdd.size());
         for (auto &t : toAdd) {
-            loadingQueues[0].push_back(t.tileInfo);
+            if (queuedTiles.insert(t.tileInfo).second) {
+                loadingQueues[0].push_back(t.tileInfo);
+            }
         }
     }
     scheduleFixedNumberOfLoadingTasks();
     // if we removed tiles, we potentially need to update the tilemasks - also if no new tile is loaded
     updateTileMasks();
+    updateZoomLevelFades();
+    publishTileStatistics();
 
     notifyTilesUpdates();
 }
@@ -563,7 +928,7 @@ void Tiled2dMapSource<L, R>::onVisibleTilesChanged(const std::vector<VisibleTile
 template <class L, class R>
 bool Tiled2dMapSource<L, R>::shouldRetainTileUntilReplacementReady(const Tiled2dMapTileInfo &tileInfo,
                                                                    const std::vector<VisibleTilesLayer> &pyramid) const {
-    if (!get3dTileDetailSelector().retainsTilesUntilReplacementReady()) {
+    if (!shouldRetainLoadedTileUntilReplacementReady() && !get3dTileDetailSelector().retainsTilesUntilReplacementReady()) {
         return false;
     }
 
@@ -580,6 +945,7 @@ bool Tiled2dMapSource<L, R>::shouldRetainTileUntilReplacementReady(const Tiled2d
         return lhsMinX < rhsMaxX && lhsMaxX > rhsMinX && lhsMinY < rhsMaxY && lhsMaxY > rhsMinY;
     };
 
+    bool hasIntersectingReplacement = false;
     for (const auto &layer : pyramid) {
         for (const auto &visibleTile : layer.visibleTiles) {
             const auto &visibleTileInfo = visibleTile.tileInfo;
@@ -589,22 +955,150 @@ bool Tiled2dMapSource<L, R>::shouldRetainTileUntilReplacementReady(const Tiled2d
             if (!rectsIntersect(tileInfo.bounds, visibleTileInfo.bounds)) {
                 continue;
             }
+            hasIntersectingReplacement = true;
 
-            // Retention is only useful in the refinement direction: keep a coarse tile visible
-            // until sharper children are ready. When zooming out, the replacement is coarser,
-            // so retaining many sharper descendants keeps far too many tiles alive.
-            if (tileInfo.zoomIdentifier > visibleTileInfo.zoomIdentifier) {
-                continue;
-            }
-
+            // Pose LOD changes in both directions, so finer tiles must also bridge a coarser replacement.
             const bool replacementReady = currentTiles.count(visibleTileInfo) != 0 && readyTiles.count(visibleTileInfo) != 0;
             if (!replacementReady) {
+                // Crossfade previous-layers: a coarse retained tile's bounds can spuriously intersect
+                // pyramid entries many zoom levels away (its bounds cover a huge area), which would
+                // otherwise wait forever for a replacement it's already outside the previous-layers
+                // window for and was never going to keep once ready anyway. Same-zoom candidates (the
+                // non-crossfade "avoid flashing empty while loading" case) are unaffected.
+                if (forceDrawPreviousLayers && tileInfo.zoomIdentifier != currentZoomLevelIdentifier &&
+                    !isForcedPreviousLayer(zoomLevelInfos, zoomInfo, forceDrawPreviousLayers, currentZoomLevelIdentifier,
+                                           tileInfo.zoomIdentifier)) {
+                    continue;
+                }
                 return true;
             }
         }
     }
 
-    return false;
+    return hasIntersectingReplacement && shouldRetainTileAfterReplacementReady(tileInfo);
+}
+
+template <class L, class R>
+void Tiled2dMapSource<L, R>::insertLoadedTile(const Tiled2dMapTileInfo &tile, const R &result) {
+    const auto &bounds = tile.bounds;
+    PolygonCoord mask({bounds.topLeft, Coord(bounds.topLeft.systemIdentifier, bounds.bottomRight.x, bounds.topLeft.y, 0),
+                       bounds.bottomRight, Coord(bounds.topLeft.systemIdentifier, bounds.topLeft.x, bounds.bottomRight.y, 0),
+                       bounds.topLeft},
+                      {});
+
+    GPCPolygonHolder tilePolygon;
+    gpc_set_polygon({mask}, tilePolygon.set());
+
+    readyTiles.erase(tile);
+    currentTiles.erase(tile);
+    currentTiles.emplace(tile, TileWrapper<R>(result, std::vector<::PolygonCoord>{mask}, mask, std::move(tilePolygon),
+                                              tile.tessellationFactor, tile.precisionMetric));
+}
+
+template <class L, class R> void Tiled2dMapSource<L, R>::applyPoseTileCacheTrim() {
+    const uint64_t generation = TileCacheMemoryState::trimGeneration.load();
+    // A trim empties the cache. Outside the pose camera the cache is never read: release it.
+    if (generation != poseTileCacheTrimGeneration || !usesPoseTileCache()) {
+        poseTileCacheTrimGeneration = generation;
+        clearPoseTileCache();
+        return;
+    }
+    // A smaller budget applies to the tiles already cached as well.
+    evictPoseTilesOverBudget();
+}
+
+template <class L, class R> void Tiled2dMapSource<L, R>::dropOldestPoseTile() {
+    const auto oldest = poseTileCache.find(poseTileCacheOrder.back());
+    poseTileCacheBytes -= oldest->second.bytes;
+    TileCacheMemoryState::poseTileCacheBytes -= static_cast<int64_t>(oldest->second.bytes);
+    poseTileCache.erase(oldest);
+    poseTileCacheOrder.pop_back();
+}
+
+template <class L, class R> void Tiled2dMapSource<L, R>::evictPoseTilesOverBudget() {
+    // The budget covers all sources together. Each source evicts its own oldest tiles while the total exceeds it.
+    while (!poseTileCacheOrder.empty() &&
+           TileCacheMemoryState::poseTileCacheBytes.load() > std::max<int64_t>(0, TileCacheMemoryState::poseTileCacheBudgetBytes.load())) {
+        dropOldestPoseTile();
+    }
+}
+
+template <class L, class R>
+void Tiled2dMapSource<L, R>::cachePoseTile(const Tiled2dMapTileInfo &tileInfo, const R &result) {
+    applyPoseTileCacheTrim();
+    const auto budget = static_cast<size_t>(std::max<int64_t>(0, TileCacheMemoryState::poseTileCacheBudgetBytes.load()));
+    const auto existing = poseTileCache.find(tileInfo);
+    if (existing != poseTileCache.end()) {
+        poseTileCacheBytes -= existing->second.bytes;
+        TileCacheMemoryState::poseTileCacheBytes -= static_cast<int64_t>(existing->second.bytes);
+        poseTileCacheOrder.erase(existing->second.order);
+        poseTileCache.erase(existing);
+    }
+    const size_t bytes = poseCacheBytes(result);
+    if (bytes > budget) return;
+    poseTileCacheOrder.push_front(tileInfo);
+    poseTileCache.emplace(tileInfo, PoseCachedTile{result, poseTileCacheOrder.begin(), bytes});
+    poseTileCacheBytes += bytes;
+    TileCacheMemoryState::poseTileCacheBytes += static_cast<int64_t>(bytes);
+    evictPoseTilesOverBudget();
+}
+
+template <class L, class R> bool Tiled2dMapSource<L, R>::restorePoseTile(const Tiled2dMapTileInfo &tileInfo) {
+    // Only the pose camera keeps the cache current (refresh and expiry run on reload, not here).
+    if (!usesPoseTileCache()) return false;
+    const auto cached = poseTileCache.find(tileInfo);
+    if (cached == poseTileCache.end()) return false;
+    // The layer builds the graphics again and reports the tile ready; nothing is requested.
+    insertLoadedTile(tileInfo, cached->second.result);
+    poseTileCacheBytes -= cached->second.bytes;
+    TileCacheMemoryState::poseTileCacheBytes -= static_cast<int64_t>(cached->second.bytes);
+    poseTileCacheOrder.erase(cached->second.order);
+    poseTileCache.erase(cached);
+    return true;
+}
+
+template <class L, class R> void Tiled2dMapSource<L, R>::clearPoseTileCache() {
+    TileCacheMemoryState::poseTileCacheBytes -= static_cast<int64_t>(poseTileCacheBytes);
+    poseTileCache.clear();
+    poseTileCacheOrder.clear();
+    poseTileCacheBytes = 0;
+}
+
+template <class L, class R> void Tiled2dMapSource<L, R>::scheduleSurroundRefinementIfIdle() {
+    if (poseSurroundRefinementScheduled || !usesPoseTileCache() || !lastCameraInput) return;
+    poseSurroundRefinementScheduled = true;
+    const auto self = std::dynamic_pointer_cast<Tiled2dMapSource>(weak_from_this().lock());
+    if (!mailbox || !self) {
+        refineSurroundIfIdle();
+        return;
+    }
+    // Queued behind the tiles still waiting in the mailbox, so a burst of ready tiles checks once.
+    WeakActor<Tiled2dMapSource>(mailbox, self).message(MFN(&Tiled2dMapSource::refineSurroundIfIdle));
+}
+
+template <class L, class R> void Tiled2dMapSource<L, R>::refineSurroundIfIdle() {
+    poseSurroundRefinementScheduled = false;
+    // Coarse surround 8 levels below the desired level at first, 3 at the finest.
+    constexpr int maxPoseSurroundRefinement = 5;
+    if (!usesPoseTileCache() || !lastCameraInput || poseSurroundRefinement >= maxPoseSurroundRefinement) return;
+    if (!currentlyLoading.empty()) return;
+    for (const auto &queue : loadingQueues) {
+        if (!queue.empty()) return;
+    }
+    for (const auto &tile : currentVisibleTiles) {
+        if (readyTiles.count(tile) != 0 || notFoundTiles.count(tile) != 0) continue;
+        bool failed = false;
+        for (const auto &[loaderIndex, errors] : errorTiles) failed = failed || errors.count(tile) != 0;
+        if (!failed) return;
+    }
+    poseSurroundRefinement++;
+    lastCameraInputHash = -1;
+    const auto input = *lastCameraInput;
+    get3dTileSelection().onCameraChange(*this, input.viewMatrix, input.projectionMatrix, input.origin, input.verticalFov,
+                                        input.horizontalFov, input.width, input.height, input.focusPointAltitude,
+                                        input.focusPointPosition, input.zoom, input.cameraPosition, input.cameraMode);
+    // A step that needs no new tile leaves the source idle: take the next one right away.
+    scheduleSurroundRefinementIfIdle();
 }
 
 template <class L, class R> void Tiled2dMapSource<L, R>::pruneRetainedFallbackTiles() {
@@ -621,6 +1115,10 @@ template <class L, class R> void Tiled2dMapSource<L, R>::pruneRetainedFallbackTi
 
     for (const auto &tileInfo : toRemove) {
         retainedFallbackTiles.erase(tileInfo);
+        if (usesPoseTileCache() && readyTiles.count(tileInfo) != 0) {
+            const auto removed = currentTiles.find(tileInfo);
+            if (removed != currentTiles.end()) cachePoseTile(tileInfo, removed->second.result);
+        }
         currentTiles.erase(tileInfo);
         readyTiles.erase(tileInfo);
 
@@ -646,8 +1144,16 @@ template <class L, class R> void Tiled2dMapSource<L, R>::scheduleFixedNumberOfLo
 }
 
 template <class L, class R> void Tiled2dMapSource<L, R>::performLoadingTask(Tiled2dMapTileInfo tile, size_t loaderIndex) {
-    if (currentlyLoading.count(tile) != 0)
+    if (!isLayerAttached || currentlyLoading.count(tile) != 0)
         return;
+
+    // Availability may have arrived after this tile was queued. Do not discover known
+    // missing tiles through HTTP, or keep them blocking offscreen readiness.
+    if (isTileKnownUnavailable(tile)) {
+        currentVisibleTiles.erase(tile);
+        errorTiles[loaderIndex].erase(tile);
+        return;
+    }
 
     if (currentVisibleTiles.count(tile) == 0) {
         errorTiles[loaderIndex].erase(tile);
@@ -655,69 +1161,145 @@ template <class L, class R> void Tiled2dMapSource<L, R>::performLoadingTask(Tile
     }
 
     std::weak_ptr<Tiled2dMapSource> weakSelfPtr = std::dynamic_pointer_cast<Tiled2dMapSource>(shared_from_this());
-    auto weakActor = WeakActor<Tiled2dMapSource>(mailbox, std::static_pointer_cast<Tiled2dMapSource>(shared_from_this()));
 
-    currentlyLoading.insert({tile, loaderIndex});
+    const uint64_t requestId = ++nextLoadRequestId;
+    currentlyLoading.insert({tile, LoadingInfo{loaderIndex, requestId}});
     std::string layerName = layerConfig->getLayerName();
     readyTiles.erase(tile);
-    loadDataAsync(tile, loaderIndex).then([weakActor, loaderIndex, tile, weakSelfPtr, layerName](::djinni::Future<L> result) {
+    loadDataAsync(tile, loaderIndex).then([loaderIndex, requestId, tile, weakSelfPtr, layerName](::djinni::Future<L> result) {
         auto strongSelf = weakSelfPtr.lock();
         if (strongSelf) {
-            auto res = result.get();
-            if (res->status == LoaderStatus::OK) {
-                if (strongSelf->hasExpensivePostLoadingTask()) {
-                    auto strongScheduler = strongSelf->scheduler.lock();
-                    if (strongScheduler) {
-                        strongScheduler->addTask(std::make_shared<LambdaTask>(
-                            TaskConfig("postLoadingTask", 0.0, TaskPriority::NORMAL, ExecutionEnvironment::COMPUTATION),
-                            [tile, loaderIndex, weakSelfPtr, weakActor, res] {
-                                auto strongSelf = weakSelfPtr.lock();
-                                if (strongSelf) {
-                                    auto isStillVisible = weakActor.syncAccess([tile](auto actor) {
-                                        auto strongSelf = actor.lock();
-                                        return strongSelf ? strongSelf->isTileVisible(tile) : false;
-                                    });
-                                    if (isStillVisible == false) {
-                                        weakActor.message(MFN(&Tiled2dMapSource::didFailToLoad), tile, loaderIndex,
-                                                          LoaderStatus::ERROR_OTHER, std::nullopt);
-                                    } else {
-                                        try {
-                                            weakActor.message(MFN(&Tiled2dMapSource::didLoad), tile, loaderIndex,
-                                                              strongSelf->postLoadingTask(res, tile));
-                                        } catch (const std::exception &e) {
-                                            LogError << "Failed post-loading for tile " << tile.to_string_short()
-                                                     << " with error " <<= e.what();
-                                            weakActor.message(MFN(&Tiled2dMapSource::didFailToLoad), tile, loaderIndex,
-                                                              LoaderStatus::ERROR_OTHER, std::nullopt);
-                                        }
-                                    }
-                                }
-                            }));
-                    }
-                } else {
-                    try {
-                        weakActor.message(MFN(&Tiled2dMapSource::didLoad), tile, loaderIndex,
-                                          strongSelf->postLoadingTask(res, tile));
-                    } catch (const std::exception &e) {
-                        LogError << "Failed post-loading for tile " << tile.to_string_short() << " with error " <<= e.what();
-                        weakActor.message(MFN(&Tiled2dMapSource::didFailToLoad), tile, loaderIndex, LoaderStatus::ERROR_OTHER,
-                                          std::nullopt);
-                    }
-                }
-            } else {
-                weakActor.message(MFN(&Tiled2dMapSource::didFailToLoad), tile, loaderIndex, res->status, res->errorCode);
-            }
+            strongSelf->onAsyncLoad(tile, loaderIndex, requestId, false, result.get());
         }
     });
 }
 
-template <class L, class R> void Tiled2dMapSource<L, R>::didLoad(Tiled2dMapTileInfo tile, size_t loaderIndex, const R &result) {
-    currentlyLoading.erase(tile);
-    scheduleFixedNumberOfLoadingTasks();
+template <class L, class R>
+void Tiled2dMapSource<L, R>::onAsyncLoad(Tiled2dMapTileInfo tile, size_t loaderIndex, uint64_t requestId, bool isRefresh, L res) {
+    auto actor = Actor<Tiled2dMapSource>(mailbox, std::dynamic_pointer_cast<Tiled2dMapSource>(shared_from_this()));
+    if (res->status == LoaderStatus::OK) {
+        const bool expectingRefresh = res->refresh != nullptr;
+
+        if (isRefresh && !res->data) {
+            // No data result in refresh means do nothing. 
+            // Note that we cannot generally ignore no data results, e.g. the GeoJSONVT Loader returns no data always.
+            if (!expectingRefresh) {
+                actor.message(MFN(&Tiled2dMapSource::didLoadNoData), tile, loaderIndex, requestId);
+            }
+        } else if (hasExpensivePostLoadingTask()) {
+            auto stopToken = actor.syncAccess([tile, requestId](auto source) -> std::optional<std::stop_token> {
+                if (source->isCurrentLoadingRequest(tile, requestId)) {
+                    auto loading = source->currentlyLoading.find(tile);
+                    // If a postLoadingTask was running, stop it now (discarding its result).
+                    if (loading->second.stopPostLoadingTask.has_value()) {
+                        loading->second.stopPostLoadingTask->request_stop();
+                    }
+                    loading->second.stopPostLoadingTask = std::stop_source{};
+                    return loading->second.stopPostLoadingTask->get_token();
+                }
+                return std::nullopt;
+            });
+            if (!stopToken) {
+                return;
+            }
+
+            auto strongScheduler = scheduler.lock();
+            if (strongScheduler) {
+                std::weak_ptr<Tiled2dMapSource> weakSelfPtr = std::dynamic_pointer_cast<Tiled2dMapSource>(shared_from_this());
+                WeakActor<Tiled2dMapSource> weakActor = WeakActor<Tiled2dMapSource>(mailbox, weakSelfPtr);
+                strongScheduler->addTask(std::make_shared<LambdaTask>(
+                    TaskConfig("Tiled2dMapSource_postLoadingTask", 0.0, TaskPriority::NORMAL, ExecutionEnvironment::COMPUTATION),
+                    [tile, loaderIndex, requestId, weakSelfPtr, weakActor, res, stopToken=*stopToken, expectingRefresh] {
+                        auto strongSelf = weakSelfPtr.lock();
+                        if (!strongSelf || stopToken.stop_requested()) {
+                            return;
+                        }
+                        try {
+                            auto result = strongSelf->postLoadingTask(res, tile, requestId, stopToken);
+                            if (stopToken.stop_requested()) {
+                                return;
+                            }
+                            weakActor.message(MFN(&Tiled2dMapSource::didLoad), tile, loaderIndex, requestId, expectingRefresh, stopToken, std::move(result));
+                        } catch (const std::exception &e) {
+                            weakActor.message(MFN(&Tiled2dMapSource::didFailPostLoading), tile, loaderIndex, requestId, expectingRefresh, stopToken, e.what());
+                        }
+                    }));
+            }
+        } else {
+            const bool isCurrent = actor.syncAccess([tile, requestId](auto source) {
+                return source->isCurrentLoadingRequest(tile, requestId);
+            });
+            if (!isCurrent) {
+                return;
+            }
+
+            try {
+                actor.message(MFN(&Tiled2dMapSource::didLoad), tile, loaderIndex, requestId, expectingRefresh, std::nullopt,
+                              postLoadingTask(res, tile, requestId, std::stop_token{}));
+            } catch (const std::exception &e) {
+                actor.message(MFN(&Tiled2dMapSource::didFailPostLoading), tile, loaderIndex, requestId, expectingRefresh, std::nullopt, e.what());
+            }
+        }
+        if (expectingRefresh) {
+            std::weak_ptr<Tiled2dMapSource> weakSelfPtr = std::dynamic_pointer_cast<Tiled2dMapSource>(shared_from_this());
+            getDataRefreshFuture(res).then([=](djinni::Future<L> result) {
+                auto strongSelf = weakSelfPtr.lock();
+                if (strongSelf) {
+                    strongSelf->onAsyncLoad(tile, loaderIndex, requestId, true, result.get());
+                }
+            });
+        }
+    } else {
+        if (!isRefresh) {
+            actor.message(MFN(&Tiled2dMapSource::didFailToLoad), tile, loaderIndex, requestId, res->status, res->errorCode);
+        } else {
+            // Ignore error in refresh; this effectively assumes stale-if-error. Is this ok? Otherwise we have to ensure that network-retries do not first reload from cache, that would be pointless.
+            actor.message(MFN(&Tiled2dMapSource::didLoadNoData), tile, loaderIndex, requestId);
+        }
+    }
+}
+
+template <class L, class R>
+void Tiled2dMapSource<L, R>::didLoadNoData(Tiled2dMapTileInfo tile, size_t loaderIndex, uint64_t requestId) {
+    auto loading = currentlyLoading.find(tile);
+    if (loading == currentlyLoading.end() || loading->second.loaderIndex != loaderIndex ||
+        loading->second.requestId != requestId) {
+        return;
+    }
+    if (loading->second.stopPostLoadingTask.has_value()) {
+        // if there is an ongoing post loading task, await its result and only then mark this load as done.
+        loading->second.refreshDoneWithoutData = true;
+    } else {
+        currentlyLoading.erase(loading);
+        scheduleFixedNumberOfLoadingTasks();
+        publishTileStatistics();
+        notifyTilesUpdates();
+    }
+}
+
+template <class L, class R>
+void Tiled2dMapSource<L, R>::didLoad(Tiled2dMapTileInfo tile, size_t loaderIndex, uint64_t requestId, bool expectingRefresh, std::optional<std::stop_token> postLoadStopToken, const R &result) {
+    auto loading = currentlyLoading.find(tile);
+    if (loading == currentlyLoading.end() || loading->second.loaderIndex != loaderIndex ||
+        loading->second.requestId != requestId) {
+        return;
+    }
+    if (postLoadStopToken.has_value() && postLoadStopToken->stop_requested()) {
+        return;
+    }
+    assert(!postLoadStopToken.has_value() || postLoadStopToken == loading->second.stopPostLoadingTask->get_token());
+    loading->second.stopPostLoadingTask = std::nullopt;
+
+    if (!expectingRefresh || loading->second.refreshDoneWithoutData) {
+        currentlyLoading.erase(loading);
+        scheduleFixedNumberOfLoadingTasks();
+    }
 
     const bool isVisible = currentVisibleTiles.count(tile);
     if (!isVisible) {
         errorTiles[loaderIndex].erase(tile);
+        publishTileStatistics();
+        notifyTilesUpdates();
         return;
     }
 
@@ -727,34 +1309,48 @@ template <class L, class R> void Tiled2dMapSource<L, R>::didLoad(Tiled2dMapTileI
         errorManager->removeError(layerConfig->getTileUrl(tile.x, tile.y, tile.t, tile.zoomIdentifier));
     }
 
-    auto bounds = tile.bounds;
-    PolygonCoord mask({bounds.topLeft, Coord(bounds.topLeft.systemIdentifier, bounds.bottomRight.x, bounds.topLeft.y, 0),
-                       bounds.bottomRight, Coord(bounds.topLeft.systemIdentifier, bounds.topLeft.x, bounds.bottomRight.y, 0),
-                       bounds.topLeft},
-                      {});
-
-    GPCPolygonHolder tilePolygon;
-    gpc_set_polygon({mask}, tilePolygon.set());
-
-    currentTiles.emplace(
-        tile, TileWrapper<R>(result, std::vector<::PolygonCoord>{}, mask, std::move(tilePolygon), tile.tessellationFactor));
+    insertLoadedTile(tile, result);
 
     errorTiles[loaderIndex].erase(tile);
 
-    updateTileMasks();
-
-    notifyTilesUpdates();
+    scheduleTileMasksUpdate();
 }
 
 template <class L, class R>
-void Tiled2dMapSource<L, R>::didFailToLoad(Tiled2dMapTileInfo tile, size_t loaderIndex, const LoaderStatus &status,
-                                           const std::optional<std::string> &errorCode) {
-    currentlyLoading.erase(tile);
+void Tiled2dMapSource<L, R>::didFailPostLoading(Tiled2dMapTileInfo tile, size_t loaderIndex, uint64_t requestId, bool expectingRefresh, std::optional<std::stop_token> postLoadStopToken, std::string errorMsg) {
+    LogError << "Failed post-loading for tile " << tile.to_string_short() << " with error " <<= errorMsg;
+
+    auto loading = currentlyLoading.find(tile);
+    if (loading == currentlyLoading.end() || loading->second.loaderIndex != loaderIndex ||
+        loading->second.requestId != requestId) {
+        return;
+    }
+    if (postLoadStopToken.has_value() && postLoadStopToken->stop_requested()) {
+        return;
+    }
+    loading->second.stopPostLoadingTask = std::nullopt;
+
+    if (!expectingRefresh || loading->second.refreshDoneWithoutData) {
+        didFailToLoad(tile, loaderIndex, requestId, LoaderStatus::ERROR_OTHER, std::nullopt);
+    }
+}
+
+template <class L, class R>
+void Tiled2dMapSource<L, R>::didFailToLoad(Tiled2dMapTileInfo tile, size_t loaderIndex, uint64_t requestId,
+                                           const LoaderStatus &status, const std::optional<std::string> &errorCode) {
+    auto loading = currentlyLoading.find(tile);
+    if (loading == currentlyLoading.end() || loading->second.loaderIndex != loaderIndex ||
+        loading->second.requestId != requestId) {
+        return;
+    }
+    currentlyLoading.erase(loading);
 
     const bool isVisible = currentVisibleTiles.count(tile);
     if (!isVisible) {
         errorTiles[loaderIndex].erase(tile);
         scheduleFixedNumberOfLoadingTasks();
+        publishTileStatistics();
+        notifyTilesUpdates();
         return;
     }
 
@@ -781,6 +1377,11 @@ void Tiled2dMapSource<L, R>::didFailToLoad(Tiled2dMapTileInfo tile, size_t loade
         notFoundTiles.insert(tile);
 
         errorTiles[loaderIndex].erase(tile);
+
+        // Request the parent of a missing terrain pose leaf now; the pose may not change again.
+        if (usesPoseTileCache()) {
+            onVisibleTilesChanged(currentPyramid, false, currentKeepZoomLevelOffset);
+        }
 
         if (errorManager) {
             errorManager->addTiledLayerError(TiledLayerError(status, errorCode, layerName,
@@ -819,7 +1420,7 @@ void Tiled2dMapSource<L, R>::didFailToLoad(Tiled2dMapTileInfo tile, size_t loade
                 auto weakActor =
                     WeakActor<Tiled2dMapSource>(mailbox, std::dynamic_pointer_cast<Tiled2dMapSource>(shared_from_this()));
                 strongScheduler->addTask(
-                    std::make_shared<LambdaTask>(TaskConfig(taskIdentifier, delay, TaskPriority::NORMAL, ExecutionEnvironment::IO),
+                    std::make_shared<LambdaTask>(TaskConfig(taskIdentifier, delay, TaskPriority::LOW, ExecutionEnvironment::IO),
                                                  [weakActor] { weakActor.message(MFN(&Tiled2dMapSource::performDelayedTasks)); }));
             }
         }
@@ -827,10 +1428,13 @@ void Tiled2dMapSource<L, R>::didFailToLoad(Tiled2dMapTileInfo tile, size_t loade
     }
     }
     scheduleFixedNumberOfLoadingTasks();
+    publishTileStatistics();
+    notifyTilesUpdates();
 }
 
 template <class L, class R> void Tiled2dMapSource<L, R>::performDelayedTasks() {
     nextDelayTaskExecution = std::nullopt;
+    if (!isLayerAttached) return;
 
     const auto now = DateHelper::currentTimeMillis();
     int64_t minDelay = std::numeric_limits<int64_t>::max();
@@ -851,6 +1455,9 @@ template <class L, class R> void Tiled2dMapSource<L, R>::performDelayedTasks() {
     for (auto &[loaderIndex, tile] : toLoad) {
         performLoadingTask(tile, loaderIndex);
     }
+    if (!toLoad.empty()) {
+        publishTileStatistics();
+    }
 
     if (minDelay != std::numeric_limits<int64_t>::max()) {
         nextDelayTaskExecution = now + minDelay;
@@ -861,13 +1468,14 @@ template <class L, class R> void Tiled2dMapSource<L, R>::performDelayedTasks() {
         if (strongScheduler) {
             auto weakActor = WeakActor<Tiled2dMapSource>(mailbox, std::dynamic_pointer_cast<Tiled2dMapSource>(shared_from_this()));
             strongScheduler->addTask(
-                std::make_shared<LambdaTask>(TaskConfig(taskIdentifier, minDelay, TaskPriority::NORMAL, ExecutionEnvironment::IO),
+                std::make_shared<LambdaTask>(TaskConfig(taskIdentifier, minDelay, TaskPriority::LOW, ExecutionEnvironment::IO),
                                              [weakActor] { weakActor.message(MFN(&Tiled2dMapSource::performDelayedTasks)); }));
         }
     }
 }
 
 template <class L, class R> void Tiled2dMapSource<L, R>::updateTileMasks() {
+    tileMasksUpdateScheduled = false;
 
     if (!zoomInfo.maskTile) {
         for (auto it = currentTiles.rbegin(); it != currentTiles.rend(); it++) {
@@ -936,6 +1544,7 @@ template <class L, class R> void Tiled2dMapSource<L, R>::updateTileMasks() {
             auto &[tileInfo, tileWrapper] = *it;
             tileWrapper.state = TileState::CACHED;
             if (readyTiles.count(tileInfo) == 0) {
+                tileWrapper.masks = {tileWrapper.tileBounds};
                 tileWrapper.state = TileState::IN_SETUP;
                 continue;
             }
@@ -961,15 +1570,37 @@ template <class L, class R> void Tiled2dMapSource<L, R>::updateTileMasks() {
         return;
     }
 
-    int currentZoomLevelIdentifier = this->currentZoomLevelIdentifier;
-
-    GPCPolygonHolder currentTileMask;
-    bool isFirst = true;
+    const int currentZoomLevelIdentifier = this->currentZoomLevelIdentifier;
 
     GPCPolygonHolder currentViewBoundsPolygon;
     gpc_set_polygons(currentViewBounds, currentViewBoundsPolygon.set());
+    TileMaskBounds viewBounds;
+    viewBounds.add(currentViewBounds);
 
-    bool completeViewBoundsDrawn = false;
+    // Ground drawn by the tiles handled so far (finer levels first), as disjoint rectangles. Each
+    // further tile only draws what is left of it, so the cost per tile follows the few tiles it
+    // overlaps instead of the complexity of a union polygon of all tiles.
+    std::vector<TileMaskRect> covered;
+
+    auto isOnScreen = [&](const std::vector<TileMaskRect> &pieces, int32_t systemIdentifier) {
+        std::vector<::PolygonCoord> candidates;
+        for (const auto &piece : pieces) {
+            TileMaskBounds pieceBounds;
+            pieceBounds.add(piece.minX, piece.minY);
+            pieceBounds.add(piece.maxX, piece.maxY);
+            if (pieceBounds.overlaps(viewBounds)) {
+                candidates.push_back(piece.toPolygon(systemIdentifier));
+            }
+        }
+        if (candidates.empty()) {
+            return false;
+        }
+        GPCPolygonHolder candidatePolygon;
+        gpc_set_polygons(candidates, candidatePolygon.set());
+        GPCPolygonHolder intersection;
+        gpc_polygon_clip(GPC_INT, candidatePolygon.get(), currentViewBoundsPolygon.get(), intersection.set());
+        return static_cast<bool>(intersection);
+    };
 
     for (auto it = currentTiles.rbegin(); it != currentTiles.rend(); it++) {
         auto &[tileInfo, tileWrapper] = *it;
@@ -977,66 +1608,30 @@ template <class L, class R> void Tiled2dMapSource<L, R>::updateTileMasks() {
         tileWrapper.state = TileState::VISIBLE;
 
         if (readyTiles.count(tileInfo) == 0) {
+            tileWrapper.masks = {tileWrapper.tileBounds};
             tileWrapper.state = TileState::IN_SETUP;
             continue;
         }
 
-        if (tileInfo.zoomIdentifier != currentZoomLevelIdentifier) {
+        const auto tileRect = TileMaskRect::fromBounds(tileInfo.bounds);
+        auto pieces = TileMaskRects::uncovered(tileRect, covered);
 
-            if (currentTileMask) {
-                if (!completeViewBoundsDrawn) {
-                    GPCPolygonHolder diff;
-                    gpc_polygon_clip(GPC_DIFF, currentViewBoundsPolygon.get(), currentTileMask.get(), diff.set());
-
-                    if (!diff) {
-                        completeViewBoundsDrawn = true;
-                    }
-                }
-            }
-
-            if (completeViewBoundsDrawn) {
-                tileWrapper.state = TileState::CACHED;
-                continue;
-            }
-
-            GPCPolygonHolder polygonDiffOwned;
-            gpc_polygon *polygonDiff;
-            if (currentTileMask) {
-                gpc_polygon_clip(GPC_DIFF, tileWrapper.tilePolygon.get(), currentTileMask.get(), polygonDiffOwned.set());
-                polygonDiff = polygonDiffOwned.get();
-            } else {
-                polygonDiff = tileWrapper.tilePolygon.get();
-            }
-
-            if (polygonDiff->contour == NULL) {
-                tileWrapper.state = TileState::CACHED;
-                continue;
-            } else {
-                GPCPolygonHolder resultingMask;
-                gpc_polygon_clip(GPC_INT, polygonDiff, currentViewBoundsPolygon.get(), resultingMask.set());
-
-                if (!resultingMask) {
-                    tileWrapper.state = TileState::CACHED;
-                    continue;
-                } else {
-                    tileWrapper.masks = gpc_get_polygon_coord(polygonDiff, tileInfo.bounds.topLeft.systemIdentifier);
-                }
-            }
-        } else {
+        if (tileInfo.zoomIdentifier == currentZoomLevelIdentifier) {
+            // Tiles of the current level draw in full.
             tileWrapper.masks = {tileWrapper.tileBounds};
-        }
-
-        // add tileBounds to currentTileMask
-        if (tileWrapper.state == TileState::VISIBLE) {
-            if (isFirst) {
-                gpc_set_polygon({tileWrapper.tileBounds}, currentTileMask.set());
-                isFirst = false;
-            } else {
-                GPCPolygonHolder result;
-                gpc_polygon_clip(GPC_UNION, currentTileMask.get(), tileWrapper.tilePolygon.get(), result.set());
-                currentTileMask = std::move(result);
+        } else {
+            if (pieces.empty() || !isOnScreen(pieces, tileInfo.bounds.topLeft.systemIdentifier)) {
+                tileWrapper.state = TileState::CACHED;
+                continue;
+            }
+            tileWrapper.masks.clear();
+            tileWrapper.masks.reserve(pieces.size());
+            for (const auto &piece : pieces) {
+                tileWrapper.masks.push_back(piece.toPolygon(tileInfo.bounds.topLeft.systemIdentifier));
             }
         }
+
+        covered.insert(covered.end(), pieces.begin(), pieces.end());
     }
 }
 
@@ -1056,8 +1651,32 @@ template <class L, class R> void Tiled2dMapSource<L, R>::setTileReady(const Tile
     }
 
     pruneRetainedFallbackTiles();
-    updateTileMasks();
+    scheduleTileMasksUpdate();
+    scheduleSurroundRefinementIfIdle();
+}
 
+template <class L, class R> void Tiled2dMapSource<L, R>::scheduleTileMasksUpdate() {
+    if (tileMasksUpdateScheduled) {
+        return;
+    }
+    tileMasksUpdateScheduled = true;
+    const auto self = std::dynamic_pointer_cast<Tiled2dMapSource>(weak_from_this().lock());
+    // Without masks the update is trivial; without an actor there is nothing to queue behind.
+    if (!zoomInfo.maskTile || !mailbox || !self) {
+        applyScheduledTileMasksUpdate();
+        return;
+    }
+    WeakActor<Tiled2dMapSource>(mailbox, self).message(MFN(&Tiled2dMapSource::applyScheduledTileMasksUpdate));
+}
+
+template <class L, class R> void Tiled2dMapSource<L, R>::applyScheduledTileMasksUpdate() {
+    // A synchronous update in between (new visible tiles, pruned fallbacks) already covered it.
+    if (!tileMasksUpdateScheduled) {
+        return;
+    }
+    updateTileMasks();
+    updateZoomLevelFades();
+    publishTileStatistics();
     notifyTilesUpdates();
 }
 
@@ -1084,8 +1703,13 @@ template <class L, class R> void Tiled2dMapSource<L, R>::setTilesReady(const std
 
     pruneRetainedFallbackTiles();
     updateTileMasks();
+    updateZoomLevelFades();
+    publishTileStatistics();
     notifyTilesUpdates();
+    scheduleSurroundRefinementIfIdle();
 }
+
+template <class L, class R> void Tiled2dMapSource<L, R>::updateZoomLevelFades() {}
 
 template <class L, class R> void Tiled2dMapSource<L, R>::setMinZoomLevelIdentifier(std::optional<int32_t> value) {
     minZoomLevelIdentifier = value;
@@ -1114,6 +1738,34 @@ template <class L, class R> void Tiled2dMapSource<L, R>::setZoomLevelScaleFactor
     lastCameraInputHash = -1;
 }
 
+template <class L, class R> void Tiled2dMapSource<L, R>::setLayerAttached(bool attached) {
+    isLayerAttached = attached;
+    lastVisibleTilesHash = -1;
+    lastCameraInputHash = -1;
+    if (attached) return;
+
+    clearPoseTileCache();
+
+    // Invalidate requests before cancellation: loaders may complete synchronously in cancel().
+    auto pending = std::move(currentlyLoading);
+    currentlyLoading.clear();
+    for (auto &queue : loadingQueues) queue.clear();
+    currentVisibleTiles.clear();
+    for (const auto &[loaderIndex, errors] : errorTiles) {
+        for (const auto &[tile, error] : errors) {
+            if (errorManager) {
+                errorManager->removeError(layerConfig->getTileUrl(tile.x, tile.y, tile.t, tile.zoomIdentifier));
+            }
+        }
+    }
+    errorTiles.clear();
+    nextDelayTaskExecution = std::nullopt;
+    for (const auto &[tile, loading] : pending) {
+        cancelLoad(tile, loading.loaderIndex);
+    }
+    publishTileStatistics();
+}
+
 template <class L, class R> void Tiled2dMapSource<L, R>::pause() { isPaused = true; }
 
 template <class L, class R> void Tiled2dMapSource<L, R>::resume() { isPaused = false; }
@@ -1126,18 +1778,59 @@ template <class L, class R> void Tiled2dMapSource<L, R>::setTileLoadingPaused(bo
     }
 }
 
+template <class L, class R> void Tiled2dMapSource<L, R>::publishTileStatistics() {
+    if (!statisticsRepublisherRegistered && mailbox) {
+        // Enabling statistics later asks this source for its current tile set on its own mailbox.
+        statisticsRepublisherRegistered = true;
+        auto actor = WeakActor<Tiled2dMapSource>(mailbox, std::dynamic_pointer_cast<Tiled2dMapSource>(shared_from_this()));
+        TiledSourceStatisticsState::registerSource(this,
+                                                   [actor]() { actor.message(MFN(&Tiled2dMapSource::publishTileStatistics)); });
+    }
+    if (!TiledSourceStatisticsState::enabled()) {
+        return;
+    }
+    if (!isLayerAttached) {
+        // A detached source keeps its tiles for reattachment but needs none for the view.
+        TiledSourceStatisticsState::clear(this);
+        return;
+    }
+    int32_t ready = 0;
+    std::unordered_map<int32_t, int32_t> perLevel;
+    for (const auto &tile : currentVisibleTiles) {
+        ++perLevel[tile.zoomIdentifier];
+        if (currentTiles.count(tile) != 0 && readyTiles.count(tile) != 0) {
+            ++ready;
+        }
+    }
+    TiledSourceStatisticsState::report(
+        // The layer config names the style source; the source name is shared by a layer's sources.
+        this, TiledSourceStatistics(layerConfig ? layerConfig->getLayerName() : layerName,
+                                    static_cast<int32_t>(currentVisibleTiles.size()), ready,
+                                    static_cast<int32_t>(currentlyLoading.size()), std::move(perLevel)));
+}
+
 template <class L, class R>::LayerReadyState Tiled2dMapSource<L, R>::isReadyToRenderOffscreen() {
-    if (notFoundTiles.size() > 0) {
+    if (!receivedVisibleBounds) {
+        return LayerReadyState::NOT_READY;
+    }
+
+    if (!notFoundTiles.empty()) {
         return LayerReadyState::ERROR;
     }
 
-    for (auto const &[index, errors] : errorTiles) {
-        if (errors.size() > 0) {
+    for (const auto &[_, errors] : errorTiles) {
+        if (!errors.empty()) {
             return LayerReadyState::ERROR;
         }
     }
 
     if (!currentlyLoading.empty()) {
+        return LayerReadyState::NOT_READY;
+    }
+
+    // Loaded DEM tiles refine a terrain pose selection on the next camera update. A cache can serve
+    // every tile at once, so all tiles may be ready before the selection has seen them.
+    if (selectedTerrainRevision && terrainElevationProvider && terrainElevationProvider->getSelectionRevision() != *selectedTerrainRevision) {
         return LayerReadyState::NOT_READY;
     }
 
@@ -1179,13 +1872,14 @@ template <class L, class R> void Tiled2dMapSource<L, R>::forceReload() {
 }
 
 template <class L, class R> void Tiled2dMapSource<L, R>::reloadTiles() {
+    clearPoseTileCache();
     outdatedTiles.clear();
     outdatedTiles.swap(currentTiles);
     retainedFallbackTiles.clear();
     readyTiles.clear();
 
     for (auto it = currentlyLoading.begin(); it != currentlyLoading.end(); ++it) {
-        cancelLoad(it->first, it->second);
+        cancelLoad(it->first, it->second.loaderIndex);
     }
     currentlyLoading.clear();
     errorTiles.clear();

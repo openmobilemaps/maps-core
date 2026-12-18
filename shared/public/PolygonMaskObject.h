@@ -10,6 +10,11 @@
 
 #pragma once
 
+#include <optional>
+#include <utility>
+
+#include "RectD.h"
+
 #include "GraphicsObjectFactoryInterface.h"
 #include "CoordinateConversionHelperInterface.h"
 #include "GraphicsObjectInterface.h"
@@ -42,11 +47,15 @@ public:
 
     void setPositions(const std::vector<Coord> &positions, const ::Vec3D & origin, const std::vector<std::vector<Coord>> &holes);
 
+    // drapes the mask onto the terrain height field (3d only), see set_terrain_displacement
+    void setTerrainDisplacement(bool enabled, float heightOffset);
+
     virtual std::shared_ptr<::Polygon2dInterface> getPolygonObject() override;
 
 private:
     std::shared_ptr<CoordinateConversionHelperInterface> conversionHelper;
+    const bool hardwareTessellationSupported;
     std::shared_ptr<Polygon2dInterface> polygon;
     bool is3D;
+    std::optional<std::pair<bool, float>> appliedTerrainDisplacement;
 };
-

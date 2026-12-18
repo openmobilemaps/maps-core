@@ -4,6 +4,7 @@
 #include "NativeColorCircleShaderInterface.h"  // my header
 #include "Marshal.hpp"
 #include "NativeShaderProgramInterface.h"
+#include "NativeSizeType.h"
 
 namespace djinni_generated {
 
@@ -43,6 +44,14 @@ CJNIEXPORT void JNICALL Java_io_openmobilemaps_mapscore_shared_graphics_shader_C
                             ::djinni::F32::toCpp(jniEnv, j_strokeBlue),
                             ::djinni::F32::toCpp(jniEnv, j_strokeAlpha),
                             ::djinni::F32::toCpp(jniEnv, j_innerRadius));
+    } JNI_TRANSLATE_EXCEPTIONS_RETURN(jniEnv, )
+}
+
+CJNIEXPORT void JNICALL Java_io_openmobilemaps_mapscore_shared_graphics_shader_ColorCircleShaderInterface_00024CppProxy_native_1setSizeType(JNIEnv* jniEnv, jobject /*this*/, jlong nativeRef, ::djinni_generated::NativeSizeType::JniType j_sizeType)
+{
+    try {
+        const auto& ref = ::djinni::objectFromHandleAddress<::ColorCircleShaderInterface>(nativeRef);
+        ref->setSizeType(::djinni_generated::NativeSizeType::toCpp(jniEnv, j_sizeType));
     } JNI_TRANSLATE_EXCEPTIONS_RETURN(jniEnv, )
 }
 

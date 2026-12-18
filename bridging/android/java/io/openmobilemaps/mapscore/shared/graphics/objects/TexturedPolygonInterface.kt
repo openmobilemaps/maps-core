@@ -10,13 +10,24 @@ abstract class TexturedPolygonInterface {
 
     abstract fun setVertices(vertices: io.openmobilemaps.mapscore.shared.graphics.common.SharedBytes, indices: io.openmobilemaps.mapscore.shared.graphics.common.SharedBytes, origin: io.openmobilemaps.mapscore.shared.graphics.common.Vec3D, is3d: Boolean)
 
+    /** Set before set_vertices; defaults to linear. */
+    abstract fun setTextureProjection(projection: TextureProjection)
+
     abstract fun setSubdivisionFactor(factor: Int)
 
     abstract fun setMinMagFilter(filterType: TextureFilterType)
 
     abstract fun loadTexture(context: io.openmobilemaps.mapscore.shared.graphics.RenderingContextInterface, textureHolder: TextureHolderInterface)
 
-    abstract fun loadDualTexture(context: io.openmobilemaps.mapscore.shared.graphics.RenderingContextInterface, textureHolder: TextureHolderInterface, elevationHolder: TextureHolderInterface?)
+    /** Explicit color + lookup binding for terrain-draped raster polygons. */
+    abstract fun loadTextures(context: io.openmobilemaps.mapscore.shared.graphics.RenderingContextInterface, textureHolder: TextureHolderInterface, lookupHolder: TextureHolderInterface?)
+
+    /**
+     * Drapes the object onto the terrain height field bound by the rendering context (3d only): its
+     * vertices are lifted by the field height minus heightOffset (render system units). Disabled
+     * objects stay on the sphere.
+     */
+    abstract fun setTerrainDisplacement(enabled: Boolean, heightOffset: Float)
 
     abstract fun removeTexture()
 
@@ -43,6 +54,12 @@ abstract class TexturedPolygonInterface {
         }
         private external fun native_setVertices(_nativeRef: Long, vertices: io.openmobilemaps.mapscore.shared.graphics.common.SharedBytes, indices: io.openmobilemaps.mapscore.shared.graphics.common.SharedBytes, origin: io.openmobilemaps.mapscore.shared.graphics.common.Vec3D, is3d: Boolean)
 
+        override fun setTextureProjection(projection: TextureProjection) {
+            assert(!this.destroyed.get()) { error("trying to use a destroyed object") }
+            native_setTextureProjection(this.nativeRef, projection)
+        }
+        private external fun native_setTextureProjection(_nativeRef: Long, projection: TextureProjection)
+
         override fun setSubdivisionFactor(factor: Int) {
             assert(!this.destroyed.get()) { error("trying to use a destroyed object") }
             native_setSubdivisionFactor(this.nativeRef, factor)
@@ -61,11 +78,17 @@ abstract class TexturedPolygonInterface {
         }
         private external fun native_loadTexture(_nativeRef: Long, context: io.openmobilemaps.mapscore.shared.graphics.RenderingContextInterface, textureHolder: TextureHolderInterface)
 
-        override fun loadDualTexture(context: io.openmobilemaps.mapscore.shared.graphics.RenderingContextInterface, textureHolder: TextureHolderInterface, elevationHolder: TextureHolderInterface?) {
+        override fun loadTextures(context: io.openmobilemaps.mapscore.shared.graphics.RenderingContextInterface, textureHolder: TextureHolderInterface, lookupHolder: TextureHolderInterface?) {
             assert(!this.destroyed.get()) { error("trying to use a destroyed object") }
-            native_loadDualTexture(this.nativeRef, context, textureHolder, elevationHolder)
+            native_loadTextures(this.nativeRef, context, textureHolder, lookupHolder)
         }
-        private external fun native_loadDualTexture(_nativeRef: Long, context: io.openmobilemaps.mapscore.shared.graphics.RenderingContextInterface, textureHolder: TextureHolderInterface, elevationHolder: TextureHolderInterface?)
+        private external fun native_loadTextures(_nativeRef: Long, context: io.openmobilemaps.mapscore.shared.graphics.RenderingContextInterface, textureHolder: TextureHolderInterface, lookupHolder: TextureHolderInterface?)
+
+        override fun setTerrainDisplacement(enabled: Boolean, heightOffset: Float) {
+            assert(!this.destroyed.get()) { error("trying to use a destroyed object") }
+            native_setTerrainDisplacement(this.nativeRef, enabled, heightOffset)
+        }
+        private external fun native_setTerrainDisplacement(_nativeRef: Long, enabled: Boolean, heightOffset: Float)
 
         override fun removeTexture() {
             assert(!this.destroyed.get()) { error("trying to use a destroyed object") }

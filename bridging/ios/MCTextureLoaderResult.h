@@ -4,6 +4,7 @@
 #import "MCLoaderStatus.h"
 #import "MCTextureHolderInterface.h"
 #import <Foundation/Foundation.h>
+@protocol MCTextureLoaderResultFutureInterface;
 
 NS_SWIFT_SENDABLE
 @interface MCTextureLoaderResult : NSObject
@@ -12,11 +13,13 @@ NS_SWIFT_SENDABLE
 - (nonnull instancetype)initWithData:(nullable id<MCTextureHolderInterface>)data
                                 etag:(nullable NSString *)etag
                               status:(MCLoaderStatus)status
-                           errorCode:(nullable NSString *)errorCode NS_DESIGNATED_INITIALIZER;
+                           errorCode:(nullable NSString *)errorCode
+                             refresh:(nullable id<MCTextureLoaderResultFutureInterface>)refresh NS_DESIGNATED_INITIALIZER;
 + (nonnull instancetype)textureLoaderResultWithData:(nullable id<MCTextureHolderInterface>)data
                                                etag:(nullable NSString *)etag
                                              status:(MCLoaderStatus)status
-                                          errorCode:(nullable NSString *)errorCode;
+                                          errorCode:(nullable NSString *)errorCode
+                                            refresh:(nullable id<MCTextureLoaderResultFutureInterface>)refresh;
 
 @property (nonatomic, readonly, nullable) id<MCTextureHolderInterface> data;
 
@@ -25,5 +28,7 @@ NS_SWIFT_SENDABLE
 @property (nonatomic, readonly) MCLoaderStatus status;
 
 @property (nonatomic, readonly, nullable) NSString * errorCode;
+
+@property (nonatomic, readonly, nullable) id<MCTextureLoaderResultFutureInterface> refresh;
 
 @end

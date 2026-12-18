@@ -1,0 +1,21 @@
+# Keep the omm-render build context limited to native and JVM sources.
+*
+!cxx.cmake
+!external/
+!external/djinni/
+!external/djinni/support-lib/
+!external/djinni/support-lib/**
+!external/earcut/
+!external/earcut/include/
+!external/earcut/include/**
+!external/protozero/
+!external/protozero/include/
+!external/protozero/include/**
+!external/vtzero/
+!external/vtzero/include/
+!external/vtzero/include/**
+!maps-core/
+!maps-core/**
+maps-core/.build/
+maps-core/jvm/dist/
+maps-core/jvm/target/

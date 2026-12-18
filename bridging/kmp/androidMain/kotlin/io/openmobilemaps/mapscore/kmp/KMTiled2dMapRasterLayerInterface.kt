@@ -38,6 +38,10 @@ actual class KMTiled2dMapRasterLayerInterface actual public constructor(
         return result
     }
 
+    actual fun setRendering(rendering: KMRasterRenderingInterface?) {
+        native.setRendering(rendering?.let { it.asPlatform() })
+    }
+
     actual fun setStyle(style: io.openmobilemaps.mapscore.kmp.KMRasterShaderStyle) {
         native.setStyle(style.asPlatform())
     }
@@ -61,6 +65,14 @@ actual class KMTiled2dMapRasterLayerInterface actual public constructor(
 
     actual fun setZoomLevelScaleFactor(value: Float) {
         native.setZoomLevelScaleFactor(value)
+    }
+
+    actual fun setTileAvailability(availability: io.openmobilemaps.mapscore.kmp.KMTavIndexInterface?) {
+        native.setTileAvailability(availability?.let { it.asPlatform() })
+    }
+
+    actual fun setTileAvailabilityUrl(url: String?) {
+        native.setTileAvailabilityUrl(url?.let { it })
     }
 
     actual fun setMinZoomLevelIdentifier(value: Int?) {
@@ -120,8 +132,8 @@ actual class KMTiled2dMapRasterLayerInterface actual public constructor(
             return (result as io.openmobilemaps.mapscore.shared.map.layers.tiled.raster.Tiled2dMapRasterLayerInterface).asKmp()
         }
 
-        actual fun createDisplaced(layerConfig: io.openmobilemaps.mapscore.kmp.KMTiled2dMapLayerConfig, elevationConfig: io.openmobilemaps.mapscore.kmp.KMTiled2dMapLayerConfig, loaders: List<io.openmobilemaps.mapscore.kmp.KMLoaderInterface>): KMTiled2dMapRasterLayerInterface {
-            val result = Tiled2dMapRasterLayerInterface.createDisplaced(layerConfig.asPlatform(), elevationConfig.asPlatform(), ArrayList(loaders.map { it.asPlatform() }))
+        actual fun createWithSamplingVisualization(layerConfig: io.openmobilemaps.mapscore.kmp.KMTiled2dMapLayerConfig, loaders: List<io.openmobilemaps.mapscore.kmp.KMLoaderInterface>): KMTiled2dMapRasterLayerInterface {
+            val result = Tiled2dMapRasterLayerInterface.createWithSamplingVisualization(layerConfig.asPlatform(), ArrayList(loaders.map { it.asPlatform() }))
             return (result as io.openmobilemaps.mapscore.shared.map.layers.tiled.raster.Tiled2dMapRasterLayerInterface).asKmp()
         }
     }

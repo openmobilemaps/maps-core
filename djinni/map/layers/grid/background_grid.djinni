@@ -1,0 +1,11 @@
+@extern "../../../yaml/layer_interface.yaml"
+@extern "../../../yaml/color.yaml"
+
+# Lightweight placeholder grid, aligned to the tile grid and subdividing with zoom.
+# Not part of the map unless explicitly added as a layer.
+background_grid_layer_interface = interface +c {
+    static create(color: color): background_grid_layer_interface;
+    as_layer_interface(): layer_interface;
+
+    set_color(color: color);
+}

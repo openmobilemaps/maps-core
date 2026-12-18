@@ -4,6 +4,7 @@
 #include <catch2/benchmark/catch_benchmark.hpp>
 #include <catch2/catch_get_random_seed.hpp>
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/catch_approx.hpp>
 
 #include <atomic>
 #include <fstream>
@@ -52,6 +53,84 @@ std::vector<std::tuple<size_t, Vec2D, int, double, double, int64_t, int64_t>> re
     }
 
     return logEntries;
+}
+
+TEST_CASE("Symbol alpha transitions remain continuous when retargeted", "[symbol-animation]") {
+    for (auto getAlpha : {&SymbolAnimationCoordinator::getIconAlpha,
+                         &SymbolAnimationCoordinator::getStretchIconAlpha,
+                         &SymbolAnimationCoordinator::getTextAlpha}) {
+        SymbolAnimationCoordinator coordinator({0, 0}, 0, 0, 0, 200, 0);
+        coordinator.increaseUsage();
+        REQUIRE((coordinator.*getAlpha)(1, 0) == 0);
+        REQUIRE(coordinator.isAnimating());
+        REQUIRE((coordinator.*getAlpha)(1, 100) == Catch::Approx(0.5));
+        REQUIRE((coordinator.*getAlpha)(0, 100) == Catch::Approx(0.5));
+        REQUIRE((coordinator.*getAlpha)(0, 200) == Catch::Approx(0.25));
+        REQUIRE((coordinator.*getAlpha)(1, 200) == Catch::Approx(0.25));
+        REQUIRE((coordinator.*getAlpha)(1, 300) == Catch::Approx(0.625));
+        REQUIRE((coordinator.*getAlpha)(1, 400) == 1);
+        REQUIRE_FALSE(coordinator.isAnimating());
+        // Retarget without first sampling the old animation at the new timestamp.
+        REQUIRE((coordinator.*getAlpha)(0, 400) == 1);
+        REQUIRE((coordinator.*getAlpha)(1, 500) == Catch::Approx(0.5));
+        REQUIRE((coordinator.*getAlpha)(1, 700) == 1);
+    }
+}
+
+TEST_CASE("Symbol alpha transitions respect delays and disabled animations", "[symbol-animation]") {
+    SymbolAnimationCoordinator coordinator({0, 0}, 0, 0, 0, 200, 50);
+    coordinator.increaseUsage();
+    REQUIRE(coordinator.getTextAlpha(1, 0) == 0);
+    REQUIRE(coordinator.getTextAlpha(1, 50) == 0);
+    REQUIRE(coordinator.getTextAlpha(1, 150) == Catch::Approx(0.5));
+    REQUIRE(coordinator.getTextAlpha(0, 150) == Catch::Approx(0.5));
+    REQUIRE(coordinator.getTextAlpha(0, 200) == Catch::Approx(0.5));
+    coordinator.enableAnimations(false);
+    REQUIRE(coordinator.getTextAlpha(0, 201) == 0);
+    REQUIRE_FALSE(coordinator.isAnimating());
+    coordinator.enableAnimations(true);
+    REQUIRE(coordinator.getTextAlpha(1, 250) == 0);
+    REQUIRE(coordinator.getTextAlpha(1, 500) == 1);
+    REQUIRE_FALSE(coordinator.isAnimating());
+
+    for (int duration : {0, -1}) {
+        SymbolAnimationCoordinator immediate({0, 0}, 0, 0, 0, duration, 50);
+        immediate.increaseUsage();
+        REQUIRE(immediate.getTextAlpha(1, 0) == 1);
+        REQUIRE(immediate.getTextAlpha(0, 1) == 0);
+        REQUIRE_FALSE(immediate.isAnimating());
+    }
+
+    REQUIRE(coordinator.getIconAlpha(1, 500) == 0);
+    REQUIRE(coordinator.getIconAlpha(1, 650) == Catch::Approx(0.5));
+    coordinator.stopIconAnimation();
+    REQUIRE_FALSE(coordinator.isIconAnimating());
+    REQUIRE(coordinator.getIconAlpha(1, 650) == Catch::Approx(0.5));
+    REQUIRE(coordinator.getIconAlpha(1, 900) == 1);
+}
+
+TEST_CASE("Symbol alpha transitions use the configured easing", "[symbol-animation]") {
+    SymbolAnimationCoordinator linear({0, 0}, 0, 0, 0, 100, 0, InterpolatorFunction::Linear);
+    SymbolAnimationCoordinator easeIn({0, 0}, 0, 0, 0, 100, 0, InterpolatorFunction::EaseIn);
+    linear.increaseUsage();
+    easeIn.increaseUsage();
+    linear.getIconAlpha(1, 0);
+    easeIn.getIconAlpha(1, 0);
+    REQUIRE(linear.getIconAlpha(1, 25) == Catch::Approx(0.25));
+    REQUIRE(easeIn.getIconAlpha(1, 25) == Catch::Approx(0.0625));
+}
+
+TEST_CASE("Symbol ownership handoff preserves the sampled alpha", "[symbol-animation]") {
+    SymbolAnimationCoordinator original({0, 0}, 0, 0, 0, 200, 0);
+    SymbolAnimationCoordinator selected({0, 0}, 0, 0, 0, 200, 0);
+    original.getTextAlpha(1, 0);
+    selected.inheritAlphas(original, 100);
+    REQUIRE(selected.getTextAlpha(1, 100) == Catch::Approx(0.5));
+    REQUIRE(selected.getTextAlpha(1, 300) == 1);
+    original.inheritAlphas(selected, 300);
+    REQUIRE(original.getTextAlpha(1, 300) == 1);
+    original.inheritAlphas(selected, 300, 0.5);
+    REQUIRE(original.getTextAlpha(1, 300) == Catch::Approx(0.5));
 }
 
 TEST_CASE("functionality") {

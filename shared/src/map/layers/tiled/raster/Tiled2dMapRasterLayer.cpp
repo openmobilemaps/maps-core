@@ -8,18 +8,24 @@
  *  SPDX-License-Identifier: MPL-2.0
  */
 
+#include <stdexcept>
 #include "Tiled2dMapRasterLayer.h"
 #include "LambdaTask.h"
+#include "LoaderHelper.h"
 #include "MapCameraInterface.h"
 #include "MapConfig.h"
+#include "MapTerrain.h"
 #include "PolygonCompare.h"
 #include "RenderConfigInterface.h"
 #include "RenderObject.h"
 #include "RenderPass.h"
+#include "ShaderFactoryInterface.h"
 #include <Logger.h>
 #include <chrono>
 #include <map>
 #include "TessellationSettings.h"
+#include "HashedTuple.h"
+#include "TileSphereSubdivision.h"
 
 struct TileInfoHasherIgnoringT {
     std::size_t operator()(const Tiled2dMapTileInfo& info) const {
@@ -37,11 +43,15 @@ using TileGroupBestTMap = std::unordered_map<Tiled2dMapTileInfo, int, TileInfoHa
 
 Tiled2dMapRasterLayer::Tiled2dMapRasterLayer(const std::shared_ptr<::Tiled2dMapLayerConfig> &layerConfig,
                                              const std::vector<std::shared_ptr<::LoaderInterface>> &tileLoaders,
-                                             bool registerToTouchHandler)
+                                             bool registerToTouchHandler,
+                                             bool visualizeSampling)
     : Tiled2dMapLayer()
     , layerConfig(layerConfig)
     , tileLoaders(tileLoaders)
-    , registerToTouchHandler(registerToTouchHandler) {}
+    , visualizeSampling(visualizeSampling)
+    , registerToTouchHandler(registerToTouchHandler) {
+    if (!layerConfig) throw std::invalid_argument("Raster layers require a tile config");
+}
 
 Tiled2dMapRasterLayer::Tiled2dMapRasterLayer(const std::shared_ptr<::Tiled2dMapLayerConfig> &layerConfig,
                                              const std::vector<std::shared_ptr<::LoaderInterface>> &tileLoaders,
@@ -50,6 +60,7 @@ Tiled2dMapRasterLayer::Tiled2dMapRasterLayer(const std::shared_ptr<::Tiled2dMapL
     , layerConfig(layerConfig)
     , tileLoaders(tileLoaders)
     , mask(mask)
+    , visualizeSampling(false)
     , registerToTouchHandler(registerToTouchHandler) {}
 
 Tiled2dMapRasterLayer::Tiled2dMapRasterLayer(const std::shared_ptr<::Tiled2dMapLayerConfig> &layerConfig,
@@ -59,6 +70,7 @@ Tiled2dMapRasterLayer::Tiled2dMapRasterLayer(const std::shared_ptr<::Tiled2dMapL
     , layerConfig(layerConfig)
     , tileLoaders(tileLoaders)
     , shader(shader)
+    , visualizeSampling(false)
     , registerToTouchHandler(registerToTouchHandler) {}
 
 void Tiled2dMapRasterLayer::onAdded(const std::shared_ptr<::MapInterface> &mapInterface, int32_t layerIndex) {
@@ -67,7 +79,7 @@ void Tiled2dMapRasterLayer::onAdded(const std::shared_ptr<::MapInterface> &mapIn
         selfMailbox = std::make_shared<Mailbox>(mapInterface->getScheduler());
     }
 
-    if (sourceInterfaces.empty() || this->mailbox != mailbox) {
+    if (!usesTerrainTileGeometry() && sourceInterfaces.empty()) {
         auto castedMe = std::static_pointer_cast<Tiled2dMapRasterLayer>(shared_from_this());
         auto selfActor = WeakActor<Tiled2dMapRasterSourceListener>(selfMailbox, castedMe);
 
@@ -78,9 +90,32 @@ void Tiled2dMapRasterLayer::onAdded(const std::shared_ptr<::MapInterface> &mapIn
         setSourceMaskTileGeometryTileSelectionOptimization(usesMaskTileGeometry());
 
         setSourceInterfaces({rasterSource.weakActor<Tiled2dMapSourceInterface>()});
+        {
+            // Availability can arrive on a loader thread while the source is being attached.
+            std::lock_guard<std::recursive_mutex> lock(sourcesMutex);
+            applyTileAvailability(tileAvailability);
+        }
     }
 
+    mailbox = selfMailbox;
     Tiled2dMapLayer::onAdded(mapInterface, layerIndex);
+
+    {
+        terrainConsumer = terrainForMap(mapInterface);
+        if (terrainConsumer) {
+            const std::weak_ptr<Tiled2dMapRasterLayer> weakSelf =
+                std::static_pointer_cast<Tiled2dMapRasterLayer>(shared_from_this());
+            terrainConsumer->addConsumer(this, [weakSelf] {
+                if (const auto self = weakSelf.lock()) {
+                    self->onMapTerrainChanged();
+                }
+            }, usesTerrainTileGeometry() ? MapTerrain::TilesCallback([weakSelf](const auto &tiles) {
+                if (const auto self = weakSelf.lock()) {
+                    self->onTilesUpdated(self->layerConfig->getLayerName(), tiles.copy());
+                }
+            }) : MapTerrain::TilesCallback{});
+        }
+    }
 
     if (registerToTouchHandler) {
         mapInterface->getTouchHandler()->insertListener(std::dynamic_pointer_cast<TouchInterface>(shared_from_this()), layerIndex);
@@ -88,10 +123,30 @@ void Tiled2dMapRasterLayer::onAdded(const std::shared_ptr<::MapInterface> &mapIn
 }
 
 void Tiled2dMapRasterLayer::onRemoved() {
+    if (terrainConsumer) {
+        terrainConsumer->removeConsumer(this);
+        std::lock_guard<std::recursive_mutex> lock(updateMutex);
+        terrainConsumer.reset();
+        sharedHeightField.reset();
+    }
     auto mapInterface = this->mapInterface;
     if (mapInterface && registerToTouchHandler) {
         mapInterface->getTouchHandler()->removeListener(std::dynamic_pointer_cast<TouchInterface>(shared_from_this()));
     }
+
+    {
+        std::lock_guard<std::recursive_mutex> lock(updateMutex);
+        for (const auto &[_, tileObject] : tileObjectMap) {
+            tileObject->getGraphicsObject()->clear();
+        }
+        for (const auto &[_, tileMask] : tileMaskMap) {
+            tileMask.getGraphicsObject()->clear();
+        }
+        pendingTileGraphics.clear();
+        tileStateUpdates.clear();
+        appliedTileSubdivisionFactors.clear();
+    }
+
     Tiled2dMapLayer::onRemoved();
 }
 
@@ -102,6 +157,7 @@ void Tiled2dMapRasterLayer::update() {
         return;
     }
     auto mapInterface = this->mapInterface;
+    if (mapInterface && rendering) rendering->update(mapInterface);
     if (mapInterface && mask) {
         if (!mask->asGraphicsObject()->isReady())
             mask->asGraphicsObject()->setup(mapInterface->getRenderingContext());
@@ -152,9 +208,12 @@ void Tiled2dMapRasterLayer::resume() {
             mask->asGraphicsObject()->resume(renderingContext);
     }
     std::lock_guard<std::recursive_mutex> overlayLock(updateMutex);
-    for (const auto &tileObject : tileObjectMap) {
-        if (tileObject.second) {
-            tileObject.second->getGraphicsObject()->resume(renderingContext);
+    for (const auto &[tileInfo, tileObject] : tileObjectMap) {
+        if (tileObject && !tileObject->getGraphicsObject()->isReady()) {
+            tileObject->getGraphicsObject()->setup(renderingContext);
+            if (tileInfo.textureHolder) {
+                loadTileTextures(tileObject, renderingContext, tileInfo);
+            }
         }
     }
     for (const auto &tileMask : tileMaskMap) {
@@ -191,6 +250,8 @@ bool Tiled2dMapRasterLayer::shouldKeepTile(const Tiled2dMapTileInfo& tileInfo){
 void Tiled2dMapRasterLayer::onTilesUpdated(const std::string &layerName, VectorSet<Tiled2dMapRasterTileInfo> currentTileInfos) {
     auto lockSelfPtr = std::static_pointer_cast<Tiled2dMapRasterLayer>(shared_from_this());
     auto mapInterface = lockSelfPtr ? lockSelfPtr->mapInterface : nullptr;
+    // Request completion can change readiness without changing tile graphics.
+    if (mapInterface) mapInterface->invalidate();
     auto graphicsFactory = mapInterface ? mapInterface->getGraphicsObjectFactory() : nullptr;
     auto coordinateConverterHelper = mapInterface ? mapInterface->getCoordinateConverterHelper() : nullptr;
     auto shaderFactory = mapInterface ? mapInterface->getShaderFactory() : nullptr;
@@ -200,18 +261,13 @@ void Tiled2dMapRasterLayer::onTilesUpdated(const std::string &layerName, VectorS
     }
 
     bool is3D = mapInterface->is3d();
-    const bool useGeometryMask = usesMaskTileGeometry();
-    const bool useStencilMask = usesStencilTileMasking();
 
     {
-        if (updateFlag.test_and_set()) {
-            return;
-        }
-
         std::vector<std::pair<Tiled2dMapRasterTileInfo, std::shared_ptr<Textured2dLayerObject>>> tilesToSetup, tilesToClean;
         std::vector<std::shared_ptr<MaskingObjectInterface>> newMaskObjects;
         std::vector<std::shared_ptr<MaskingObjectInterface>> obsoleteMaskObjects;
         bool tileGeometryUpdates = false;
+        bool tileGraphicsUpdates = false;
         std::vector<Tiled2dMapRasterTileInfo> sortedTileInfos(currentTileInfos.begin(), currentTileInfos.end());
 
         // Sort the vector by the absolute difference from curT
@@ -222,12 +278,13 @@ void Tiled2dMapRasterLayer::onTilesUpdated(const std::string &layerName, VectorS
                       const Tiled2dMapRasterTileInfo &b) {
                       return std::abs(a.tileInfo.tileInfo.t - t) < std::abs(b.tileInfo.tileInfo.t - t);
                   });
+        // Terrain callbacks can replace the pipeline while source updates arrive on a worker.
+        std::lock_guard<std::recursive_mutex> overlayLock(updateMutex);
+        const bool useGeometryMask = usesMaskTileGeometry();
+        const bool useStencilMask = usesStencilTileMasking();
         std::vector<Tiled2dMapRasterTileInfo> tileStateUpdates;
 
         {
-            std::lock_guard<std::recursive_mutex> overlayLock(updateMutex);
-            updateFlag.clear();
-
             std::unordered_set<Tiled2dMapRasterTileInfo> tilesToAdd;
             for (const auto &rasterTileInfo : sortedTileInfos) {
                 if (shouldLoadTile(rasterTileInfo.tileInfo.tileInfo)) {
@@ -240,13 +297,23 @@ void Tiled2dMapRasterLayer::onTilesUpdated(const std::string &layerName, VectorS
                         if (found == this->tilesToSetup.end()) {
                             tilesToAdd.insert(rasterTileInfo);
                         } else if (is3D) {
-                            found->second->setSubdivisionFactor(
-                                std::clamp(subdivisionFactor + rasterTileInfo.tessellationFactor, 0, 5));
+                            // This object has not entered a render pass yet.
+                            found->second->setSubdivisionFactor(tileSubdivisionFactor(rasterTileInfo));
                         }
                     } else if (is3D) {
-                        it->second->setSubdivisionFactor(
-                            std::clamp(subdivisionFactor + rasterTileInfo.tessellationFactor, 0, 5));
-                        tilesToSetup.emplace_back(rasterTileInfo, it->second);
+                        const auto factor = tileSubdivisionFactor(rasterTileInfo);
+                        const auto pendingIt = pendingTileGraphics.find(rasterTileInfo.tileInfo);
+                        const auto appliedIt = appliedTileSubdivisionFactors.find(rasterTileInfo.tileInfo);
+                        const auto currentFactor = pendingIt != pendingTileGraphics.end() && pendingIt->second.subdivision
+                            ? pendingIt->second.subdivision : appliedIt == appliedTileSubdivisionFactors.end()
+                                ? std::optional<int32_t>{} : std::optional<int32_t>{appliedIt->second};
+                        if (currentFactor != factor) {
+                            auto &pending = pendingTileGraphics[rasterTileInfo.tileInfo];
+                            pending.object = it->second;
+                            pending.subdivision = factor;
+                            tilesToSetup.emplace_back(rasterTileInfo, it->second);
+                            tileGraphicsUpdates = true;
+                        }
                     }
                 }
             }
@@ -254,12 +321,20 @@ void Tiled2dMapRasterLayer::onTilesUpdated(const std::string &layerName, VectorS
             std::unordered_map<Tiled2dMapVersionedTileInfo, Tiled2dMapLayerMaskWrapper> newTileMasks;
 
             std::unordered_set<Tiled2dMapRasterTileInfo> tilesToRemove;
+            // A tile can disappear and return before its queued graphics cleanup runs.
+            this->tilesToClean.erase(
+                std::remove_if(this->tilesToClean.begin(), this->tilesToClean.end(),
+                               [&currentTileInfos](const auto &entry) {
+                                   return currentTileInfos.find(entry.first) != currentTileInfos.end();
+                               }),
+                this->tilesToClean.end());
             for (const auto &tileEntry : tileObjectMap) {
                 auto currentTileInfosIt = currentTileInfos.find(tileEntry.first);
                 if (currentTileInfosIt == currentTileInfos.end() || !shouldKeepTile(tileEntry.first.tileInfo.tileInfo)) {
                     tilesToRemove.insert(tileEntry.first);
                 } else {
-                    if (tileEntry.first.state != currentTileInfosIt->state) {
+                    if (tileEntry.first.state != currentTileInfosIt->state ||
+                        this->tileStateUpdates.count(tileEntry.first.tileInfo) != 0) {
                         tileStateUpdates.push_back(*currentTileInfosIt);
                     }
                 }
@@ -269,13 +344,18 @@ void Tiled2dMapRasterLayer::onTilesUpdated(const std::string &layerName, VectorS
                 for (const auto &tileEntry : tileObjectMap) {
                     if (tilesToRemove.count(tileEntry.first) == 0) {
                         const auto &curTile = currentTileInfos.find(tileEntry.first);
-                        const size_t hash = std::hash<std::vector<::PolygonCoord>>()(curTile->masks);
+                        const auto maskSubdivision = is3D && graphicsFactory->supportsHardwareTessellation()
+                                                         ? std::optional<float>(maskSubdivisionFactor(*curTile))
+                                                         : std::nullopt;
+                        size_t hash = std::hash<std::vector<::PolygonCoord>>()(curTile->masks);
+                        std::hash_combine(hash, maskSubdivision.value_or(-1.0f));
 
                         if (tileMaskMap[tileEntry.first.tileInfo].getPolygonHash() != hash) {
                             const auto &tileMask =
                                 std::make_shared<PolygonMaskObject>(graphicsFactory, coordinateConverterHelper, is3D);
 
-                            tileMask->setPolygons(curTile->masks, Vec3D(0, 0, 0), std::nullopt); // PRECISION-ISSUE TODO
+                            tileMask->setPolygons(curTile->masks, Vec3D(0, 0, 0), maskSubdivision); // PRECISION-ISSUE TODO
+                            applySharedTerrainToMask(tileMask, curTile->tileInfo.tileInfo.bounds);
                             newTileMasks[tileEntry.first.tileInfo] = Tiled2dMapLayerMaskWrapper(tileMask, hash);
                         }
                     }
@@ -296,8 +376,11 @@ void Tiled2dMapRasterLayer::onTilesUpdated(const std::string &layerName, VectorS
                     const size_t hash = std::hash<std::vector<::PolygonCoord>>()(curTile->masks);
                     const auto hashIt = tileGeometryMaskHashes.find(tileEntry.first.tileInfo);
                     if (hashIt == tileGeometryMaskHashes.end() || hashIt->second != hash) {
-                        tileEntry.second->setPolygons(curTile->masks, curTile->tileInfo.tileInfo.bounds,
-                                                       is3D ? RASTER_TILE_RENDER_OVERLAP_FACTOR : 0.0);
+                        auto &pending = pendingTileGraphics[curTile->tileInfo];
+                        pending.object = tileEntry.second;
+                        pending.polygon = tileEntry.second->preparePolygonGeometry(
+                            curTile->masks, curTile->tileInfo.tileInfo.bounds,
+                            tileRenderOverlap(is3D, true), usesTerrainEdgeGeometry());
                         tileGeometryMaskHashes[curTile->tileInfo] = hash;
                         tileGeometryUpdates = true;
                         tilesToSetup.emplace_back(tileEntry.first, tileEntry.second);
@@ -305,7 +388,8 @@ void Tiled2dMapRasterLayer::onTilesUpdated(const std::string &layerName, VectorS
                 }
             }
 
-            if (tilesToAdd.empty() && tilesToRemove.empty() && newTileMasks.empty() && tileStateUpdates.empty() && !tileGeometryUpdates) {
+            if (tilesToAdd.empty() && tilesToRemove.empty() && newTileMasks.empty() && tileStateUpdates.empty() &&
+                !tileGeometryUpdates && !tileGraphicsUpdates) {
                 return;
             }
 
@@ -332,14 +416,13 @@ void Tiled2dMapRasterLayer::onTilesUpdated(const std::string &layerName, VectorS
                     }
                     tileObject->setMinMagFilter(textureFilterType);
                 } else {
-                                    
-                #if HARDWARE_TESSELLATION_SUPPORTED
-                    auto rasterShader = is3D ? shaderFactory->createQuadTessellatedShader() : shaderFactory->createRasterShader();
-                #else
-                    auto rasterShader = (is3D && !useGeometryMask) ? shaderFactory->createUnitSphereRasterShader() : shaderFactory->createRasterShader();
-                #endif
-                    
-                    rasterShader->asShaderProgramInterface()->setBlendMode(blendMode);
+                    // Quad UVs already account for overlap; polygon UVs still need shader compensation.
+                    const float textureOverlap = useGeometryMask ? tileRenderOverlap(is3D, true) : 0.0f;
+                    auto rasterShader = rendering
+                        ? createRenderingShaderForTile(tile.tileInfo.tileInfo.bounds, is3D,
+                                                       graphicsFactory->supportsHardwareTessellation(), useGeometryMask, textureOverlap)
+                        : createRasterShaderForTileWithBounds(tile.tileInfo.tileInfo.bounds, shaderFactory, graphicsFactory, is3D, useGeometryMask);
+                    rasterShader->asShaderProgramInterface()->setBlendMode(rendering ? rendering->getBlendMode() : blendMode);
                     if (useGeometryMask) {
                         auto texturedPolygon = graphicsFactory->createTexturedPolygon(rasterShader->asShaderProgramInterface());
                         tileObject = std::make_shared<Textured2dLayerObject>(
@@ -360,17 +443,20 @@ void Tiled2dMapRasterLayer::onTilesUpdated(const std::string &layerName, VectorS
                     }
                 }
                 if (is3D) {
-                    tileObject->setSubdivisionFactor(
-                        std::clamp(subdivisionFactor + tile.tessellationFactor, 0, 5));
+                    const auto factor = tileSubdivisionFactor(tile);
+                    tileObject->setSubdivisionFactor(factor);
+                    appliedTileSubdivisionFactors[tile.tileInfo] = factor;
                 }
                 if (useGeometryMask) {
                     const size_t hash = std::hash<std::vector<::PolygonCoord>>()(tile.masks);
                     tileObject->setPolygons(tile.masks, tile.tileInfo.tileInfo.bounds,
-                                            is3D ? RASTER_TILE_RENDER_OVERLAP_FACTOR : 0.0);
+                                            tileRenderOverlap(is3D, true), usesTerrainEdgeGeometry());
                     tileGeometryMaskHashes[tile.tileInfo] = hash;
                 } else {
-                    tileObject->setRectCoord(tile.tileInfo.tileInfo.bounds, RASTER_TILE_RENDER_OVERLAP_FACTOR);
+                    tileObject->setRectCoord(tile.tileInfo.tileInfo.bounds,
+                                             is3D ? RASTER_TILE_RENDER_OVERLAP_FACTOR : 0.0);
                 }
+                applySharedTerrainToTile(tileObject, tile.tileInfo.tileInfo.bounds);
                 tilesToSetup.emplace_back(std::make_pair(tile, tileObject));
 
                 tileObjectMap[tile] = tileObject;
@@ -378,7 +464,11 @@ void Tiled2dMapRasterLayer::onTilesUpdated(const std::string &layerName, VectorS
                 if (newTileMasks.count(tile.tileInfo) == 0 && useStencilMask) {
                     const auto &tileMask = std::make_shared<PolygonMaskObject>(graphicsFactory, coordinateConverterHelper, is3D);
                     const size_t hash = std::hash<std::vector<::PolygonCoord>>()(tile.masks);
-                    tileMask->setPolygons(tile.masks, Vec3D(0, 0, 0), std::nullopt); // PRECISION-ISSUE TODO
+                    const auto maskSubdivision = is3D && graphicsFactory->supportsHardwareTessellation()
+                                                     ? std::optional<float>(maskSubdivisionFactor(tile))
+                                                     : std::nullopt;
+                    tileMask->setPolygons(tile.masks, Vec3D(0, 0, 0), maskSubdivision); // PRECISION-ISSUE TODO
+                    applySharedTerrainToMask(tileMask, tile.tileInfo.tileInfo.bounds);
                     newTileMasks[tile.tileInfo] = Tiled2dMapLayerMaskWrapper(tileMask, hash);
                 }
             }
@@ -402,12 +492,15 @@ void Tiled2dMapRasterLayer::onTilesUpdated(const std::string &layerName, VectorS
                     auto tileObject = tileObjectMap.at(tile);
                     tilesToClean.emplace_back(std::make_pair(tile, tileObject));
                     tileGeometryMaskHashes.erase(tile.tileInfo);
+                    pendingTileGraphics.erase(tile.tileInfo);
+                    this->tileStateUpdates.erase(tile.tileInfo);
+                    appliedTileSubdivisionFactors.erase(tile.tileInfo);
                 }
             }
         }
 
         if (!(tilesToSetup.empty() && tilesToClean.empty() && newMaskObjects.empty() && obsoleteMaskObjects.empty() &&
-              tileStateUpdates.empty() && !tileGeometryUpdates)) {
+              tileStateUpdates.empty() && !tileGeometryUpdates && !tileGraphicsUpdates)) {
             auto castedMe = std::static_pointer_cast<Tiled2dMapRasterLayer>(shared_from_this());
             auto selfActor = WeakActor<Tiled2dMapRasterLayer>(mailbox, castedMe);
             this->tilesToSetup.insert(this->tilesToSetup.end(), tilesToSetup.begin(), tilesToSetup.end());
@@ -415,7 +508,9 @@ void Tiled2dMapRasterLayer::onTilesUpdated(const std::string &layerName, VectorS
             this->newMaskObjects.insert(this->newMaskObjects.end(), newMaskObjects.begin(), newMaskObjects.end());
             this->obsoleteMaskObjects.insert(this->obsoleteMaskObjects.end(), obsoleteMaskObjects.begin(),
                                              obsoleteMaskObjects.end());
-            this->tileStateUpdates.insert(this->tileStateUpdates.end(), tileStateUpdates.begin(), tileStateUpdates.end());
+            for (const auto &stateUpdate : tileStateUpdates) {
+                this->tileStateUpdates.insert_or_assign(stateUpdate.tileInfo, stateUpdate);
+            }
             selfActor.messagePrecisely(MailboxDuplicationStrategy::replaceNewest, MailboxExecutionEnvironment::graphics,
                                        MFN(&Tiled2dMapRasterLayer::setupTiles));
         }
@@ -452,7 +547,7 @@ void Tiled2dMapRasterLayer::setupTiles() {
             tileGeometryMaskHashes.erase(tile.tileInfo);
         }
 
-        for (const auto &stateUpdate : tileStateUpdates) {
+        for (const auto &[tileId, stateUpdate] : tileStateUpdates) {
             auto extracted = tileObjectMap.extract(stateUpdate);
             if (extracted) {
                 extracted.key() = stateUpdate;
@@ -460,11 +555,14 @@ void Tiled2dMapRasterLayer::setupTiles() {
             }
         }
         tileStateUpdates.clear();
+        applyPendingTileGraphics();
 
         for (const auto &tile : tilesToSetup) {
             const auto &tileInfo = tile.first;
             const auto &tileObject = tile.second;
-            if (!tileObject || tileObject->getGraphicsObject()->isReady()) {
+            const auto current = tileObjectMap.find(tileInfo);
+            if (!tileObject || current == tileObjectMap.end() || current->second != tileObject ||
+                tileObject->getGraphicsObject()->isReady()) {
                 continue;
             }
 
@@ -476,8 +574,8 @@ void Tiled2dMapRasterLayer::setupTiles() {
             // the texture holder can be empty, some tileserver serve 0 byte textures
             tilesReady.push_back(tileInfo.tileInfo);
         }
+        tilesToSetup.clear();
     }
-    tilesToSetup.clear();
 
     generateRenderPasses();
 
@@ -493,11 +591,31 @@ void Tiled2dMapRasterLayer::setupTiles() {
         tilesToClean.clear();
     }
 
-    rasterSource.message(MFN(&Tiled2dMapRasterSource::setTilesReady), tilesReady);
+    if (!usesTerrainTileGeometry()) {
+        rasterSource.message(MFN(&Tiled2dMapRasterSource::setTilesReady), tilesReady);
+    }
 
     updateReadyStateListenerIfNeeded();
 
     mapInterface->invalidate();
+}
+
+void Tiled2dMapRasterLayer::applyPendingTileGraphics() {
+    for (const auto &[tileId, pending] : pendingTileGraphics) {
+        const auto key = Tiled2dMapRasterTileInfo(tileId, nullptr, {}, TileState::VISIBLE, 0);
+        const auto current = tileObjectMap.find(key);
+        if (current == tileObjectMap.end() || current->second != pending.object) {
+            continue;
+        }
+        if (pending.subdivision) {
+            pending.object->setSubdivisionFactor(*pending.subdivision);
+            appliedTileSubdivisionFactors[tileId] = *pending.subdivision;
+        }
+        if (pending.polygon) {
+            pending.object->applyPolygonGeometry(*pending.polygon);
+        }
+    }
+    pendingTileGraphics.clear();
 }
 
 void Tiled2dMapRasterLayer::generateRenderPasses() {
@@ -510,6 +628,7 @@ void Tiled2dMapRasterLayer::generateRenderPasses() {
 
     std::vector<std::shared_ptr<RenderPassInterface>> newRenderPasses;
     std::vector<std::pair<Tiled2dMapRasterTileInfo, std::shared_ptr<::RenderObjectInterface>>> rasterEntries;
+    std::vector<RasterRenderPassEntry> renderPassEntries;
 
     {
         std::lock_guard<std::recursive_mutex> overlayLock(updateMutex);
@@ -517,6 +636,9 @@ void Tiled2dMapRasterLayer::generateRenderPasses() {
         TileGroupBestTMap bestT;
 
         for (const auto& entry : tileObjectMap) {
+            if (entry.first.state != TileState::VISIBLE) {
+                continue;
+            }
             const auto& ti = entry.first.tileInfo.tileInfo;
 
             auto it = bestT.find(ti);
@@ -526,12 +648,13 @@ void Tiled2dMapRasterLayer::generateRenderPasses() {
         }
 
         for (const auto &entry : tileObjectMap) {
-            const auto& tileInfo = entry.first.tileInfo;
-            if (tileInfo.tileInfo.t != bestT[tileInfo.tileInfo]) {
+            // IN_SETUP tiles still have full bounds, before visible-tile masks are resolved.
+            if (entry.first.state != TileState::VISIBLE) {
                 continue;
             }
 
-            if (entry.first.state == TileState::CACHED) {
+            const auto& tileInfo = entry.first.tileInfo;
+            if (tileInfo.tileInfo.t != bestT[tileInfo.tileInfo]) {
                 continue;
             }
 
@@ -541,11 +664,8 @@ void Tiled2dMapRasterLayer::generateRenderPasses() {
                 const auto &mask = tileMaskMap.at(tileInfo);
 
                 mask.getGraphicsObject()->setup(renderingContext);
-                std::shared_ptr<RenderPass> renderPass = std::make_shared<RenderPass>(
-                    RenderPassConfig(0, false, renderTarget, StencilBits::none, StencilBits::none, StencilBits::none, StencilBits::none), std::vector<std::shared_ptr<::RenderObjectInterface>>{renderObject},
-                    mask.getGraphicsMaskObject());
-                renderPass->setScissoringRect(scissorRect);
-                newRenderPasses.push_back(renderPass);
+                renderPassEntries.push_back(
+                    RasterRenderPassEntry{{renderObject}, mask.getGraphicsMaskObject(), false});
             } else {
                 rasterEntries.emplace_back(entry.first, renderObject);
             }
@@ -569,16 +689,32 @@ void Tiled2dMapRasterLayer::generateRenderPasses() {
                 renderObjects.push_back(entry.second);
             }
 
-            auto config = RenderPassConfig(0, is3D && useRenderPassMaskingFor3d(), renderTarget, StencilBits::none, StencilBits::none, StencilBits::none, StencilBits::none);
-            std::shared_ptr<RenderPass> renderPass = std::make_shared<RenderPass>(config, renderObjects, mask);
-            renderPass->setScissoringRect(scissorRect);
-            newRenderPasses.push_back(renderPass);
+            renderPassEntries.push_back(
+                RasterRenderPassEntry{std::move(renderObjects), mask, is3D && useRenderPassMaskingFor3d()});
+        }
+
+        if (!renderPassEntries.empty()) {
+            appendRenderPassesForRasterObjects(newRenderPasses, renderPassEntries, is3D);
         }
     }
 
     {
         std::lock_guard<std::recursive_mutex> overlayLock(renderPassMutex);
         renderPasses = newRenderPasses;
+    }
+}
+
+void Tiled2dMapRasterLayer::appendRenderPassesForRasterObjects(
+    std::vector<std::shared_ptr<RenderPassInterface>> &renderPasses,
+    const std::vector<RasterRenderPassEntry> &renderPassEntries,
+    bool is3D) {
+    (void)is3D;
+    for (const auto &entry : renderPassEntries) {
+        auto config = RenderPassConfig(0, entry.isPassMasked, renderTarget, StencilBits::none,
+                                       StencilBits::none, StencilBits::none, StencilBits::none);
+        auto renderPass = std::make_shared<RenderPass>(config, entry.renderObjects, entry.mask);
+        renderPass->setScissoringRect(scissorRect);
+        renderPasses.push_back(renderPass);
     }
 }
 
@@ -668,8 +804,15 @@ LayerReadyState Tiled2dMapRasterLayer::isReadyToRenderOffscreen() {
         return sourceReady;
     }
 
+    if (mapInterface && mapInterface->is3d() && !shader &&
+        mapInterface->getGraphicsObjectFactory()->supportsHardwareTessellation() && sharedHeightField &&
+        sharedHeightField->isSupported() && !sharedHeightField->isUpToDate()) {
+        return LayerReadyState::NOT_READY;
+    }
+
     for (auto &to : tileObjectMap) {
-        if (!to.second->getGraphicsObject()->isReady()) {
+        // GPU setup can finish before the source's visibility/mask update reaches this layer.
+        if (to.first.state == TileState::IN_SETUP || !to.second->getGraphicsObject()->isReady()) {
             return LayerReadyState::NOT_READY;
         }
     }
@@ -695,19 +838,75 @@ void Tiled2dMapRasterLayer::updateReadyStateListenerIfNeeded() {
     }
 }
 
-void Tiled2dMapRasterLayer::set3dSubdivisionFactor(int32_t factor) { this->subdivisionFactor = factor; }
+int32_t Tiled2dMapRasterLayer::tileSubdivisionFactor(int32_t tileFactor) const {
+    return std::clamp<int64_t>(int64_t(subdivisionFactor) + tileFactor, 0, 5);
+}
+
+// Undisplaced tiles only follow the sphere: the configured factor is the upper bound.
+int32_t Tiled2dMapRasterLayer::tileSubdivisionFactor(const Tiled2dMapRasterTileInfo &tile) const {
+    const auto factor = tileSubdivisionFactor(tile.tessellationFactor);
+    if (isDisplacedRaster()) {
+        return factor;
+    }
+    const float scaleOverride = zoomLevelScaleFactorOverride.load();
+    TileSphereBoundOptions options;
+    if (!std::isnan(scaleOverride)) options.zoomLevelScaleFactor = scaleOverride;
+    options.terminalOnAnyLevel = hasTileAvailability.load();
+    return tileSphereSubdivisionFactor(mapInterface, layerConfig, tile.tileInfo.tileInfo, factor, options);
+}
+
+// Masks of displaced tiles match the displaced mesh; undisplaced masks match the tile quad.
+int32_t Tiled2dMapRasterLayer::maskSubdivisionFactor(const Tiled2dMapRasterTileInfo &tile) const {
+    return isDisplacedRaster() ? DISPLACED_RASTER_MASK_SUBDIVISION_FACTOR : tileSubdivisionFactor(tile);
+}
+
+void Tiled2dMapRasterLayer::set3dSubdivisionFactor(int32_t factor) {
+    {
+        std::lock_guard<std::recursive_mutex> lock(updateMutex);
+        if (subdivisionFactor == factor) return;
+        subdivisionFactor = factor;
+    }
+    refreshTileSubdivision();
+}
+
+void Tiled2dMapRasterLayer::refreshTileSubdivision() {
+    std::lock_guard<std::recursive_mutex> lock(updateMutex);
+    if (mapInterface && mapInterface->is3d()) {
+        for (const auto &[tile, object] : tilesToSetup) {
+            auto &pending = pendingTileGraphics[tile.tileInfo];
+            pending.object = object;
+            pending.subdivision = tileSubdivisionFactor(tile);
+        }
+        for (const auto &[tile, object] : tileObjectMap) {
+            auto &pending = pendingTileGraphics[tile.tileInfo];
+            pending.object = object;
+            pending.subdivision = tileSubdivisionFactor(tile);
+            tilesToSetup.emplace_back(tile, object);
+        }
+        auto self = std::static_pointer_cast<Tiled2dMapRasterLayer>(shared_from_this());
+        WeakActor<Tiled2dMapRasterLayer>(mailbox, self)
+            .messagePrecisely(MailboxDuplicationStrategy::replaceNewest, MailboxExecutionEnvironment::graphics,
+                              MFN(&Tiled2dMapRasterLayer::setupTiles));
+        // stencil masks are rebuilt from the republished tiles, their hash includes the subdivision
+        std::lock_guard<std::recursive_mutex> sourcesLock(sourcesMutex);
+        for (const auto &sourceInterface : sourceInterfaces) {
+            sourceInterface.message(MFN(&Tiled2dMapSourceInterface::notifyTilesUpdates));
+        }
+        mapInterface->invalidate();
+    }
+}
 
 void Tiled2dMapRasterLayer::setBlendMode(::BlendMode blendMode) {
     this->blendMode = blendMode;
     if (shader) {
-        shader->setBlendMode(blendMode);
+        shader->setBlendMode(rendering ? rendering->getBlendMode() : blendMode);
     }
     {
         std::lock_guard<std::recursive_mutex> overlayLock(updateMutex);
         for (const auto &tileObject : tileObjectMap) {
             auto shader = tileObject.second->getShader();
             if (shader) {
-                shader->setBlendMode(blendMode);
+                shader->setBlendMode(rendering ? rendering->getBlendMode() : blendMode);
             }
         }
     }
@@ -719,6 +918,7 @@ void Tiled2dMapRasterLayer::setMinMagFilter(TextureFilterType filterType) {
 }
 
 void Tiled2dMapRasterLayer::setUseMaskTileGeometry(bool enabled) {
+    std::lock_guard<std::recursive_mutex> lock(updateMutex);
     if (useMaskTileGeometry == enabled) {
         return;
     }
@@ -726,6 +926,30 @@ void Tiled2dMapRasterLayer::setUseMaskTileGeometry(bool enabled) {
     useMaskTileGeometry = enabled;
     setSourceMaskTileGeometryTileSelectionOptimization(usesMaskTileGeometry());
 
+    resetTileGraphics();
+
+    if (mapInterface) {
+        auto castedMe = std::static_pointer_cast<Tiled2dMapRasterLayer>(shared_from_this());
+        auto selfActor = WeakActor<Tiled2dMapRasterLayer>(mailbox, castedMe);
+        selfActor.messagePrecisely(MailboxDuplicationStrategy::replaceNewest, MailboxExecutionEnvironment::graphics,
+                                   MFN(&Tiled2dMapRasterLayer::setupTiles));
+
+        if (usesTerrainTileGeometry() && terrainConsumer) {
+            selfActor.messagePrecisely(MailboxDuplicationStrategy::replaceNewest, MailboxExecutionEnvironment::graphics,
+                                       MFN(&Tiled2dMapRasterLayer::onTilesUpdated),
+                                       layerConfig->getLayerName(), terrainConsumer->currentTiles());
+        } else {
+            for (const auto &sourceInterface : sourceInterfaces) {
+                sourceInterface.message(MFN(&Tiled2dMapSourceInterface::notifyTilesUpdates));
+            }
+        }
+
+        generateRenderPasses();
+        mapInterface->invalidate();
+    }
+}
+
+void Tiled2dMapRasterLayer::resetTileGraphics() {
     {
         std::lock_guard<std::recursive_mutex> overlayLock(updateMutex);
         for (const auto &tileEntry : tileObjectMap) {
@@ -737,20 +961,66 @@ void Tiled2dMapRasterLayer::setUseMaskTileGeometry(bool enabled) {
         tileObjectMap.clear();
         tileMaskMap.clear();
         tileGeometryMaskHashes.clear();
+        appliedTileSubdivisionFactors.clear();
+        pendingTileGraphics.clear();
+        tileStateUpdates.clear();
+        tilesToSetup.clear();
     }
+}
 
-    if (mapInterface) {
-        auto castedMe = std::static_pointer_cast<Tiled2dMapRasterLayer>(shared_from_this());
-        auto selfActor = WeakActor<Tiled2dMapRasterLayer>(mailbox, castedMe);
-        selfActor.messagePrecisely(MailboxDuplicationStrategy::replaceNewest, MailboxExecutionEnvironment::graphics,
-                                   MFN(&Tiled2dMapRasterLayer::setupTiles));
+void Tiled2dMapRasterLayer::applyTileAvailability(const std::shared_ptr<::TavIndexInterface> &availability) {
+    std::lock_guard<std::recursive_mutex> lock(sourcesMutex);
+    tileAvailability = availability;
+    for (const auto &sourceInterface : sourceInterfaces) {
+        sourceInterface.message(MFN(&Tiled2dMapSourceInterface::setTileAvailability), tileAvailability);
+    }
+    if (hasTileAvailability.exchange(availability != nullptr) != (availability != nullptr) && mailbox) {
+        auto self = std::static_pointer_cast<Tiled2dMapRasterLayer>(shared_from_this());
+        WeakActor<Tiled2dMapRasterLayer>(mailbox, self).message(MFN(&Tiled2dMapRasterLayer::refreshTileSubdivision));
+    }
+}
 
-        for (const auto &sourceInterface : sourceInterfaces) {
-            sourceInterface.message(MFN(&Tiled2dMapSourceInterface::notifyTilesUpdates));
-        }
+void Tiled2dMapRasterLayer::setTileAvailability(const std::shared_ptr<TavIndexInterface> &availability) {
+    std::lock_guard<std::recursive_mutex> lock(sourcesMutex);
+    ++tileAvailabilityRequestGeneration;
+    applyTileAvailability(availability);
+}
 
-        generateRenderPasses();
-        mapInterface->invalidate();
+void Tiled2dMapRasterLayer::setTileAvailabilityUrl(const std::optional<std::string> &url) {
+    uint64_t generation;
+    {
+        std::lock_guard<std::recursive_mutex> lock(sourcesMutex);
+        generation = ++tileAvailabilityRequestGeneration;
+        applyTileAvailability(nullptr);
+    }
+    if (!url || url->empty()) return;
+
+    const std::weak_ptr<Tiled2dMapRasterLayer> weakSelf =
+        std::static_pointer_cast<Tiled2dMapRasterLayer>(shared_from_this());
+    try {
+        LoaderHelper::loadDataAsync(*url, std::nullopt, tileLoaders).then(
+            [weakSelf, generation](djinni::Future<DataLoaderResult> result) {
+                std::shared_ptr<TavIndexInterface> index;
+                try {
+                    const auto response = result.get();
+                    if (response.status == LoaderStatus::OK && response.data) {
+                        index = TavIndexInterface::parse(*response.data);
+                    }
+                } catch (const std::exception &error) {
+                    LogError <<= std::string("Raster availability: ") + error.what();
+                }
+                const auto self = weakSelf.lock();
+                if (!self) return;
+                std::lock_guard<std::recursive_mutex> lock(self->sourcesMutex);
+                if (generation != self->tileAvailabilityRequestGeneration) return;
+                if (index) {
+                    self->applyTileAvailability(index);
+                } else {
+                    LogError <<= "Could not load raster availability; tiles will be discovered by request";
+                }
+            });
+    } catch (const std::exception &error) {
+        LogError <<= std::string("Could not start raster availability request: ") + error.what();
     }
 }
 
@@ -771,6 +1041,10 @@ void Tiled2dMapRasterLayer::setTileLoadingPaused(bool paused) {
 }
 
 void Tiled2dMapRasterLayer::setZoomLevelScaleFactor(float value) {
+    if (zoomLevelScaleFactorOverride.exchange(value) != value) {
+        auto self = std::static_pointer_cast<Tiled2dMapRasterLayer>(shared_from_this());
+        WeakActor<Tiled2dMapRasterLayer>(mailbox, self).message(MFN(&Tiled2dMapRasterLayer::refreshTileSubdivision));
+    }
     {
         std::lock_guard<std::recursive_mutex> lock(sourcesMutex);
         for (const auto &sourceInterface : sourceInterfaces) {
@@ -786,16 +1060,56 @@ void Tiled2dMapRasterLayer::setZoomLevelScaleFactor(float value) {
     }
 }
 
+std::shared_ptr<RasterShaderInterface> Tiled2dMapRasterLayer::createRenderingShaderForTile(
+    const RectCoord &bounds, bool is3D, bool hardwareTessellation, bool useGeometryMask, float tileOverlap) {
+    const bool displaced = isDisplacedRaster();
+    return rendering->createShader(bounds, is3D, displaced, hardwareTessellation, useGeometryMask, tileOverlap);
+}
+
+std::shared_ptr<RasterShaderInterface> Tiled2dMapRasterLayer::createRasterShaderForTile(
+    const std::shared_ptr<ShaderFactoryInterface> &shaderFactory,
+    const std::shared_ptr<GraphicsObjectFactoryInterface> &graphicsFactory,
+    bool is3D, bool useGeometryMask) {
+    if (is3D && graphicsFactory->supportsHardwareTessellation() && sharedTerrainActive) {
+        return visualizeSampling ? shaderFactory->createQuadTessellatedDisplacedSamplingVisualizationShader()
+                                 : shaderFactory->createQuadTessellatedDisplacedShader();
+    }
+    if (visualizeSampling) {
+        if (is3D && graphicsFactory->supportsHardwareTessellation()) {
+            return shaderFactory->createQuadTessellatedSamplingVisualizationShader();
+        }
+        if (is3D && !useGeometryMask) {
+            return shaderFactory->createUnitSphereRasterSamplingVisualizationShader();
+        }
+        return shaderFactory->createRasterSamplingVisualizationShader();
+    }
+    if (is3D && graphicsFactory->supportsHardwareTessellation()) {
+        return shaderFactory->createQuadTessellatedShader();
+    }
+    if (is3D && !useGeometryMask) {
+        return shaderFactory->createUnitSphereRasterShader();
+    }
+    return shaderFactory->createRasterShader();
+}
+
+std::shared_ptr<RasterShaderInterface> Tiled2dMapRasterLayer::createRasterShaderForTileWithBounds(
+    const RectCoord &, const std::shared_ptr<ShaderFactoryInterface> &shaderFactory,
+    const std::shared_ptr<GraphicsObjectFactoryInterface> &graphicsFactory,
+    bool is3D, bool useGeometryMask) {
+    return createRasterShaderForTile(shaderFactory, graphicsFactory, is3D, useGeometryMask);
+}
+
 std::shared_ptr<Quad2dInterface> Tiled2dMapRasterLayer::createQuadForTile(
     const std::shared_ptr<GraphicsObjectFactoryInterface> &graphicsFactory,
     const std::shared_ptr<RasterShaderInterface> &rasterShader,
     bool is3D) {
-#if HARDWARE_TESSELLATION_SUPPORTED
-    return is3D ? graphicsFactory->createQuadTessellated(rasterShader->asShaderProgramInterface())
-                : graphicsFactory->createQuad(rasterShader->asShaderProgramInterface());
-#else
+    if (is3D && graphicsFactory->supportsHardwareTessellation()) {
+        if (sharedTerrainActive) {
+            return graphicsFactory->createQuadTessellatedDisplaced(rasterShader->asShaderProgramInterface());
+        }
+        return graphicsFactory->createQuadTessellated(rasterShader->asShaderProgramInterface());
+    }
     return graphicsFactory->createQuad(rasterShader->asShaderProgramInterface());
-#endif
 }
 
 void Tiled2dMapRasterLayer::loadTileTextures(const std::shared_ptr<Textured2dLayerObject> &tileObject,
@@ -805,17 +1119,133 @@ void Tiled2dMapRasterLayer::loadTileTextures(const std::shared_ptr<Textured2dLay
 }
 
 bool Tiled2dMapRasterLayer::useRenderPassMaskingFor3d() const {
-    return true;
+    return !sharedTerrainActive;
+}
+
+bool Tiled2dMapRasterLayer::usesTerrainTileGeometry() const { return false; }
+
+void Tiled2dMapRasterLayer::onMapTerrainChanged() {
+    std::lock_guard<std::recursive_mutex> lock(updateMutex);
+    const auto map = mapInterface;
+    if (!map) return;
+    const auto newField = terrainConsumer ? terrainConsumer->heightField() : nullptr;
+    const bool geometrySourceChanged = usesTerrainTileGeometry() && sharedHeightField != newField;
+    sharedHeightField = newField;
+    const bool active = map->is3d() && !shader && map->getGraphicsObjectFactory()->supportsHardwareTessellation() &&
+                        sharedHeightField && sharedHeightField->isSupported();
+    // Style raster sources on terrain get the same provider from their vector layer.
+    const auto newElevationProvider = active && terrainConsumer ? terrainConsumer->elevationProvider() : nullptr;
+    if (rasterSource && newElevationProvider != selectionElevationProvider) {
+        selectionElevationProvider = newElevationProvider;
+        rasterSource.syncAccess([&newElevationProvider](const auto &source) {
+            source->setTerrainElevationProvider(newElevationProvider);
+        });
+    }
+    if (sharedTerrainActive != active || geometrySourceChanged) {
+        sharedTerrainActive = active;
+        VectorSet<Tiled2dMapRasterTileInfo> tiles;
+        if (usesTerrainTileGeometry()) {
+            if (terrainConsumer) tiles = terrainConsumer->currentTiles();
+        } else if (rasterSource) {
+            rasterSource.syncAccess([this, active, &tiles](const auto &source) {
+                source->setDisplacedTerrainTileSelectionEnabled(active);
+                source->setMaskTileGeometryTileSelectionOptimizationEnabled(usesMaskTileGeometry());
+                tiles = source->getCurrentTiles();
+            });
+        }
+        // Finish cleanup before recreating tiles with the same IDs in the new pipeline.
+        resetTileGraphics();
+        setupTiles();
+        if (usesTerrainTileGeometry() || rasterSource) {
+            onTilesUpdated(layerConfig->getLayerName(), std::move(tiles));
+            setupTiles();
+        } else {
+            std::lock_guard<std::recursive_mutex> sourceLock(sourcesMutex);
+            for (const auto &source : sourceInterfaces) {
+                source.message(MFN(&Tiled2dMapSourceInterface::notifyTilesUpdates));
+            }
+        }
+    }
+    applySharedTerrainToTiles();
+}
+
+void Tiled2dMapRasterLayer::applySharedTerrainToTile(const std::shared_ptr<Textured2dLayerObject> &tileObject,
+                                                     const ::RectCoord &bounds) {
+    const auto map = mapInterface;
+    if (!map || !sharedTerrainActive ||
+        !map->getGraphicsObjectFactory()->supportsHardwareTessellation()) {
+        return;
+    }
+    const auto field = sharedHeightField;
+    const bool draped = field && field->hasContent() && field->hasCoverage(bounds);
+    tileObject->setTerrainDisplacement(draped, 0.0f);
+    // Raster surfaces must record their actual depth for nearest-surface self-occlusion.
+    // A large read-only tolerance lets hidden rear tiles overwrite foreground ridges.
+    if (!rendering) {
+        // Rendering modes own their depth policy; overlays must retain read-only depth.
+        tileObject->setDrapedDepth(true, 0.0f);
+    }
+}
+
+void Tiled2dMapRasterLayer::applySharedTerrainToMask(const std::shared_ptr<PolygonMaskObject> &tileMask,
+                                                     const ::RectCoord &bounds) {
+    const auto map = mapInterface;
+    if (!map || !sharedTerrainActive ||
+        !map->getGraphicsObjectFactory()->supportsHardwareTessellation()) {
+        return;
+    }
+    const auto field = sharedHeightField;
+    tileMask->setTerrainDisplacement(field && field->hasContent() && field->hasCoverage(bounds), 0.0f);
+}
+
+void Tiled2dMapRasterLayer::applySharedTerrainToTiles() {
+    const auto map = mapInterface;
+    if (!map || !sharedTerrainActive ||
+        !map->getGraphicsObjectFactory()->supportsHardwareTessellation()) {
+        return;
+    }
+    {
+        std::lock_guard<std::recursive_mutex> lock(updateMutex);
+        for (const auto &[tile, tileObject] : tileObjectMap) {
+            if (!tileObject) continue;
+            const auto &bounds = tile.tileInfo.tileInfo.bounds;
+            applySharedTerrainToTile(tileObject, bounds);
+            const auto mask = tileMaskMap.find(tile.tileInfo);
+            if (mask != tileMaskMap.end() && mask->second.getMaskObject()) {
+                applySharedTerrainToMask(mask->second.getMaskObject(), bounds);
+            }
+        }
+    }
+    // Field callbacks run while building the current frame; no extra frame is needed.
+    updateReadyStateListenerIfNeeded();
 }
 
 void Tiled2dMapRasterLayer::setSourceMaskTileGeometryTileSelectionOptimization(bool enabled) {
-    rasterSource.message(MFN(&Tiled2dMapRasterSource::setMaskTileGeometryTileSelectionOptimizationEnabled), enabled);
+    if (!usesTerrainTileGeometry()) {
+        rasterSource.message(MFN(&Tiled2dMapRasterSource::setMaskTileGeometryTileSelectionOptimizationEnabled), enabled);
+    }
+}
+
+bool Tiled2dMapRasterLayer::usesTerrainEdgeGeometry() const {
+    // Multiplicative overlays must shade each surface once. Terrain skirts and
+    // expanded mask edges would multiply the colour again along tile boundaries.
+    return !rendering || rendering->getBlendMode() != BlendMode::MULTIPLY;
+}
+
+float Tiled2dMapRasterLayer::tileRenderOverlap(bool is3D, bool geometryMask) const {
+    return geometryMask && (!is3D || !usesTerrainEdgeGeometry()) ? 0.0f : RASTER_TILE_RENDER_OVERLAP_FACTOR;
 }
 
 bool Tiled2dMapRasterLayer::usesMaskTileGeometry() const {
-    return useMaskTileGeometry && layerConfig->getZoomInfo().maskTile;
+    return useMaskTileGeometry.value_or(sharedTerrainActive) && layerConfig->getZoomInfo().maskTile;
 }
 
 bool Tiled2dMapRasterLayer::usesStencilTileMasking() const {
     return layerConfig->getZoomInfo().maskTile && !usesMaskTileGeometry();
+}
+
+void Tiled2dMapRasterLayer::setRendering(const std::shared_ptr<RasterRenderingInterface> &value) {
+    std::lock_guard<std::recursive_mutex> lock(updateMutex);
+    if (mapInterface) throw std::logic_error("Set raster rendering before adding the layer to a map");
+    rendering = value;
 }

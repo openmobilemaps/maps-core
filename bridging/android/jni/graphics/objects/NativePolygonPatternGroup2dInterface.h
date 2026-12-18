@@ -33,6 +33,8 @@ private:
         JavaProxy(JniType j);
         ~JavaProxy();
 
+        /*nullable*/ std::shared_ptr<::IndexedGeometryInterface> getGeometry() override;
+        void setGeometry(const /*not-null*/ std::shared_ptr<::IndexedGeometryInterface> & geometry) override;
         void setVertices(const ::SharedBytes & vertices, const ::SharedBytes & indices, const ::Vec3D & origin) override;
         void setOpacities(const ::SharedBytes & values) override;
         void setTextureCoordinates(const ::SharedBytes & values) override;
@@ -40,6 +42,7 @@ private:
         void setScalingFactors(const ::Vec2F & factor) override;
         void loadTexture(const /*not-null*/ std::shared_ptr<::RenderingContextInterface> & context, const /*not-null*/ std::shared_ptr<::TextureHolderInterface> & textureHolder) override;
         void removeTexture() override;
+        void setTerrainDisplacement(bool enabled, float heightOffset) override;
         /*not-null*/ std::shared_ptr<::GraphicsObjectInterface> asGraphicsObject() override;
 
     private:
@@ -47,6 +50,8 @@ private:
     };
 
     const ::djinni::GlobalRef<jclass> clazz { ::djinni::jniFindClass("io/openmobilemaps/mapscore/shared/graphics/objects/PolygonPatternGroup2dInterface") };
+    const jmethodID method_getGeometry { ::djinni::jniGetMethodID(clazz.get(), "getGeometry", "()Lio/openmobilemaps/mapscore/shared/graphics/objects/IndexedGeometryInterface;") };
+    const jmethodID method_setGeometry { ::djinni::jniGetMethodID(clazz.get(), "setGeometry", "(Lio/openmobilemaps/mapscore/shared/graphics/objects/IndexedGeometryInterface;)V") };
     const jmethodID method_setVertices { ::djinni::jniGetMethodID(clazz.get(), "setVertices", "(Lio/openmobilemaps/mapscore/shared/graphics/common/SharedBytes;Lio/openmobilemaps/mapscore/shared/graphics/common/SharedBytes;Lio/openmobilemaps/mapscore/shared/graphics/common/Vec3D;)V") };
     const jmethodID method_setOpacities { ::djinni::jniGetMethodID(clazz.get(), "setOpacities", "(Lio/openmobilemaps/mapscore/shared/graphics/common/SharedBytes;)V") };
     const jmethodID method_setTextureCoordinates { ::djinni::jniGetMethodID(clazz.get(), "setTextureCoordinates", "(Lio/openmobilemaps/mapscore/shared/graphics/common/SharedBytes;)V") };
@@ -54,6 +59,7 @@ private:
     const jmethodID method_setScalingFactors { ::djinni::jniGetMethodID(clazz.get(), "setScalingFactors", "(Lio/openmobilemaps/mapscore/shared/graphics/common/Vec2F;)V") };
     const jmethodID method_loadTexture { ::djinni::jniGetMethodID(clazz.get(), "loadTexture", "(Lio/openmobilemaps/mapscore/shared/graphics/RenderingContextInterface;Lio/openmobilemaps/mapscore/shared/graphics/objects/TextureHolderInterface;)V") };
     const jmethodID method_removeTexture { ::djinni::jniGetMethodID(clazz.get(), "removeTexture", "()V") };
+    const jmethodID method_setTerrainDisplacement { ::djinni::jniGetMethodID(clazz.get(), "setTerrainDisplacement", "(ZF)V") };
     const jmethodID method_asGraphicsObject { ::djinni::jniGetMethodID(clazz.get(), "asGraphicsObject", "()Lio/openmobilemaps/mapscore/shared/graphics/objects/GraphicsObjectInterface;") };
 };
 

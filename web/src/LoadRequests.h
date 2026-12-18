@@ -22,11 +22,13 @@ struct DataLoadRequest {
 };
 
 struct TextureLoadRequest {
-    TextureLoadRequest(const std::string &url, const std::optional<std::string> &etag)
+    TextureLoadRequest(const std::string &url, const std::optional<std::string> &etag, bool premultiplyAlpha)
         : url(url)
-        , etag(etag) {}
+        , etag(etag)
+        , premultiplyAlpha(premultiplyAlpha) {}
 
     std::string url;
     std::optional<std::string> etag;
+    bool premultiplyAlpha;
     djinni::Promise<TextureLoaderResult> promise;
 };

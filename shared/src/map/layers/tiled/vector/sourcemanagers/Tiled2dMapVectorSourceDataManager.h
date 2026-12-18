@@ -11,6 +11,7 @@
 #pragma once
 
 #include "MapInterface.h"
+#include "Tiled2dMapElevationProvider.h"
 #include "Tiled2dMapTileInfo.h"
 #include "Tiled2dMapVectorLayerConfig.h"
 #include "VectorMapSourceDescription.h"
@@ -25,9 +26,10 @@
 #include <unordered_set>
 
 class Tiled2dMapVectorLayer;
+class TerrainHeightField;
 class Tiled2dMapVectorTile;
-class SpriteData;
-class Tiled2dMapVectorLayerUpdateInformation;
+struct SpriteData;
+struct Tiled2dMapVectorLayerUpdateInformation;
 
 class Tiled2dMapVectorSourceDataManager : public ActorObject {
 public:
@@ -46,6 +48,8 @@ public:
 
     virtual void resume() = 0;
 
+    virtual void setup() = 0;
+
     virtual void clear() = 0;
 
     virtual void setAlpha(float alpha) = 0;
@@ -62,21 +66,31 @@ public:
 
     virtual void updateLayerDescriptions(std::vector<Tiled2dMapVectorLayerUpdateInformation> layerUpdates);
 
-    virtual bool onClickUnconfirmed(const std::unordered_set<std::string> &layers, const Vec2F &posScreen) = 0;
+    virtual bool onClickUnconfirmed(const std::string &layer, const Vec2F &posScreen) = 0;
 
-    virtual bool onClickConfirmed(const std::unordered_set<std::string> &layers, const Vec2F &posScreen) = 0;
+    virtual bool onClickConfirmed(const std::string &layer, const Vec2F &posScreen) = 0;
 
-    virtual bool onDoubleClick(const std::unordered_set<std::string> &layers, const Vec2F &posScreen) = 0;
+    virtual bool onDoubleClick(const std::string &layer, const Vec2F &posScreen) = 0;
 
-    virtual bool onLongPress(const std::unordered_set<std::string> &layers, const Vec2F &posScreen) = 0;
+    virtual bool onLongPress(const std::string &layer, const Vec2F &posScreen) = 0;
 
-    virtual bool onTwoFingerClick(const std::unordered_set<std::string> &layers, const Vec2F &posScreen1, const Vec2F &posScreen2) = 0;
+    virtual bool onTwoFingerClick(const std::string &layer, const Vec2F &posScreen1, const Vec2F &posScreen2) = 0;
 
     virtual void clearTouch() = 0;
 
-    virtual bool performClick(const std::unordered_set<std::string> &layers, const Coord &coord) = 0;
+    virtual bool performClick(const std::string &layer, const Coord &coord) = 0;
 
     virtual void setSprites(std::string spriteId, std::shared_ptr<SpriteData> spriteData, std::shared_ptr<TextureHolderInterface> spriteTexture) {}
+
+    // when set, the tile masks of this manager are draped onto the elevation raster
+    virtual void setElevationProvider(const std::shared_ptr<Tiled2dMapElevationProvider> &elevationProvider) {
+        this->elevationProvider = elevationProvider;
+    }
+
+    // the shared terrain height field the displaced tiles and masks of this manager follow
+    virtual void setTerrainHeightField(const std::shared_ptr<TerrainHeightField> &heightField) {
+        this->heightField = heightField;
+    }
 
     virtual LayerReadyState isReadyToRenderOffscreen();
 
@@ -99,4 +113,7 @@ protected:
     size_t readyManagerIndex;
 
     const std::shared_ptr<Tiled2dMapVectorStateManager> featureStateManager;
+
+    std::shared_ptr<Tiled2dMapElevationProvider> elevationProvider;
+    std::shared_ptr<TerrainHeightField> heightField;
 };

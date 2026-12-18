@@ -8,6 +8,7 @@
 #include "NativeColorShaderInterface.h"
 #include "NativeElevationInterpolationShaderInterface.h"
 #include "NativeLineGroupShaderInterface.h"
+#include "NativeMeshLitShaderInterface.h"
 #include "NativePolygonGroupShaderInterface.h"
 #include "NativePolygonPatternGroupShaderInterface.h"
 #include "NativeRasterShaderInterface.h"
@@ -15,6 +16,7 @@
 #include "NativeSphereEffectShaderInterface.h"
 #include "NativeStretchInstancedShaderInterface.h"
 #include "NativeStretchShaderInterface.h"
+#include "NativeTerrainHeightFieldBlitShaderInterface.h"
 #include "NativeTextInstancedShaderInterface.h"
 #include "NativeTextShaderInterface.h"
 
@@ -36,6 +38,8 @@ em::val NativeShaderFactoryInterface::cppProxyMethods() {
         "createColorCircleShader",
         "createUnitSphereColorCircleShader",
         "createPolygonGroupShader",
+        "createPolygonExtrusionGroupShader",
+        "createPolygonExtrusionPatternGroupShader",
         "createPolygonPatternGroupShader",
         "createTextShader",
         "createTextInstancedShader",
@@ -43,13 +47,21 @@ em::val NativeShaderFactoryInterface::cppProxyMethods() {
         "createRasterShader",
         "createUnitSphereRasterShader",
         "createQuadTessellatedShader",
+        "createQuadTessellatedDisplacedShader",
+        "createQuadTessellatedDisplacedColorShader",
+        "createRasterSamplingVisualizationShader",
+        "createUnitSphereRasterSamplingVisualizationShader",
+        "createQuadTessellatedSamplingVisualizationShader",
+        "createQuadTessellatedDisplacedSamplingVisualizationShader",
         "createStretchShader",
         "createStretchInstancedShader",
         "createIcosahedronColorShader",
+        "createMeshLitShader",
         "createSphereEffectShader",
         "createSkySphereShader",
         "createSkySphereLocalShader",
         "createElevationInterpolationShader",
+        "createTerrainHeightFieldBlitShader",
     });
     return methods;
 }
@@ -181,6 +193,24 @@ em::val NativeShaderFactoryInterface::createPolygonGroupShader(const CppType& se
         return ::djinni::ExceptionHandlingTraits<::djinni_generated::NativePolygonGroupShaderInterface>::handleNativeException(e);
     }
 }
+em::val NativeShaderFactoryInterface::createPolygonExtrusionGroupShader(const CppType& self, bool w_unitSphere) {
+    try {
+        auto r = self->createPolygonExtrusionGroupShader(::djinni::Bool::toCpp(w_unitSphere));
+        return ::djinni_generated::NativePolygonGroupShaderInterface::fromCpp(r);
+    }
+    catch(const std::exception& e) {
+        return ::djinni::ExceptionHandlingTraits<::djinni_generated::NativePolygonGroupShaderInterface>::handleNativeException(e);
+    }
+}
+em::val NativeShaderFactoryInterface::createPolygonExtrusionPatternGroupShader(const CppType& self, bool w_unitSphere) {
+    try {
+        auto r = self->createPolygonExtrusionPatternGroupShader(::djinni::Bool::toCpp(w_unitSphere));
+        return ::djinni_generated::NativePolygonGroupShaderInterface::fromCpp(r);
+    }
+    catch(const std::exception& e) {
+        return ::djinni::ExceptionHandlingTraits<::djinni_generated::NativePolygonGroupShaderInterface>::handleNativeException(e);
+    }
+}
 em::val NativeShaderFactoryInterface::createPolygonPatternGroupShader(const CppType& self, bool w_fadeInPattern,bool w_unitSphere) {
     try {
         auto r = self->createPolygonPatternGroupShader(::djinni::Bool::toCpp(w_fadeInPattern),
@@ -245,6 +275,60 @@ em::val NativeShaderFactoryInterface::createQuadTessellatedShader(const CppType&
         return ::djinni::ExceptionHandlingTraits<::djinni_generated::NativeRasterShaderInterface>::handleNativeException(e);
     }
 }
+em::val NativeShaderFactoryInterface::createQuadTessellatedDisplacedShader(const CppType& self) {
+    try {
+        auto r = self->createQuadTessellatedDisplacedShader();
+        return ::djinni_generated::NativeRasterShaderInterface::fromCpp(r);
+    }
+    catch(const std::exception& e) {
+        return ::djinni::ExceptionHandlingTraits<::djinni_generated::NativeRasterShaderInterface>::handleNativeException(e);
+    }
+}
+em::val NativeShaderFactoryInterface::createQuadTessellatedDisplacedColorShader(const CppType& self) {
+    try {
+        auto r = self->createQuadTessellatedDisplacedColorShader();
+        return ::djinni_generated::NativeColorShaderInterface::fromCpp(r);
+    }
+    catch(const std::exception& e) {
+        return ::djinni::ExceptionHandlingTraits<::djinni_generated::NativeColorShaderInterface>::handleNativeException(e);
+    }
+}
+em::val NativeShaderFactoryInterface::createRasterSamplingVisualizationShader(const CppType& self) {
+    try {
+        auto r = self->createRasterSamplingVisualizationShader();
+        return ::djinni_generated::NativeRasterShaderInterface::fromCpp(r);
+    }
+    catch(const std::exception& e) {
+        return ::djinni::ExceptionHandlingTraits<::djinni_generated::NativeRasterShaderInterface>::handleNativeException(e);
+    }
+}
+em::val NativeShaderFactoryInterface::createUnitSphereRasterSamplingVisualizationShader(const CppType& self) {
+    try {
+        auto r = self->createUnitSphereRasterSamplingVisualizationShader();
+        return ::djinni_generated::NativeRasterShaderInterface::fromCpp(r);
+    }
+    catch(const std::exception& e) {
+        return ::djinni::ExceptionHandlingTraits<::djinni_generated::NativeRasterShaderInterface>::handleNativeException(e);
+    }
+}
+em::val NativeShaderFactoryInterface::createQuadTessellatedSamplingVisualizationShader(const CppType& self) {
+    try {
+        auto r = self->createQuadTessellatedSamplingVisualizationShader();
+        return ::djinni_generated::NativeRasterShaderInterface::fromCpp(r);
+    }
+    catch(const std::exception& e) {
+        return ::djinni::ExceptionHandlingTraits<::djinni_generated::NativeRasterShaderInterface>::handleNativeException(e);
+    }
+}
+em::val NativeShaderFactoryInterface::createQuadTessellatedDisplacedSamplingVisualizationShader(const CppType& self) {
+    try {
+        auto r = self->createQuadTessellatedDisplacedSamplingVisualizationShader();
+        return ::djinni_generated::NativeRasterShaderInterface::fromCpp(r);
+    }
+    catch(const std::exception& e) {
+        return ::djinni::ExceptionHandlingTraits<::djinni_generated::NativeRasterShaderInterface>::handleNativeException(e);
+    }
+}
 em::val NativeShaderFactoryInterface::createStretchShader(const CppType& self) {
     try {
         auto r = self->createStretchShader();
@@ -270,6 +354,15 @@ em::val NativeShaderFactoryInterface::createIcosahedronColorShader(const CppType
     }
     catch(const std::exception& e) {
         return ::djinni::ExceptionHandlingTraits<::djinni_generated::NativeColorShaderInterface>::handleNativeException(e);
+    }
+}
+em::val NativeShaderFactoryInterface::createMeshLitShader(const CppType& self) {
+    try {
+        auto r = self->createMeshLitShader();
+        return ::djinni_generated::NativeMeshLitShaderInterface::fromCpp(r);
+    }
+    catch(const std::exception& e) {
+        return ::djinni::ExceptionHandlingTraits<::djinni_generated::NativeMeshLitShaderInterface>::handleNativeException(e);
     }
 }
 em::val NativeShaderFactoryInterface::createSphereEffectShader(const CppType& self) {
@@ -308,6 +401,15 @@ em::val NativeShaderFactoryInterface::createElevationInterpolationShader(const C
         return ::djinni::ExceptionHandlingTraits<::djinni_generated::NativeElevationInterpolationShaderInterface>::handleNativeException(e);
     }
 }
+em::val NativeShaderFactoryInterface::createTerrainHeightFieldBlitShader(const CppType& self) {
+    try {
+        auto r = self->createTerrainHeightFieldBlitShader();
+        return ::djinni::Optional<std::optional, ::djinni_generated::NativeTerrainHeightFieldBlitShaderInterface>::fromCpp(r);
+    }
+    catch(const std::exception& e) {
+        return ::djinni::ExceptionHandlingTraits<::djinni::Optional<std::optional, ::djinni_generated::NativeTerrainHeightFieldBlitShaderInterface>>::handleNativeException(e);
+    }
+}
 
 EMSCRIPTEN_BINDINGS(_shader_factory_interface) {
     em::class_<::ShaderFactoryInterface>("ShaderFactoryInterface")
@@ -327,6 +429,8 @@ EMSCRIPTEN_BINDINGS(_shader_factory_interface) {
         .function("createColorCircleShader", NativeShaderFactoryInterface::createColorCircleShader)
         .function("createUnitSphereColorCircleShader", NativeShaderFactoryInterface::createUnitSphereColorCircleShader)
         .function("createPolygonGroupShader", NativeShaderFactoryInterface::createPolygonGroupShader)
+        .function("createPolygonExtrusionGroupShader", NativeShaderFactoryInterface::createPolygonExtrusionGroupShader)
+        .function("createPolygonExtrusionPatternGroupShader", NativeShaderFactoryInterface::createPolygonExtrusionPatternGroupShader)
         .function("createPolygonPatternGroupShader", NativeShaderFactoryInterface::createPolygonPatternGroupShader)
         .function("createTextShader", NativeShaderFactoryInterface::createTextShader)
         .function("createTextInstancedShader", NativeShaderFactoryInterface::createTextInstancedShader)
@@ -334,13 +438,21 @@ EMSCRIPTEN_BINDINGS(_shader_factory_interface) {
         .function("createRasterShader", NativeShaderFactoryInterface::createRasterShader)
         .function("createUnitSphereRasterShader", NativeShaderFactoryInterface::createUnitSphereRasterShader)
         .function("createQuadTessellatedShader", NativeShaderFactoryInterface::createQuadTessellatedShader)
+        .function("createQuadTessellatedDisplacedShader", NativeShaderFactoryInterface::createQuadTessellatedDisplacedShader)
+        .function("createQuadTessellatedDisplacedColorShader", NativeShaderFactoryInterface::createQuadTessellatedDisplacedColorShader)
+        .function("createRasterSamplingVisualizationShader", NativeShaderFactoryInterface::createRasterSamplingVisualizationShader)
+        .function("createUnitSphereRasterSamplingVisualizationShader", NativeShaderFactoryInterface::createUnitSphereRasterSamplingVisualizationShader)
+        .function("createQuadTessellatedSamplingVisualizationShader", NativeShaderFactoryInterface::createQuadTessellatedSamplingVisualizationShader)
+        .function("createQuadTessellatedDisplacedSamplingVisualizationShader", NativeShaderFactoryInterface::createQuadTessellatedDisplacedSamplingVisualizationShader)
         .function("createStretchShader", NativeShaderFactoryInterface::createStretchShader)
         .function("createStretchInstancedShader", NativeShaderFactoryInterface::createStretchInstancedShader)
         .function("createIcosahedronColorShader", NativeShaderFactoryInterface::createIcosahedronColorShader)
+        .function("createMeshLitShader", NativeShaderFactoryInterface::createMeshLitShader)
         .function("createSphereEffectShader", NativeShaderFactoryInterface::createSphereEffectShader)
         .function("createSkySphereShader", NativeShaderFactoryInterface::createSkySphereShader)
         .function("createSkySphereLocalShader", NativeShaderFactoryInterface::createSkySphereLocalShader)
         .function("createElevationInterpolationShader", NativeShaderFactoryInterface::createElevationInterpolationShader)
+        .function("createTerrainHeightFieldBlitShader", NativeShaderFactoryInterface::createTerrainHeightFieldBlitShader)
         ;
 }
 

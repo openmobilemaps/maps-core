@@ -22,6 +22,7 @@
 #include "IconTextFit.h"
 #include "SymbolZOrder.h"
 #include "FeatureValueEvaluator.h"
+#include "AnimationInterpolator.h"
 
 class SymbolVectorStyle {
 public:
@@ -67,7 +68,12 @@ public:
                       std::shared_ptr<Value> blendMode,
                       std::shared_ptr<Value> symbolZOrder,
                       int64_t transitionDuration,
-                      int64_t transitionDelay):
+                      int64_t transitionDelay,
+                      InterpolatorFunction transitionEasing,
+                      int64_t featureStateTransitionDuration,
+                      int64_t featureStateTransitionDelay,
+                      InterpolatorFunction featureStateTransitionEasing,
+                      std::shared_ptr<Value> textPitchAlignment = nullptr):
     textSizeEvaluator(textSize),
     textFontEvaluator(textFont),
     textFieldEvaluator(textField),
@@ -106,11 +112,16 @@ public:
     iconOptionalEvaluator(iconOptional),
     textLineHeightEvaluator(textLineHeight),
     textRotationAlignmentEvaluator(textRotationAlignment),
+    textPitchAlignmentEvaluator(textPitchAlignment),
     iconRotationAlignmentEvaluator(iconRotationAlignment),
     blendModeEvaluator(blendMode),
     symbolZOrderEvaluator(symbolZOrder),
     transitionDuration(transitionDuration),
-    transitionDelay(transitionDelay) {}
+    transitionDelay(transitionDelay),
+    transitionEasing(transitionEasing),
+    featureStateTransitionDuration(featureStateTransitionDuration),
+    featureStateTransitionDelay(featureStateTransitionDelay),
+    featureStateTransitionEasing(featureStateTransitionEasing) {}
 
     SymbolVectorStyle(SymbolVectorStyle &style)
             : textSizeEvaluator(style.textSizeEvaluator),
@@ -151,11 +162,16 @@ public:
               iconRotateEvaluator(style.iconRotateEvaluator),
               iconOptionalEvaluator(style.iconOptionalEvaluator),
               textRotationAlignmentEvaluator(style.textRotationAlignmentEvaluator),
+              textPitchAlignmentEvaluator(style.textPitchAlignmentEvaluator),
               iconRotationAlignmentEvaluator(style.iconRotationAlignmentEvaluator),
               blendModeEvaluator(style.blendModeEvaluator),
               symbolZOrderEvaluator(style.symbolZOrderEvaluator),
               transitionDuration(style.transitionDuration),
-              transitionDelay(style.transitionDelay) {
+              transitionDelay(style.transitionDelay),
+              transitionEasing(style.transitionEasing),
+              featureStateTransitionDuration(style.featureStateTransitionDuration),
+              featureStateTransitionDelay(style.featureStateTransitionDelay),
+              featureStateTransitionEasing(style.featureStateTransitionEasing) {
 
                   if(symbolSortKeyEvaluator.getValue() != nullptr) {
                       auto usedKeysCollection = symbolSortKeyEvaluator.getValue()->getUsedKeys();
@@ -173,7 +189,7 @@ public:
             textColorEvaluator.getValue(), textHaloColorEvaluator.getValue(), textHaloWidthEvaluator.getValue(), textHaloBlurEvaluator.getValue(), textPaddingEvaluator.getValue(), symbolSortKeyEvaluator.getValue(), symbolPlacementEvaluator.getValue(), iconImageEvaluator.getValue(),
             iconAnchorEvaluator.getValue(), iconOffsetEvaluator.getValue(), textAnchorEvaluator.getValue(), textVariableAnchorEvaluator.getValue(), textRotateEvaluator.getValue(), symbolSpacingEvaluator.getValue(),
             iconSizeEvaluator.getValue(), textLineHeightEvaluator.getValue(), textLetterSpacingEvaluator.getValue(), textAllowOverlapEvaluator.getValue(), iconAllowOverlapEvaluator.getValue(),
-            iconPaddingEvaluator.getValue(), textOpacityEvaluator.getValue(), iconOpacityEvaluator.getValue(), iconRotationAlignmentEvaluator.getValue(), textRotationAlignmentEvaluator.getValue(),
+            iconPaddingEvaluator.getValue(), textOpacityEvaluator.getValue(), iconOpacityEvaluator.getValue(), iconRotationAlignmentEvaluator.getValue(), textRotationAlignmentEvaluator.getValue(), textPitchAlignmentEvaluator.getValue(),
             iconTextFitEvaluator.getValue(), iconTextFitPaddingEvaluator.getValue(), textMaxWidthEvaluator.getValue(), textMaxAngleEvaluator.getValue(), iconRotateEvaluator.getValue(), blendModeEvaluator.getValue(),
             textOptionalEvaluator.getValue(), iconOptionalEvaluator.getValue(), symbolZOrderEvaluator.getValue(), iconImageCustomProviderEvaluator.getValue()
         };
@@ -413,6 +429,11 @@ public:
         return textRotationAlignmentEvaluator.getResult(context, defaultValue);
     }
 
+    FeatureValueEvaluationResult<SymbolAlignment> getTextPitchAlignment(const EvaluationContext &context) {
+        static const SymbolAlignment defaultValue = SymbolAlignment::AUTO;
+        return textPitchAlignmentEvaluator.getResult(context, defaultValue);
+    }
+
     SymbolAlignment getIconRotationAlignment(const EvaluationContext &context) {
         static const SymbolAlignment defaultValue = SymbolAlignment::AUTO;
         return iconRotationAlignmentEvaluator.getResult(context, defaultValue).value;
@@ -442,12 +463,77 @@ public:
         return transitionDelay;
     }
 
+    InterpolatorFunction getTransitionEasing() const {
+        return transitionEasing;
+    }
+
+    int64_t getFeatureStateTransitionDuration() const {
+        return featureStateTransitionDuration;
+    }
+
+    int64_t getFeatureStateTransitionDelay() const {
+        return featureStateTransitionDelay;
+    }
+
+    InterpolatorFunction getFeatureStateTransitionEasing() const {
+        return featureStateTransitionEasing;
+    }
+
     const bool symbolSortKeyNeedsRecomputation() const {
         return !symbolSortKeyIsIndependent;
     }
 
+    void setStateTransition(const std::shared_ptr<FeatureStateTransition> &transition) {
+        blendModeEvaluator.stateTransition = transition;
+        textSizeEvaluator.stateTransition = transition;
+        textFontEvaluator.stateTransition = transition;
+        textFieldEvaluator.stateTransition = transition;
+        textTransformEvaluator.stateTransition = transition;
+        textOffsetEvaluator.stateTransition = transition;
+        textRadialOffsetEvaluator.stateTransition = transition;
+        textColorEvaluator.stateTransition = transition;
+        textHaloColorEvaluator.stateTransition = transition;
+        textHaloWidthEvaluator.stateTransition = transition;
+        textHaloBlurEvaluator.stateTransition = transition;
+        textPaddingEvaluator.stateTransition = transition;
+        iconPaddingEvaluator.stateTransition = transition;
+        textLetterSpacingEvaluator.stateTransition = transition;
+        textOpacityEvaluator.stateTransition = transition;
+        iconOpacityEvaluator.stateTransition = transition;
+        textAllowOverlapEvaluator.stateTransition = transition;
+        symbolSortKeyEvaluator.stateTransition = transition;
+        iconImageEvaluator.stateTransition = transition;
+        iconImageCustomProviderEvaluator.stateTransition = transition;
+        iconAnchorEvaluator.stateTransition = transition;
+        iconOffsetEvaluator.stateTransition = transition;
+        iconOptionalEvaluator.stateTransition = transition;
+        textOptionalEvaluator.stateTransition = transition;
+        textAnchorEvaluator.stateTransition = transition;
+        textJustifyEvaluator.stateTransition = transition;
+        symbolPlacementEvaluator.stateTransition = transition;
+        textVariableAnchorEvaluator.stateTransition = transition;
+        textRotateEvaluator.stateTransition = transition;
+        iconRotateEvaluator.stateTransition = transition;
+        symbolSpacingEvaluator.stateTransition = transition;
+        iconSizeEvaluator.stateTransition = transition;
+        iconAllowOverlapEvaluator.stateTransition = transition;
+        textLineHeightEvaluator.stateTransition = transition;
+        textMaxWidthEvaluator.stateTransition = transition;
+        textMaxAngleEvaluator.stateTransition = transition;
+        textRotationAlignmentEvaluator.stateTransition = transition;
+        textPitchAlignmentEvaluator.stateTransition = transition;
+        iconRotationAlignmentEvaluator.stateTransition = transition;
+        iconTextFitEvaluator.stateTransition = transition;
+        iconTextFitPaddingEvaluator.stateTransition = transition;
+        symbolZOrderEvaluator.stateTransition = transition;
+    }
+
     int64_t transitionDuration;
     int64_t transitionDelay;
+    InterpolatorFunction transitionEasing;
+    int64_t featureStateTransitionDuration;
+    int64_t featureStateTransitionDelay;
+    InterpolatorFunction featureStateTransitionEasing;
 
     FeatureValueEvaluator<BlendMode> blendModeEvaluator;
     FeatureValueEvaluator<double> textSizeEvaluator;
@@ -486,6 +572,7 @@ public:
     FeatureValueEvaluator<int64_t> textMaxWidthEvaluator;
     FeatureValueEvaluator<double> textMaxAngleEvaluator;
     FeatureValueEvaluator<SymbolAlignment> textRotationAlignmentEvaluator;
+    FeatureValueEvaluator<SymbolAlignment> textPitchAlignmentEvaluator;
     FeatureValueEvaluator<SymbolAlignment> iconRotationAlignmentEvaluator;
     FeatureValueEvaluator<IconTextFit> iconTextFitEvaluator;
     FeatureValueEvaluator<std::vector<float>> iconTextFitPaddingEvaluator;
@@ -498,6 +585,8 @@ class SymbolVectorLayerDescription: public VectorLayerDescription {
 public:
     VectorLayerType getType() override { return VectorLayerType::symbol; };
     SymbolVectorStyle style;
+    bool featureStateTransitions = false;
+    std::shared_ptr<Value> keepAlive;
 
     SymbolVectorLayerDescription(std::string identifier,
                                  std::string source,
@@ -519,12 +608,15 @@ public:
                                                                      filter ? filter->clone() : nullptr, style, renderPassIndex,
                                                                      interactable ? interactable : nullptr, selfMasked);
         copyRenderPassOptionsTo(*cloned);
+        cloned->featureStateTransitions = featureStateTransitions;
+        cloned->keepAlive = keepAlive ? keepAlive->clone() : nullptr;
         return cloned;
     }
 
     virtual UsedKeysCollection getUsedKeys() const override {
         UsedKeysCollection usedKeys;
 
+        if (keepAlive) usedKeys.includeOther(keepAlive->getUsedKeys());
         auto parentKeys = VectorLayerDescription::getUsedKeys();
         usedKeys.includeOther(parentKeys);
 

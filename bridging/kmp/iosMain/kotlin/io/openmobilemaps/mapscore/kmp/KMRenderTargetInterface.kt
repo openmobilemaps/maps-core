@@ -8,6 +8,8 @@ package io.openmobilemaps.mapscore.kmp
 
 import swiftPMImport.io.openmobilemaps.mapscore.kmp.MCOpenGlRenderTargetInterfaceProtocol
 import swiftPMImport.io.openmobilemaps.mapscore.kmp.MCRenderTargetInterfaceProtocol
+import swiftPMImport.io.openmobilemaps.mapscore.kmp.MCTextureHolderInterfaceProtocol
+import swiftPMImport.io.openmobilemaps.mapscore.kmp.MCVec2I
 
 import kotlin.experimental.ExperimentalObjCName
 import kotlin.native.ObjCName
@@ -19,6 +21,16 @@ actual interface KMRenderTargetInterface
 {
 
     actual fun asGlRenderTargetInterface(): KMOpenGlRenderTargetInterface?
+
+    actual fun setCached(cached: Boolean)
+
+    actual fun invalidate()
+
+    actual fun needsRender(): Boolean
+
+    actual fun didRender()
+
+    actual fun getTexture(size: io.openmobilemaps.mapscore.kmp.KMVec2I): io.openmobilemaps.mapscore.kmp.KMTextureHolderInterface?
 }
 
 private class KMRenderTargetInterfacePlatformWrapper(internal val nativeHandle: MCRenderTargetInterfaceProtocol) : KMRenderTargetInterface
@@ -28,6 +40,28 @@ private class KMRenderTargetInterfacePlatformWrapper(internal val nativeHandle: 
         val result = nativeHandle.asGlRenderTargetInterface()
         return result?.let { (it as MCOpenGlRenderTargetInterfaceProtocol).asKmp() }
     }
+
+    override fun setCached(cached: Boolean) {
+        nativeHandle.setCached(cached)
+    }
+
+    override fun invalidate() {
+        nativeHandle.invalidate()
+    }
+
+    override fun needsRender(): Boolean {
+        val result = nativeHandle.needsRender()
+        return result
+    }
+
+    override fun didRender() {
+        nativeHandle.didRender()
+    }
+
+    override fun getTexture(size: io.openmobilemaps.mapscore.kmp.KMVec2I): io.openmobilemaps.mapscore.kmp.KMTextureHolderInterface? {
+        val result = nativeHandle.getTexture(size.asPlatform())
+        return result?.let { (it as MCTextureHolderInterfaceProtocol).asKmp() }
+    }
 }
 
 private class KMRenderTargetInterfacePlatformProxy(private val delegate: KMRenderTargetInterface) : NSObject(), MCRenderTargetInterfaceProtocol
@@ -35,6 +69,28 @@ private class KMRenderTargetInterfacePlatformProxy(private val delegate: KMRende
 
     override fun asGlRenderTargetInterface(): MCOpenGlRenderTargetInterfaceProtocol? {
         val result = delegate.asGlRenderTargetInterface()
+        return result?.let { it.asPlatform() }
+    }
+
+    override fun setCached(cached: Boolean) {
+        delegate.setCached(cached)
+    }
+
+    override fun invalidate() {
+        delegate.invalidate()
+    }
+
+    override fun needsRender(): Boolean {
+        val result = delegate.needsRender()
+        return result
+    }
+
+    override fun didRender() {
+        delegate.didRender()
+    }
+
+    override fun getTexture(size: MCVec2I): MCTextureHolderInterfaceProtocol? {
+        val result = delegate.getTexture((size as MCVec2I).asKmp())
         return result?.let { it.asPlatform() }
     }
 }

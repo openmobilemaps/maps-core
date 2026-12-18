@@ -5,6 +5,8 @@ package io.openmobilemaps.mapscore.kmp
 
 expect class KMTiled2dMapSourceInterface constructor(nativeHandle: Any) {
 
+    fun setLayerAttached(attached: Boolean)
+
     fun onVisibleBoundsChanged(visibleBounds: io.openmobilemaps.mapscore.kmp.KMRectCoord, curT: Int, zoom: Double)
 
     fun onCameraChange(viewMatrix: List<Float>, projectionMatrix: List<Float>, origin: io.openmobilemaps.mapscore.kmp.KMVec3D, verticalFov: Float, horizontalFov: Float, width: Float, height: Float, focusPointAltitude: Float, focusPointPosition: io.openmobilemaps.mapscore.kmp.KMCoord, zoom: Float, cameraPosition: io.openmobilemaps.mapscore.kmp.KMVec3D?, cameraMode: io.openmobilemaps.mapscore.kmp.KMMapCamera3dMode)
@@ -24,6 +26,8 @@ expect class KMTiled2dMapSourceInterface constructor(nativeHandle: Any) {
     fun resume()
 
     fun setTileLoadingPaused(paused: Boolean)
+
+    fun setTileAvailability(availability: io.openmobilemaps.mapscore.kmp.KMTavIndexInterface?)
 
     fun isReadyToRenderOffscreen(): io.openmobilemaps.mapscore.kmp.KMLayerReadyState
 

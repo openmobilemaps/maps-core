@@ -7,5 +7,7 @@ expect class KMRasterShaderInterface constructor(nativeHandle: Any) {
 
     fun setStyle(style: KMRasterShaderStyle)
 
+    fun setDrapedDepth(writesDepth: Boolean, toleranceMeters: Float)
+
     fun asShaderProgramInterface(): KMShaderProgramInterface
 }

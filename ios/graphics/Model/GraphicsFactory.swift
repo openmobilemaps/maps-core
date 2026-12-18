@@ -10,8 +10,28 @@
 
 import Foundation
 import MapCoreSharedModule
+import Metal
 
 class GraphicsFactory: MCGraphicsObjectFactoryInterface {
+    func supportsHardwareTessellation() -> Bool {
+        MetalContext.current.device.supportsHardwareTessellation
+    }
+
+    func supportsTextureDecoding() -> Bool {
+        true
+    }
+
+    /// Decode a read-only texture, optionally retaining its CPU pixels when supported.
+    func decodeTexture(_ data: Data, retainCpuPixels: Bool) -> MCTextureHolderInterface? {
+        if retainCpuPixels {
+            return try? TextureHolder(retainingCpuPixelsFrom: data)
+        }
+        return try? TextureHolder(data)
+    }
+
+    func createMutableTextureHolder(_ rgbaBytes: Data, width: Int32, height: Int32) -> MCMutableTextureHolderInterface? {
+        try? TextureHolder(rgbaData: rgbaBytes, width: Int(width), height: Int(height))
+    }
 
     func createQuadMask(_ is3d: Bool) -> (any MCQuad2dInterface)? {
         let shader = ColorShader(shader: .colorShader)
@@ -31,6 +51,11 @@ class GraphicsFactory: MCGraphicsObjectFactoryInterface {
     func createPolygonGroup(_ shader: MCShaderProgramInterface?) -> MCPolygonGroup2dInterface? {
         guard let shader else { fatalError("No Shader provided") }
         return PolygonGroup2d(shader: shader, metalContext: .current)
+    }
+
+    func createPolygonExtrusionPatternGroup(_ shader: MCShaderProgramInterface?) -> MCPolygonExtrusionPatternGroup2dInterface? {
+        guard let shader else { fatalError("No Shader provided") }
+        return PolygonExtrusionPatternGroup2d(shader: shader, metalContext: .current)
     }
 
     func createPolygonPatternGroup(_ shader: MCShaderProgramInterface?) -> MCPolygonPatternGroup2dInterface? {
@@ -53,8 +78,8 @@ class GraphicsFactory: MCGraphicsObjectFactoryInterface {
         return Quad2dTessellated(shader: shader, metalContext: .current)
     }
 
-    func createQuadTessellatedDisplaced() -> MCQuad2dInterface? {
-        let shader = RasterShader(shader: .quadTessellatedDisplaced)
+    func createQuadTessellatedDisplaced(_ shader: MCShaderProgramInterface?) -> MCQuad2dInterface? {
+        guard let shader else { fatalError("No Shader provided") }
         return Quad2dTessellatedDisplaced(shader: shader, metalContext: .current)
     }
 
@@ -96,5 +121,14 @@ class GraphicsFactory: MCGraphicsObjectFactoryInterface {
     func createIcosahedronObject(_ shader: MCShaderProgramInterface?) -> MCIcosahedronInterface? {
         guard let shader else { fatalError("No Shader provided") }
         return Icosahedron(shader: shader, metalContext: .current)
+    }
+
+    func createTriangleMesh(_ shader: MCShaderProgramInterface?) -> MCTriangleMeshInterface? {
+        guard let shader else { fatalError("No Shader provided") }
+        return TriangleMesh(shader: shader, metalContext: .current)
+    }
+
+    func createRenderTargetComposite() -> MCRenderTargetCompositeInterface? {
+        RenderTargetComposite(metalContext: .current)
     }
 }

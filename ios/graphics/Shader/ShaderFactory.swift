@@ -12,6 +12,29 @@ import Foundation
 import MapCoreSharedModule
 
 class ShaderFactory: MCShaderFactoryInterface {
+    /// Non-nil when raster imagery renders as a sampling visualization.
+    private let samplingVisualization: SamplingVisualizationSettings?
+
+    init(samplingVisualization: SamplingVisualizationSettings? = nil) {
+        self.samplingVisualization = samplingVisualization
+    }
+
+    convenience init(visualizeRasterSampling: Bool) {
+        self.init(samplingVisualization: visualizeRasterSampling ? SamplingVisualizationSettings() : nil)
+    }
+
+    private func rasterShader(_ normal: PipelineType, sampling: PipelineType) -> RasterShader {
+        samplingShader(samplingVisualization == nil ? normal : sampling)
+    }
+
+    private func samplingShader(_ type: PipelineType) -> RasterShader {
+        let shader = RasterShader(shader: type)
+        if let samplingVisualization {
+            shader.samplingVisualization = samplingVisualization
+        }
+        return shader
+    }
+
     func createSkySphereShader() -> (any MCSkySphereShaderInterface)? {
         SkySphereShader()
     }
@@ -21,15 +44,39 @@ class ShaderFactory: MCShaderFactoryInterface {
     }
 
     func createStretchInstancedShader(_ unitSphere: Bool) -> (any MCStretchInstancedShaderInterface)? {
-        StretchInstancedShader()
+        StretchInstancedShader(unitSphere: unitSphere)
     }
 
     func createUnitSphereRasterShader() -> MCRasterShaderInterface? {
-        RasterShader()
+        rasterShader(.rasterShader, sampling: .rasterSamplingVisualization)
     }
 
     func createQuadTessellatedShader() -> MCRasterShaderInterface? {
-        RasterShader(shader: .quadTessellatedShader)
+        rasterShader(.quadTessellatedShader, sampling: .quadTessellatedSamplingVisualization)
+    }
+
+    func createQuadTessellatedDisplacedShader() -> MCRasterShaderInterface? {
+        rasterShader(.quadTessellatedDisplaced, sampling: .quadTessellatedDisplacedSamplingVisualization)
+    }
+
+    func createQuadTessellatedDisplacedColorShader() -> MCColorShaderInterface? {
+        ColorShader(shader: .quadTessellatedDisplacedColor)
+    }
+
+    func createRasterSamplingVisualizationShader() -> MCRasterShaderInterface? {
+        samplingShader(.rasterSamplingVisualization)
+    }
+
+    func createUnitSphereRasterSamplingVisualizationShader() -> MCRasterShaderInterface? {
+        samplingShader(.rasterSamplingVisualization)
+    }
+
+    func createQuadTessellatedSamplingVisualizationShader() -> MCRasterShaderInterface? {
+        samplingShader(.quadTessellatedSamplingVisualization)
+    }
+
+    func createQuadTessellatedDisplacedSamplingVisualizationShader() -> MCRasterShaderInterface? {
+        samplingShader(.quadTessellatedDisplacedSamplingVisualization)
     }
 
     func createTextShader() -> MCTextShaderInterface? {
@@ -38,6 +85,14 @@ class ShaderFactory: MCShaderFactoryInterface {
 
     func createPolygonGroupShader(_ isStriped: Bool, unitSphere: Bool) -> MCPolygonGroupShaderInterface? {
         PolygonGroupShader(isStriped: isStriped, isUnitSphere: unitSphere)
+    }
+
+    func createPolygonExtrusionGroupShader(_ unitSphere: Bool) -> MCPolygonGroupShaderInterface? {
+        PolygonGroupShader(isStriped: false, isUnitSphere: unitSphere, isExtruded: true)
+    }
+
+    func createPolygonExtrusionPatternGroupShader(_ unitSphere: Bool) -> MCPolygonGroupShaderInterface? {
+        PolygonExtrusionPatternGroupShader(isUnitSphere: unitSphere)
     }
 
     func createPolygonPatternGroupShader(_ fadeInPattern: Bool, unitSphere: Bool) -> MCPolygonPatternGroupShaderInterface? {
@@ -97,7 +152,7 @@ class ShaderFactory: MCShaderFactoryInterface {
     }
 
     func createRasterShader() -> MCRasterShaderInterface? {
-        RasterShader()
+        rasterShader(.rasterShader, sampling: .rasterSamplingVisualization)
     }
 
     func createStretchShader() -> MCStretchShaderInterface? {
@@ -120,11 +175,19 @@ class ShaderFactory: MCShaderFactoryInterface {
         IcosahedronShader()
     }
 
+    func createMeshLitShader() -> MCMeshLitShaderInterface? {
+        MeshLitShader()
+    }
+
     func createSphereEffectShader() -> (any MCSphereEffectShaderInterface)? {
         SphereEffectShader()
     }
 
     func createElevationInterpolationShader() -> (any MCElevationInterpolationShaderInterface)? {
         ElevationInterpolationShader()
+    }
+
+    func createTerrainHeightFieldBlitShader() -> (any MCTerrainHeightFieldBlitShaderInterface)? {
+        TerrainHeightFieldBlitShader()
     }
 }

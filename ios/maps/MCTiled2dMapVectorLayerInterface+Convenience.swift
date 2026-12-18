@@ -12,7 +12,7 @@ public extension MCTiled2dMapVectorLayerInterface {
         _ layerName: String = UUID().uuidString,
         styleURL: String,
         localDataProvider: MCTiled2dMapVectorLayerLocalDataProviderInterface? = nil,
-        customZoomInfo: MCTiled2dMapZoomInfo? = nil,
+        zoomInfoOverrides: MCTiled2dMapZoomInfoOverrides? = nil,
         loaders: [MCLoaderInterface] = [MCTextureLoader()],
         fontLoader: MCFontLoaderInterface? = MCFontLoader(bundle: .main),
         symbolDelegate: MCTiled2dMapVectorLayerSymbolDelegateInterface? = nil,
@@ -27,7 +27,7 @@ public extension MCTiled2dMapVectorLayerInterface {
                 loaders: loaders,
                 fontLoader: fontLoader,
                 localDataProvider: localDataProvider,
-                customZoomInfo: customZoomInfo,
+                zoomInfoOverrides: zoomInfoOverrides,
                 symbolDelegate: symbolDelegate,
                 sourceUrlParams: sourceUrlParams
             )

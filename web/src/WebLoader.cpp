@@ -27,23 +27,23 @@ djinni::Future<DataLoaderResult> WebLoader::enqueueDataLoadRequest(const std::st
 }
 
 djinni::Future<TextureLoaderResult> WebLoader::enqueueTextureLoadRequest(const std::string &url,
-                                                                         const std::optional<std::string> &etag) {
+                                                                         const std::optional<std::string> &etag, bool premultiplyAlpha) {
     std::lock_guard<std::mutex> lock(mutex);
-    auto &req = textureLoadQueue.emplace_back(std::make_unique<TextureLoadRequest>(url, etag));
+    auto &req = textureLoadQueue.emplace_back(std::make_unique<TextureLoadRequest>(url, etag, premultiplyAlpha));
     return req->promise.getFuture();
 }
 
 void web_loader_load_image_callback_onsuccess(emscripten::val img, uintptr_t loadRequestPtr) {
     auto loadRequest = reinterpret_cast<TextureLoadRequest *>(loadRequestPtr);
-    auto textureHolder = ImageValTextureHolder::create(img);
+    auto textureHolder = ImageValTextureHolder::create(img, loadRequest->premultiplyAlpha);
     // Note: etag not readily accessible here, likely it will not be very useful anyway.
-    loadRequest->promise.setValue(TextureLoaderResult(textureHolder, "", LoaderStatus::OK, ""));
+    loadRequest->promise.setValue(TextureLoaderResult(textureHolder, "", LoaderStatus::OK, "", nullptr));
     delete loadRequest;
 }
 
 void web_loader_load_image_callback_onerror(uintptr_t loadRequestPtr) {
     auto loadRequest = reinterpret_cast<TextureLoadRequest *>(loadRequestPtr);
-    loadRequest->promise.setValue(TextureLoaderResult(nullptr, "", LoaderStatus::ERROR_OTHER, "Failed"));
+    loadRequest->promise.setValue(TextureLoaderResult(nullptr, "", LoaderStatus::ERROR_OTHER, "Failed", nullptr));
     delete loadRequest;
 }
 
@@ -113,10 +113,10 @@ void WebLoader::processDataLoadRequest(std::unique_ptr<DataLoadRequest> dataLoad
         }
         if (fetch->status != 200) {
             loadRequest->promise.setValue(
-                DataLoaderResult({}, "", LoaderStatus::ERROR_OTHER, "Failed with status: " + std::to_string(fetch->status)));
+                DataLoaderResult({}, "", LoaderStatus::ERROR_OTHER, "Failed with status: " + std::to_string(fetch->status), nullptr));
         } else {
             loadRequest->promise.setValue(
-                DataLoaderResult(djinni::DataRef(fetch->data, fetch->numBytes), "", LoaderStatus::OK, ""));
+                DataLoaderResult(djinni::DataRef(fetch->data, fetch->numBytes), "", LoaderStatus::OK, "", nullptr));
         }
         emscripten_fetch_close(fetch);
         delete loadRequest;
@@ -133,7 +133,7 @@ void WebLoader::processDataLoadRequest(std::unique_ptr<DataLoadRequest> dataLoad
             loader->ongoingDataLoads.erase(loadRequest->url);
         }
         loadRequest->promise.setValue(
-            DataLoaderResult({}, "", LoaderStatus::ERROR_OTHER, "Failed with status: " + std::to_string(fetch->status)));
+            DataLoaderResult({}, "", LoaderStatus::ERROR_OTHER, "Failed with status: " + std::to_string(fetch->status), nullptr));
         emscripten_fetch_close(fetch);
         delete loadRequest;
     };
@@ -146,7 +146,7 @@ static void cancelDataLoad(emscripten_fetch_t* fetch) {
     // apparently fetch.onerror is not called reliably when cancelling a request with emscripten_fetch_close,
     // we handle everything here instead:
     auto loadRequest = reinterpret_cast<DataLoadRequest *>(fetch->userData);
-    loadRequest->promise.setValue(DataLoaderResult({}, "", LoaderStatus::ERROR_OTHER, "Cancelled"));
+    loadRequest->promise.setValue(DataLoaderResult({}, "", LoaderStatus::ERROR_OTHER, "Cancelled", nullptr));
     delete loadRequest;
     fetch->userData = 0;
     emscripten_fetch_close(fetch);
@@ -164,7 +164,16 @@ void WebLoader::processLoadRequests() {
     // Somewhat unrelated, but a good place to call this.
     ImageValTextureHolder::collectGarbage();
 
-    std::lock_guard<std::mutex> lock(mutex);
+    std::vector<std::unique_ptr<DataLoadRequest>> dataLoadQueue;
+    std::vector<std::unique_ptr<TextureLoadRequest>> textureLoadQueue;
+    std::vector<std::string> cancellationQueue;
+    {
+        std::lock_guard<std::mutex> lock(mutex);
+        std::swap(dataLoadQueue, this->dataLoadQueue);
+        std::swap(textureLoadQueue, this->textureLoadQueue);
+        std::swap(cancellationQueue, this->cancellationQueue);
+    }
+
     for(const std::string &url : cancellationQueue) {
         // cancel data load
         auto it = ongoingDataLoads.find(url);
@@ -175,21 +184,18 @@ void WebLoader::processLoadRequests() {
         // cancel texture load
         cancel_load_image(reinterpret_cast<uintptr_t>(this), url.c_str());
     }
-    cancellationQueue.clear();
     for(auto &&request : dataLoadQueue) {
         processDataLoadRequest(std::move(request));
     }
-    dataLoadQueue.clear();
     for(auto &&request : textureLoadQueue) {
         processTextureLoadRequest(std::move(request));
     }
-    textureLoadQueue.clear();
 }
 
-TextureLoaderResult WebLoader::loadTexture(const std::string &url, const std::optional<std::string> &etag) {
+TextureLoaderResult WebLoader::loadTexture(const std::string &url, const std::optional<std::string> &etag, bool generateMipmaps, bool premultiplyAlpha) {
     // Must not be called from main browser thread
     assert(pthread_self() != emscripten_main_runtime_thread_id());
-    return loadTextureAsync(url, etag).get();
+    return loadTextureAsync(url, etag, generateMipmaps, premultiplyAlpha).get();
 }
 
 DataLoaderResult WebLoader::loadData(const std::string &url, const std::optional<std::string> &etag) {
@@ -202,8 +208,12 @@ djinni::Future<DataLoaderResult> WebLoader::loadDataAsync(const std::string &url
     return enqueueDataLoadRequest(url, etag);
 }
 
-djinni::Future<TextureLoaderResult> WebLoader::loadTextureAsync(const std::string &url, const std::optional<std::string> &etag) {
-    return enqueueTextureLoadRequest(url, etag);
+djinni::Future<TextureLoaderResult> WebLoader::loadTextureAsync(const std::string &url, const std::optional<std::string> &etag, bool generateMipmaps, bool premultiplyAlpha) {
+    return enqueueTextureLoadRequest(url, etag, premultiplyAlpha);
+}
+
+std::optional<bool> WebLoader::hasCached(const std::string &url) {
+    return std::nullopt; // Could be nice, but it's complicated.
 }
 
 // Cancel an ongoing fetch request by URL
@@ -241,10 +251,10 @@ void WebLoader::cancel(const std::string &url) {
     }
 
     for (auto &loadRequest : cancelledDataLoads) {
-        loadRequest->promise.setValue(DataLoaderResult({}, "", LoaderStatus::ERROR_OTHER, "Cancelled"));
+        loadRequest->promise.setValue(DataLoaderResult({}, "", LoaderStatus::ERROR_OTHER, "Cancelled", nullptr));
     }
     for (auto &loadRequest : cancelledTextureLoads) {
-        loadRequest->promise.setValue(TextureLoaderResult(nullptr, "", LoaderStatus::ERROR_OTHER, "Cancelled"));
+        loadRequest->promise.setValue(TextureLoaderResult(nullptr, "", LoaderStatus::ERROR_OTHER, "Cancelled", nullptr));
     }
 }
 

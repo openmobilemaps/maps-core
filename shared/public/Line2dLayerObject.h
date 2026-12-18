@@ -11,6 +11,9 @@
 #pragma once
 
 #include "Coord.h"
+#include <array>
+#include <map>
+#include <optional>
 #include "LineStyle.h"
 #include "CoordinateConversionHelperInterface.h"
 #include "LayerObjectInterface.h"
@@ -19,6 +22,8 @@
 #include "LineGroupShaderInterface.h"
 #include "LineGroup2dLayerObject.h"
 #include "ShaderLineStyle.h"
+#include "LineTerrainMesh.h"
+struct ElevationTileReference;
 
 class Line2dLayerObject : public LayerObjectInterface {
   public:
@@ -27,14 +32,19 @@ class Line2dLayerObject : public LayerObjectInterface {
                       const std::shared_ptr<LineGroupShaderInterface> &shader,
                       bool is3d);
 
-    ~Line2dLayerObject(){};
+    ~Line2dLayerObject() override;
 
     virtual void update() override;
 
     virtual std::vector<std::shared_ptr<RenderConfigInterface>> getRenderConfig() override;
 
     void setPositions(const std::vector<Coord> &positions);
+    void setPositions(const std::vector<Coord> &positions, const std::vector<ElevationTileReference> &elevationTiles);
     void setPositions(const std::vector<Coord> &positions, const Vec3D & origin);
+
+    void updateTerrain(const std::vector<ElevationTileReference> &elevationTiles);
+    // Returns true when the first usable view needs a terrain snapshot for width sampling.
+    bool updateTerrainView(const LineTerrainView &view);
 
     void setStyle(const LineStyle &style);
 
@@ -47,6 +57,18 @@ class Line2dLayerObject : public LayerObjectInterface {
     std::shared_ptr<ShaderProgramInterface> getShaderProgram();
 
 private:
+    void rebuildPositions(const std::vector<Coord> &positions, const std::vector<ElevationTileReference> &elevationTiles);
+    std::vector<Coord> sourcePositions, terrainPositions;
+    std::array<double, 4> terrainBounds{};
+    std::map<std::array<double, 4>, bool> terrainCoverage;
+    std::optional<std::vector<ElevationTileReference>> terrainTiles;
+    std::vector<ElevationTileReference> terrainSnapshot;
+    double maxTerrainHeight = 0;
+    std::optional<LineTerrainView> terrainView;
+    LineGeometryBuilder::Mesh<PackedLineVertex3d> terrainMesh;
+    Vec3D terrainMeshOrigin{0, 0, 0};
+    void uploadTerrainMesh();
+
     void setStyle(const LineStyle &style, bool highlighted);
 
   private:

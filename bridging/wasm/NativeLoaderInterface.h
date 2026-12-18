@@ -23,10 +23,11 @@ struct NativeLoaderInterface : ::djinni::JsInterface<::LoaderInterface, NativeLo
 
     static em::val cppProxyMethods();
 
-    static em::val loadTexture(const CppType& self, const std::string& w_url,const em::val& w_etag);
+    static em::val loadTexture(const CppType& self, const std::string& w_url,const em::val& w_etag,bool w_generateMipmaps,bool w_premultiplyAlpha);
     static em::val loadData(const CppType& self, const std::string& w_url,const em::val& w_etag);
-    static em::val loadTextureAsync(const CppType& self, const std::string& w_url,const em::val& w_etag);
+    static em::val loadTextureAsync(const CppType& self, const std::string& w_url,const em::val& w_etag,bool w_generateMipmaps,bool w_premultiplyAlpha);
     static em::val loadDataAsync(const CppType& self, const std::string& w_url,const em::val& w_etag);
+    static em::val hasCached(const CppType& self, const std::string& w_url);
     static void cancel(const CppType& self, const std::string& w_url);
 
 };

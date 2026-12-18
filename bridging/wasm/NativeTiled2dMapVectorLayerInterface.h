@@ -24,7 +24,8 @@ struct NativeTiled2dMapVectorLayerInterface : ::djinni::JsInterface<::Tiled2dMap
     static em::val cppProxyMethods();
 
     static em::val createFromStyleJson(const std::string& w_layerName,const std::string& w_styleJsonUrl,const em::val& w_loaders,const em::val& w_fontLoader);
-    static em::val createExplicitly(const std::string& w_layerName,const em::val& w_styleJson,const em::val& w_localStyleJson,const em::val& w_loaders,const em::val& w_fontLoader,const em::val& w_localDataProvider,const em::val& w_customZoomInfo,const em::val& w_symbolDelegate,const em::val& w_sourceUrlParams);
+    static em::val createExplicitly(const std::string& w_layerName,const em::val& w_styleJson,const em::val& w_localStyleJson,const em::val& w_loaders,const em::val& w_fontLoader,const em::val& w_localDataProvider,const em::val& w_zoomInfoOverrides,const em::val& w_symbolDelegate,const em::val& w_sourceUrlParams);
+    static void setRasterRendering(const CppType& self, const std::string& w_layerIdentifier,const em::val& w_rendering);
     static void setSelectionDelegate(const CppType& self, const em::val& w_selectionDelegate);
     static em::val asLayerInterface(const CppType& self);
     static void setMinZoomLevelIdentifier(const CppType& self, const em::val& w_value);
@@ -38,6 +39,7 @@ struct NativeTiled2dMapVectorLayerInterface : ::djinni::JsInterface<::Tiled2dMap
     static void setReadyStateListener(const CppType& self, const em::val& w_listener);
     static void reloadDataSource(const CppType& self, const std::string& w_sourceName);
     static void reloadLocalDataSource(const CppType& self, const std::string& w_sourceName,const std::string& w_geoJson);
+    static void reloadLocalGeobufDataSource(const CppType& self, const std::string& w_sourceName,const em::val& w_data);
     static void performClick(const CppType& self, const em::val& w_coord);
 
 };

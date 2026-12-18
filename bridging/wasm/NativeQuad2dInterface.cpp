@@ -9,6 +9,7 @@
 #include "NativeRenderingContextInterface.h"
 #include "NativeTextureFilterType.h"
 #include "NativeTextureHolderInterface.h"
+#include "NativeTextureProjection.h"
 #include "NativeVec3D.h"
 
 namespace djinni_generated {
@@ -16,11 +17,12 @@ namespace djinni_generated {
 em::val NativeQuad2dInterface::cppProxyMethods() {
     static const em::val methods = em::val::array(std::vector<std::string> {
         "setFrame",
+        "setTextureProjection",
         "setSubdivisionFactor",
         "setMinMagFilter",
         "loadTexture",
-        "loadDualTexture",
         "loadTextures",
+        "setTerrainDisplacement",
         "removeTexture",
         "asGraphicsObject",
         "asMaskingObject",
@@ -34,6 +36,14 @@ void NativeQuad2dInterface::setFrame(const CppType& self, const em::val& w_frame
                  ::djinni_generated::NativeRectD::toCpp(w_textureCoordinates),
                  ::djinni_generated::NativeVec3D::toCpp(w_origin),
                  ::djinni::Bool::toCpp(w_is3d));
+    }
+    catch(const std::exception& e) {
+        return ::djinni::ExceptionHandlingTraits<void>::handleNativeException(e);
+    }
+}
+void NativeQuad2dInterface::setTextureProjection(const CppType& self, int32_t w_projection) {
+    try {
+        self->setTextureProjection(::djinni_generated::NativeTextureProjection::toCpp(w_projection));
     }
     catch(const std::exception& e) {
         return ::djinni::ExceptionHandlingTraits<void>::handleNativeException(e);
@@ -64,22 +74,20 @@ void NativeQuad2dInterface::loadTexture(const CppType& self, const em::val& w_co
         return ::djinni::ExceptionHandlingTraits<void>::handleNativeException(e);
     }
 }
-void NativeQuad2dInterface::loadDualTexture(const CppType& self, const em::val& w_context,const em::val& w_textureHolder,const em::val& w_elevationHolder) {
+void NativeQuad2dInterface::loadTextures(const CppType& self, const em::val& w_context,const em::val& w_textureHolder,const em::val& w_lookupHolder) {
     try {
-        self->loadDualTexture(::djinni_generated::NativeRenderingContextInterface::toCpp(w_context),
-                        ::djinni_generated::NativeTextureHolderInterface::toCpp(w_textureHolder),
-                        ::djinni::Optional<std::optional, ::djinni_generated::NativeTextureHolderInterface>::toCpp(w_elevationHolder));
+        self->loadTextures(::djinni_generated::NativeRenderingContextInterface::toCpp(w_context),
+                     ::djinni_generated::NativeTextureHolderInterface::toCpp(w_textureHolder),
+                     ::djinni::Optional<std::optional, ::djinni_generated::NativeTextureHolderInterface>::toCpp(w_lookupHolder));
     }
     catch(const std::exception& e) {
         return ::djinni::ExceptionHandlingTraits<void>::handleNativeException(e);
     }
 }
-void NativeQuad2dInterface::loadTextures(const CppType& self, const em::val& w_context,const em::val& w_textureHolder,const em::val& w_lookupHolder,const em::val& w_elevationHolder) {
+void NativeQuad2dInterface::setTerrainDisplacement(const CppType& self, bool w_enabled,float w_heightOffset) {
     try {
-        self->loadTextures(::djinni_generated::NativeRenderingContextInterface::toCpp(w_context),
-                     ::djinni_generated::NativeTextureHolderInterface::toCpp(w_textureHolder),
-                     ::djinni::Optional<std::optional, ::djinni_generated::NativeTextureHolderInterface>::toCpp(w_lookupHolder),
-                     ::djinni::Optional<std::optional, ::djinni_generated::NativeTextureHolderInterface>::toCpp(w_elevationHolder));
+        self->setTerrainDisplacement(::djinni::Bool::toCpp(w_enabled),
+                               ::djinni::F32::toCpp(w_heightOffset));
     }
     catch(const std::exception& e) {
         return ::djinni::ExceptionHandlingTraits<void>::handleNativeException(e);
@@ -117,11 +125,12 @@ EMSCRIPTEN_BINDINGS(_quad_2d_interface) {
         .smart_ptr<std::shared_ptr<::Quad2dInterface>>("Quad2dInterface")
         .function("nativeDestroy", &NativeQuad2dInterface::nativeDestroy)
         .function("setFrame", NativeQuad2dInterface::setFrame)
+        .function("setTextureProjection", NativeQuad2dInterface::setTextureProjection)
         .function("setSubdivisionFactor", NativeQuad2dInterface::setSubdivisionFactor)
         .function("setMinMagFilter", NativeQuad2dInterface::setMinMagFilter)
         .function("loadTexture", NativeQuad2dInterface::loadTexture)
-        .function("loadDualTexture", NativeQuad2dInterface::loadDualTexture)
         .function("loadTextures", NativeQuad2dInterface::loadTextures)
+        .function("setTerrainDisplacement", NativeQuad2dInterface::setTerrainDisplacement)
         .function("removeTexture", NativeQuad2dInterface::removeTexture)
         .function("asGraphicsObject", NativeQuad2dInterface::asGraphicsObject)
         .function("asMaskingObject", NativeQuad2dInterface::asMaskingObject)

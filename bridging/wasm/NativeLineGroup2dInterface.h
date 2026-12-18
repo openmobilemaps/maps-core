@@ -23,7 +23,11 @@ struct NativeLineGroup2dInterface : ::djinni::JsInterface<::LineGroup2dInterface
 
     static em::val cppProxyMethods();
 
+    static em::val getGeometry(const CppType& self);
+    static void setGeometry(const CppType& self, const em::val& w_geometry);
     static void setLines(const CppType& self, const em::val& w_lines,const em::val& w_indices,const em::val& w_origin,bool w_is3d);
+    static void setTerrainDraped(const CppType& self, bool w_draped);
+    static void setTerrainDisplacement(const CppType& self, bool w_enabled,float w_heightOffset);
     static em::val asGraphicsObject(const CppType& self);
 
 };

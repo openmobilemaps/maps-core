@@ -14,6 +14,9 @@ abstract class Camera3dConfigFactory {
 
         @JvmStatic
         external fun getRestorConfig(): Camera3dConfig
+
+        @JvmStatic
+        external fun getGlobeConfig(closestZoom: Float): Camera3dConfig
     }
 
     public class CppProxy : Camera3dConfigFactory {

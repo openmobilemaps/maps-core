@@ -13,6 +13,7 @@
 #include "GeoJsonPoint.h"
 #include "GeoJsonTypes.h"
 #include "json.h"
+#include <string_view>
 
 class GeoJsonParser {
   public:
@@ -22,6 +23,8 @@ class GeoJsonParser {
      * @returns not-null
      */
     static std::shared_ptr<GeoJson> getGeoJson(const nlohmann::json &geojson, StringInterner &stringTable);
+    /** Decode a document while retaining at most one FeatureCollection item in the JSON tree. */
+    static std::shared_ptr<GeoJson> getGeoJsonFromString(std::string_view geojson, StringInterner &stringTable);
     /**
      * Decode GeoJSON object, looking only for Points in a FeatureCollection
      * @throws json::exception on malformed data

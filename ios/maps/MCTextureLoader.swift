@@ -19,15 +19,36 @@ import OSLog
     import AppKit
 #endif
 
-private let logger = Logger(subsystem: "maps-core", category: "MCTextureLoader")
+private let logger = OSLog(subsystem: "maps-core", category: "MCTextureLoader")
+
+public extension MCLoaderInterface {
+    func loadTexture(_ url: String, etag: String?, generateMipmaps: Bool = false) -> MCTextureLoaderResult {
+        loadTexture(url, etag: etag, generateMipmaps: generateMipmaps, premultiplyAlpha: (self as? MCTextureLoader)?.canModifyTextureData(for: url) ?? true)
+    }
+
+    func loadTextureAsync(_ url: String, etag: String?, generateMipmaps: Bool = false) -> DJFuture<MCTextureLoaderResult> {
+        loadTextureAsync(url, etag: etag, generateMipmaps: generateMipmaps, premultiplyAlpha: (self as? MCTextureLoader)?.canModifyTextureData(for: url) ?? true)
+    }
+}
 
 @objc open class MCTextureLoader: NSObject, MCLoaderInterface, @unchecked Sendable {
+    // Image decoding runs in URLSession completion handlers. Share a bounded
+    // concurrent queue so elevation and imagery do not serialize each other.
+    private static let decodeQueue: OperationQueue = {
+        let queue = OperationQueue()
+        queue.name = "MCTextureLoader.decode"
+        queue.maxConcurrentOperationCount = ProcessInfo.processInfo.activeProcessorCount
+        queue.qualityOfService = .userInitiated
+        return queue
+    }()
+
     public let session: URLSession
 
     public var isRasterDebugModeEnabled: Bool
 
     public var taskQueue = DispatchQueue(label: "MCTextureLoader.tasks")
-    public var tasks: [String: URLSessionTask] = [:]
+    public private(set) var tasks: [String: URLSessionTask] = [:]
+    private var taskRequestIds: [String: UUID] = [:]
 
     public let urlCache = URLCache(memoryCapacity: 100 * 1024 * 1024, diskCapacity: 500 * 1024 * 1024, diskPath: "ch.openmobilemaps.urlcache")
 
@@ -42,16 +63,16 @@ private let logger = Logger(subsystem: "maps-core", category: "MCTextureLoader")
             let sessionConfig = URLSessionConfiguration.default
             sessionConfig.urlCache = urlCache
             sessionConfig.networkServiceType = .responsiveData
-            session = .init(configuration: sessionConfig)
+            session = .init(configuration: sessionConfig, delegate: nil, delegateQueue: Self.decodeQueue)
         }
 
         isRasterDebugModeEnabled = UserDefaults.standard.bool(forKey: "io.openmobilemaps.debug.rastertiles.enabled")
     }
 
-    open func loadTexture(_ url: String, etag: String?) -> MCTextureLoaderResult {
+    open func loadTexture(_ url: String, etag: String?, generateMipmaps: Bool, premultiplyAlpha: Bool) -> MCTextureLoaderResult {
         let semaphore = DispatchSemaphore(value: 0)
         var result: MCTextureLoaderResult? = nil
-        loadTextureAsync(url, etag: etag)
+        loadTextureAsync(url, etag: etag, generateMipmaps: generateMipmaps, premultiplyAlpha: premultiplyAlpha)
             .then { future in
                 result = future.get()
                 semaphore.signal()
@@ -59,24 +80,24 @@ private let logger = Logger(subsystem: "maps-core", category: "MCTextureLoader")
             }
 
         if semaphore.wait(timeout: .now() + 30.0) == .timedOut {
-            return MCTextureLoaderResult(data: nil, etag: nil, status: .ERROR_TIMEOUT, errorCode: "SEMTIM")
+            return MCTextureLoaderResult(data: nil, etag: nil, status: .ERROR_TIMEOUT, errorCode: "SEMTIM", refresh: nil)
         }
 
         if let result {
             return result
         }
 
-        return MCTextureLoaderResult(data: nil, etag: nil, status: .ERROR_OTHER, errorCode: "NRES")
+        return MCTextureLoaderResult(data: nil, etag: nil, status: .ERROR_OTHER, errorCode: "NRES", refresh: nil)
     }
 
-    open func loadTextureAsync(_ url: String, etag: String?) -> DJFuture<MCTextureLoaderResult> {
+    open func loadTextureAsync(_ url: String, etag: String?, generateMipmaps: Bool, premultiplyAlpha: Bool) -> DJFuture<MCTextureLoaderResult> {
         let urlString = url
 
         let promise = DJPromise<MCTextureLoaderResult>()
 
         guard let url = URL(string: urlString) else {
             assertionFailure("invalid url: \(urlString)")
-            promise.setValue(.init(data: nil, etag: nil, status: .ERROR_NETWORK, errorCode: "IURL"))
+            promise.setValue(.init(data: nil, etag: nil, status: .ERROR_NETWORK, errorCode: "IURL", refresh: nil))
             return promise.getFuture()
         }
 
@@ -85,19 +106,22 @@ private let logger = Logger(subsystem: "maps-core", category: "MCTextureLoader")
         modifyUrlRequest(request: &urlRequest)
 
         var wasCached = false
-        if isRasterDebugModeEnabled,
+        if premultiplyAlpha, isRasterDebugModeEnabled,
             session.configuration.urlCache?.cachedResponse(for: urlRequest) != nil
         {
             wasCached = true
         }
 
-        let canModifyTextureData = canModifyTextureData(for: urlString)
-
-        var task = session.dataTask(with: urlRequest) { [weak self, wasCached, canModifyTextureData] data, response_, error_ in
+        let requestId = UUID()
+        var task = session.dataTask(with: urlRequest) { [weak self, wasCached] data, response_, error_ in
             guard let self else { return }
 
             self.taskQueue.sync {
-                _ = self.tasks.removeValue(forKey: urlString) == nil
+                // A cancelled request may finish after its replacement has started.
+                if self.taskRequestIds[urlString] == requestId {
+                    self.tasks.removeValue(forKey: urlString)
+                    self.taskRequestIds.removeValue(forKey: urlString)
+                }
             }
 
             let result: Data? = data
@@ -106,132 +130,49 @@ private let logger = Logger(subsystem: "maps-core", category: "MCTextureLoader")
 
             if error?.domain == NSURLErrorDomain, error?.code == NSURLErrorTimedOut {
                 if #available(iOS 14.0, *) {
-                    logger.debug("Failed to load \(url, privacy: .public): Timeout")
+                    os_log("Failed to load %{public}@: Timeout", log: logger, type: .debug, url.absoluteString)
                 }
-                promise.setValue(.init(data: nil, etag: response?.etag, status: .ERROR_TIMEOUT, errorCode: (error?.code).stringOrNil))
+                promise.setValue(.init(data: nil, etag: response?.etag, status: .ERROR_TIMEOUT, errorCode: (error?.code).stringOrNil, refresh: nil))
                 return
             }
 
             if error?.domain == NSURLErrorDomain, error?.code == NSURLErrorCancelled {
-                promise.setValue(.init(data: nil, etag: response?.etag, status: .ERROR_OTHER, errorCode: "Cancelled"))
+                promise.setValue(.init(data: nil, etag: response?.etag, status: .ERROR_OTHER, errorCode: "Cancelled", refresh: nil))
                 return
             } else if response?.statusCode == 404 {
                 if #available(iOS 14.0, *) {
-                    logger.debug("Failed to load \(url, privacy: .public): 404, \(data.map { String(data: $0, encoding: .utf8)?.prefix(1024) ?? "?" } ?? "?")")
+                    os_log("Failed to load %{public}@: 404, %{private}@", log: logger, type: .debug, url.absoluteString, String(data.map { String(data: $0, encoding: .utf8)?.prefix(1024) ?? "?" } ?? "?"))
                 }
-                promise.setValue(.init(data: nil, etag: response?.etag, status: .ERROR_404, errorCode: (response?.statusCode).stringOrNil))
+                promise.setValue(.init(data: nil, etag: response?.etag, status: .ERROR_404, errorCode: (response?.statusCode).stringOrNil, refresh: nil))
                 return
             } else if response?.statusCode == 400 {
                 if #available(iOS 14.0, *) {
-                    logger.debug("Failed to load \(url, privacy: .public): 400, \(data.map { String(data: $0, encoding: .utf8)?.prefix(1024) ?? "?" } ?? "?")")
+                    os_log("Failed to load %{public}@: 400, %{private}@", log: logger, type: .debug, url.absoluteString, String(data.map { String(data: $0, encoding: .utf8)?.prefix(1024) ?? "?" } ?? "?"))
                 }
-                promise.setValue(.init(data: nil, etag: response?.etag, status: .ERROR_400, errorCode: (response?.statusCode).stringOrNil))
+                promise.setValue(.init(data: nil, etag: response?.etag, status: .ERROR_400, errorCode: (response?.statusCode).stringOrNil, refresh: nil))
                 return
             } else if response?.statusCode == 204 {
-                promise.setValue(.init(data: nil, etag: response?.etag, status: .OK, errorCode: nil))
+                promise.setValue(.init(data: nil, etag: response?.etag, status: .OK, errorCode: nil, refresh: nil))
                 return
             } else if response?.statusCode != 200 {
                 if #available(iOS 14.0, *) {
-                    logger.debug("Failed to load \(url, privacy: .public): \(response?.statusCode ?? 0, privacy: .public), \(data.map { String(data: $0, encoding: .utf8)?.prefix(1024) ?? "?" } ?? "?")")
+                    os_log("Failed to load %{public}@: %{public}d, %{private}@", log: logger, type: .debug, url.absoluteString, response?.statusCode ?? 0, String(data.map { String(data: $0, encoding: .utf8)?.prefix(1024) ?? "?" } ?? "?"))
                 }
-                promise.setValue(.init(data: nil, etag: response?.etag, status: .ERROR_NETWORK, errorCode: (response?.statusCode).stringOrNil))
+                promise.setValue(.init(data: nil, etag: response?.etag, status: .ERROR_NETWORK, errorCode: (response?.statusCode).stringOrNil, refresh: nil))
                 return
             }
 
             guard let data = result else {
-                promise.setValue(.init(data: nil, etag: response?.etag, status: .ERROR_OTHER, errorCode: (response?.statusCode).stringOrNil))
+                promise.setValue(.init(data: nil, etag: response?.etag, status: .ERROR_OTHER, errorCode: (response?.statusCode).stringOrNil, refresh: nil))
                 return
             }
 
-            do {
-                #if canImport(UIKit)
-                    if self.isRasterDebugModeEnabled,
-                        canModifyTextureData,
-                        let uiImage = UIImage(data: data)
-                    {
-                        let renderer = UIGraphicsImageRenderer(size: uiImage.size)
-                        let img = renderer.image { ctx in
-                            self.applyDebugWatermark(url: urlString, image: uiImage, wasCached: wasCached, ctx: ctx)
-                        }
-                        if let cgImage = img.cgImage,
-                            let textureHolder = try? TextureHolder(cgImage)
-                        {
-                            promise.setValue(.init(data: textureHolder, etag: response?.etag, status: .OK, errorCode: nil))
-                            return
-                        }
-                    }
-                #endif
-
-                let textureHolder = try TextureHolder(data)
-                promise.setValue(.init(data: textureHolder, etag: response?.etag, status: .OK, errorCode: nil))
-                return
-            } catch TextureHolderError.emptyData {
-                promise.setValue(.init(data: nil, etag: response?.etag, status: .OK, errorCode: nil))
-                return
-            } catch {
-                #if canImport(UIKit)
-                    // If metal can not load this image, try to redraw it in a UIKit context.
-                    guard canModifyTextureData else {
-                        promise.setValue(.init(data: nil, etag: response?.etag, status: .ERROR_OTHER, errorCode: "MNL"))
-                        return
-                    }
-
-                    guard let uiImage = UIImage(data: data) else {
-                        promise.setValue(.init(data: nil, etag: response?.etag, status: .ERROR_OTHER, errorCode: "MNL"))
-                        return
-                    }
-
-                    let renderer = UIGraphicsImageRenderer(size: uiImage.size)
-                    let img = renderer.image { ctx in
-                        if self.isRasterDebugModeEnabled {
-                            self.applyDebugWatermark(url: urlString, image: uiImage, wasCached: wasCached, ctx: ctx)
-                        } else {
-                            uiImage.draw(in: .init(origin: .init(), size: uiImage.size))
-                        }
-                    }
-
-                    guard let cgImage = img.cgImage,
-                        let textureHolder = try? TextureHolder(cgImage)
-                    else {
-                        promise.setValue(.init(data: nil, etag: response?.etag, status: .ERROR_OTHER, errorCode: "UINL"))
-                        return
-                    }
-
-                    promise.setValue(.init(data: textureHolder, etag: response?.etag, status: .OK, errorCode: nil))
-                #elseif canImport(AppKit) && !canImport(UIKit)
-                    // If metal can not load this image, try to redraw it in a AppKit context.
-                    guard canModifyTextureData else {
-                        promise.setValue(.init(data: nil, etag: response?.etag, status: .ERROR_OTHER, errorCode: "MNL"))
-                        return
-                    }
-
-                    guard let nsImage = NSImage(data: data) else {
-                        promise.setValue(.init(data: nil, etag: response?.etag, status: .ERROR_OTHER, errorCode: "MNL"))
-                        return
-                    }
-
-                    let img = NSImage(size: nsImage.size, flipped: false) { rect in
-                        nsImage.draw(in: .init(origin: .zero, size: nsImage.size))
-                        return true
-                    }
-
-                    guard let cgImage = img.cgImage(forProposedRect: nil, context: nil, hints: nil),
-                        let textureHolder = try? TextureHolder(cgImage)
-                    else {
-                        promise.setValue(.init(data: nil, etag: response?.etag, status: .ERROR_OTHER, errorCode: "UINL"))
-                        return
-                    }
-
-                    promise.setValue(.init(data: textureHolder, etag: response?.etag, status: .OK, errorCode: nil))
-                #else
-                    promise.setValue(.init(data: nil, etag: response?.etag, status: .ERROR_OTHER, errorCode: "MNL"))
-                #endif
-                return
-            }
+            promise.setValue(self.decodeTexture(data, url: urlString, etag: response?.etag, premultiplyAlpha: premultiplyAlpha, wasCached: wasCached, generateMipmaps: generateMipmaps))
         }
 
         taskQueue.sync {
             tasks[urlString] = task
+            taskRequestIds[urlString] = requestId
         }
 
         modifyDataTask(task: &task)
@@ -251,14 +192,14 @@ private let logger = Logger(subsystem: "maps-core", category: "MCTextureLoader")
             }
 
         if semaphore.wait(timeout: .now() + 30.0) == .timedOut {
-            return MCDataLoaderResult(data: nil, etag: nil, status: .ERROR_TIMEOUT, errorCode: "SEMTIM")
+            return MCDataLoaderResult(data: nil, etag: nil, status: .ERROR_TIMEOUT, errorCode: "SEMTIM", refresh: nil)
         }
 
         if let result {
             return result
         }
 
-        return MCDataLoaderResult(data: nil, etag: nil, status: .ERROR_OTHER, errorCode: "NRES")
+        return MCDataLoaderResult(data: nil, etag: nil, status: .ERROR_OTHER, errorCode: "NRES", refresh: nil)
     }
 
     open func loadDataAsync(_ url: String, etag: String?) -> DJFuture<MCDataLoaderResult> {
@@ -268,7 +209,7 @@ private let logger = Logger(subsystem: "maps-core", category: "MCTextureLoader")
 
         guard let url = URL(string: urlString) else {
             assertionFailure("invalid url: \(urlString)")
-            promise.setValue(.init(data: nil, etag: nil, status: .ERROR_NETWORK, errorCode: "IURL"))
+            promise.setValue(.init(data: nil, etag: nil, status: .ERROR_NETWORK, errorCode: "IURL", refresh: nil))
             return promise.getFuture()
         }
 
@@ -276,11 +217,16 @@ private let logger = Logger(subsystem: "maps-core", category: "MCTextureLoader")
 
         modifyUrlRequest(request: &urlRequest)
 
+        let requestId = UUID()
         var task = session.dataTask(with: urlRequest) { [weak self] data, response_, error_ in
             guard let self else { return }
 
             self.taskQueue.sync {
-                _ = self.tasks.removeValue(forKey: urlString) == nil
+                // A cancelled request may finish after its replacement has started.
+                if self.taskRequestIds[urlString] == requestId {
+                    self.tasks.removeValue(forKey: urlString)
+                    self.taskRequestIds.removeValue(forKey: urlString)
+                }
             }
 
             let result: Data? = data
@@ -289,54 +235,59 @@ private let logger = Logger(subsystem: "maps-core", category: "MCTextureLoader")
 
             if error?.domain == NSURLErrorDomain, error?.code == NSURLErrorTimedOut {
                 if #available(iOS 14.0, *) {
-                    logger.debug("Failed to load \(url, privacy: .public): Timeout")
+                    os_log("Failed to load %{public}@: Timeout", log: logger, type: .debug, url.absoluteString)
                 }
-                promise.setValue(.init(data: nil, etag: response?.etag, status: .ERROR_TIMEOUT, errorCode: (error?.code).stringOrNil))
+                promise.setValue(.init(data: nil, etag: response?.etag, status: .ERROR_TIMEOUT, errorCode: (error?.code).stringOrNil, refresh: nil))
                 return
             }
 
             if error?.domain == NSURLErrorDomain, error?.code == NSURLErrorCancelled {
-                promise.setValue(.init(data: nil, etag: response?.etag, status: .ERROR_OTHER, errorCode: "Cancelled"))
+                promise.setValue(.init(data: nil, etag: response?.etag, status: .ERROR_OTHER, errorCode: "Cancelled", refresh: nil))
                 return
             } else if response?.statusCode == 404 {
                 if #available(iOS 14.0, *) {
-                    logger.debug("Failed to load \(url, privacy: .public): 404, \(data.map { String(data: $0, encoding: .utf8)?.prefix(1024) ?? "?" } ?? "?")")
+                    os_log("Failed to load %{public}@: 404, %{private}@", log: logger, type: .debug, url.absoluteString, String(data.map { String(data: $0, encoding: .utf8)?.prefix(1024) ?? "?" } ?? "?"))
                 }
-                promise.setValue(.init(data: nil, etag: response?.etag, status: .ERROR_404, errorCode: (response?.statusCode).stringOrNil))
+                promise.setValue(.init(data: nil, etag: response?.etag, status: .ERROR_404, errorCode: (response?.statusCode).stringOrNil, refresh: nil))
                 return
             } else if response?.statusCode == 400 {
                 if #available(iOS 14.0, *) {
-                    logger.debug("Failed to load \(url, privacy: .public): 400, \(data.map { String(data: $0, encoding: .utf8)?.prefix(1024) ?? "?" } ?? "?")")
+                    os_log("Failed to load %{public}@: 400, %{private}@", log: logger, type: .debug, url.absoluteString, String(data.map { String(data: $0, encoding: .utf8)?.prefix(1024) ?? "?" } ?? "?"))
                 }
-                promise.setValue(.init(data: nil, etag: response?.etag, status: .ERROR_400, errorCode: (response?.statusCode).stringOrNil))
+                promise.setValue(.init(data: nil, etag: response?.etag, status: .ERROR_400, errorCode: (response?.statusCode).stringOrNil, refresh: nil))
                 return
             } else if response?.statusCode == 204 {
-                promise.setValue(.init(data: nil, etag: response?.etag, status: .OK, errorCode: nil))
+                promise.setValue(.init(data: nil, etag: response?.etag, status: .OK, errorCode: nil, refresh: nil))
                 return
             } else if response?.statusCode != 200 {
                 if #available(iOS 14.0, *) {
-                    logger.debug("Failed to load \(url, privacy: .public): \(response?.statusCode ?? 0, privacy: .public), \(data.map { String(data: $0, encoding: .utf8)?.prefix(1024) ?? "?" } ?? "?")")
+                    os_log("Failed to load %{public}@: %{public}d, %{private}@", log: logger, type: .debug, url.absoluteString, response?.statusCode ?? 0, String(data.map { String(data: $0, encoding: .utf8)?.prefix(1024) ?? "?" } ?? "?"))
                 }
-                promise.setValue(.init(data: nil, etag: response?.etag, status: .ERROR_NETWORK, errorCode: (response?.statusCode).stringOrNil))
+                promise.setValue(.init(data: nil, etag: response?.etag, status: .ERROR_NETWORK, errorCode: (response?.statusCode).stringOrNil, refresh: nil))
                 return
             }
 
             guard let data = result else {
-                promise.setValue(.init(data: nil, etag: response?.etag, status: .ERROR_OTHER, errorCode: (response?.statusCode).stringOrNil))
+                promise.setValue(.init(data: nil, etag: response?.etag, status: .ERROR_OTHER, errorCode: (response?.statusCode).stringOrNil, refresh: nil))
                 return
             }
 
-            promise.setValue(.init(data: data, etag: response?.etag, status: .OK, errorCode: nil))
+            promise.setValue(.init(data: data, etag: response?.etag, status: .OK, errorCode: nil, refresh: nil))
         }
 
         taskQueue.sync {
             tasks[urlString] = task
+            taskRequestIds[urlString] = requestId
         }
 
         modifyDataTask(task: &task)
 
         task.resume()
         return promise.getFuture()
+    }
+
+    open func hasCached(_ url: String) -> NSNumber? {
+        return nil
     }
 
     public func cancel(_ url: String) {
@@ -381,111 +332,50 @@ private let logger = Logger(subsystem: "maps-core", category: "MCTextureLoader")
         return pathComponents.contains("dem") || pathComponents.contains("elevation")
     }
 
-    #if canImport(UIKit)
-        func applyDebugWatermark(url: String, image: UIImage, wasCached: Bool, ctx: UIGraphicsRendererContext) {
-            let size = image.size
-
-            image.draw(in: .init(origin: .init(), size: size))
-
-            guard isRasterDebugModeEnabled else { return }
-
-            ctx.cgContext.setStrokeColor(UIColor.black.cgColor)
-            ctx.cgContext.setLineWidth(2.0)
-            ctx.cgContext.stroke(.init(origin: .init(), size: size).inset(by: .init()))
-
-            let label = Self.rasterDebugOverlayLabel(for: url)
-            let font = UIFont.monospacedSystemFont(ofSize: max(10.0, min(16.0, size.width / 22.0)), weight: .bold)
-            let attrs: [NSAttributedString.Key: Any] = [
-                .font: font,
-                .foregroundColor: UIColor.white,
-            ]
-            let labelSize = (label as NSString).size(withAttributes: attrs)
-            let padding: CGFloat = max(4.0, min(size.width, size.height) * 0.025)
-            let horizontalPadding = padding * 2.0
-            let labelBackgroundColor = wasCached ? UIColor.darkGray.withAlphaComponent(0.85) : UIColor(red: 1, green: 0, blue: 0.55, alpha: 1)
-            let labelRect = CGRect(
-                x: padding,
-                y: padding,
-                width: min(size.width - padding * 2, labelSize.width + horizontalPadding * 2),
-                height: labelSize.height + padding
-            )
-            ctx.cgContext.setFillColor(labelBackgroundColor.cgColor)
-            ctx.cgContext.fill(labelRect)
-
-            label.draw(
-                with: labelRect.insetBy(dx: horizontalPadding, dy: padding / 2),
-                options: .usesLineFragmentOrigin,
-                attributes: attrs,
-                context: nil
-            )
-        }
-    #endif
-
-    private static func rasterDebugOverlayLabel(for urlString: String) -> String {
-        if let label = rasterDebugOverlayLabelFromKeyValuePairs(in: urlString) {
-            return label
-        }
-
-        guard let components = URLComponents(string: urlString) else {
-            return "tile"
-        }
-
-        if let queryItems = components.queryItems {
-            if let x = queryItems.firstValue(named: "x"),
-                let y = queryItems.firstValue(named: "y"),
-                let z = queryItems.firstValue(named: "z")
+    private func decodeTexture(_ data: Data, url: String, etag: String?, premultiplyAlpha: Bool, wasCached: Bool, generateMipmaps: Bool) -> MCTextureLoaderResult {
+        #if canImport(UIKit)
+            if isRasterDebugModeEnabled, premultiplyAlpha, let image = UIImage(data: data),
+                let texture = redrawnTexture(from: image, url: url, wasCached: wasCached, generateMipmaps: generateMipmaps)
             {
-                return "z=\(z) x=\(x) y=\(y)"
+                return .init(data: texture, etag: etag, status: .OK, errorCode: nil, refresh: nil)
             }
-        }
+        #endif
 
-        let pathComponents = components.path
-            .split(separator: "/")
-            .map(String.init)
-
-        if pathComponents.count >= 3,
-            let z = rasterDebugTileCoordinate(from: pathComponents[pathComponents.count - 3]),
-            let x = rasterDebugTileCoordinate(from: pathComponents[pathComponents.count - 2]),
-            let y = rasterDebugTileCoordinate(from: pathComponents[pathComponents.count - 1])
-        {
-            return "z=\(z) x=\(x) y=\(y)"
-        }
-
-        return "tile"
-    }
-
-    private static func rasterDebugOverlayLabelFromKeyValuePairs(in urlString: String) -> String? {
-        let values =
-            urlString
-            .split(whereSeparator: { $0 == "?" || $0 == "&" })
-            .reduce(into: [String: String]()) { result, part in
-                guard let separatorIndex = part.firstIndex(of: "=") else { return }
-                let key = part[..<separatorIndex].lowercased()
-                let valueStartIndex = part.index(after: separatorIndex)
-                guard key == "x" || key == "y" || key == "z" else { return }
-                result[String(key)] = String(part[valueStartIndex...])
+        do {
+            let texture = try TextureHolder(data, generateMipmaps: generateMipmaps, premultiplyAlpha: premultiplyAlpha)
+            return .init(data: texture, etag: etag, status: .OK, errorCode: nil, refresh: nil)
+        } catch TextureHolderError.emptyData {
+            return .init(data: nil, etag: etag, status: .OK, errorCode: nil, refresh: nil)
+        } catch {
+            guard premultiplyAlpha, let image = MCPlatformImage(data: data) else {
+                return .init(data: nil, etag: etag, status: .ERROR_OTHER, errorCode: "MNL", refresh: nil)
             }
-
-        guard let x = values["x"], let y = values["y"], let z = values["z"] else {
-            return nil
+            guard let texture = redrawnTexture(from: image, url: url, wasCached: wasCached, generateMipmaps: generateMipmaps) else {
+                return .init(data: nil, etag: etag, status: .ERROR_OTHER, errorCode: "UINL", refresh: nil)
+            }
+            return .init(data: texture, etag: etag, status: .OK, errorCode: nil, refresh: nil)
         }
-
-        return "z=\(z) x=\(x) y=\(y)"
     }
 
-    private static func rasterDebugTileCoordinate(from component: String) -> Int? {
-        let stem = (component as NSString).deletingPathExtension
-        let digits = stem.prefix { character in
-            character.unicodeScalars.allSatisfy { CharacterSet.decimalDigits.contains($0) }
-        }
-        guard !digits.isEmpty else { return nil }
-        return Int(String(digits))
-    }
-}
-
-private extension Array where Element == URLQueryItem {
-    func firstValue(named name: String) -> String? {
-        first { $0.name.caseInsensitiveCompare(name) == .orderedSame }?.value
+    private func redrawnTexture(from image: MCPlatformImage, url: String, wasCached: Bool, generateMipmaps: Bool) -> TextureHolder? {
+        #if canImport(UIKit)
+            let renderer = UIGraphicsImageRenderer(size: image.size)
+            let redrawn = renderer.image { ctx in
+                image.draw(in: .init(origin: .zero, size: image.size))
+                if isRasterDebugModeEnabled {
+                    RasterTileDebugOverlay.draw(for: url, size: image.size, wasCached: wasCached, in: ctx)
+                }
+            }
+            let cgImage = redrawn.cgImage
+        #else
+            let redrawn = NSImage(size: image.size, flipped: false) { _ in
+                image.draw(in: .init(origin: .zero, size: image.size))
+                return true
+            }
+            let cgImage = redrawn.cgImage(forProposedRect: nil, context: nil, hints: nil)
+        #endif
+        guard let cgImage else { return nil }
+        return try? TextureHolder(cgImage, generateMipmaps: generateMipmaps)
     }
 }
 

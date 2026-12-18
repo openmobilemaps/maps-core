@@ -22,6 +22,11 @@ void NativeTiled2dMapReadyStateListener::stateUpdate(const CppType& self, int32_
     }
 }
 
+void NativeTiled2dMapReadyStateListener::JsProxy::stateUpdate(::LayerReadyState state) {
+    auto ret = callMethod("stateUpdate", ::djinni_generated::NativeLayerReadyState::fromCpp(state));
+    checkError(ret);
+}
+
 EMSCRIPTEN_BINDINGS(_tiled_2d_map_ready_state_listener) {
     em::class_<::Tiled2dMapReadyStateListener>("Tiled2dMapReadyStateListener")
         .smart_ptr<std::shared_ptr<::Tiled2dMapReadyStateListener>>("Tiled2dMapReadyStateListener")

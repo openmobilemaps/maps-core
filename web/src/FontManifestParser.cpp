@@ -15,9 +15,10 @@ FontData FontManifestParser::parse(const char *buf, size_t bufSize) {
     const auto &common = json.at("common");
     auto lineHeight = common.at("lineHeight").get<double>();
     auto base = common.at("base").get<double>();
-    auto imageSize = common.at("scaleW").get<double>();
+    auto imageWidth = common.at("scaleW").get<double>();
+    auto imageHeight = common.at("scaleH").get<double>();
 
-    const FontWrapper fontWrapper{name, lineHeight / size, base / size, Vec2D(imageSize, imageSize), size, distanceRange};
+    const FontWrapper fontWrapper{name, lineHeight / size, base / size, Vec2D(imageWidth, imageHeight), size, distanceRange};
 
     const auto &chars = json.at("chars");
     std::vector<FontGlyph> glyphs{};
@@ -31,10 +32,10 @@ FontData FontManifestParser::parse(const char *buf, size_t bufSize) {
             auto t0 = glyphEntry.at("y").get<double>();
             auto t1 = t0 + height;
 
-            s0 = s0 / imageSize;
-            s1 = s1 / imageSize;
-            t0 = t0 / imageSize;
-            t1 = t1 / imageSize;
+            s0 = s0 / imageWidth;
+            s1 = s1 / imageWidth;
+            t0 = t0 / imageHeight;
+            t1 = t1 / imageHeight;
 
             Vec2D bearing{glyphEntry.at("xoffset").get<double>() / size, -glyphEntry.at("yoffset").get<double>() / size};
             Vec2D advance{glyphEntry.at("xadvance").get<double>() / size, 0.0};

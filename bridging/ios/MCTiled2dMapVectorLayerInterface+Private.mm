@@ -6,15 +6,17 @@
 #import "DJICppWrapperCache+Private.h"
 #import "DJIError.h"
 #import "DJIMarshal+Private.h"
+#import "DataRef_objc.hpp"
 #import "MCCoord+Private.h"
 #import "MCFontLoaderInterface+Private.h"
 #import "MCLayerInterface+Private.h"
 #import "MCLoaderInterface+Private.h"
+#import "MCRasterRenderingInterface+Private.h"
 #import "MCTiled2dMapReadyStateListener+Private.h"
 #import "MCTiled2dMapVectorLayerLocalDataProviderInterface+Private.h"
 #import "MCTiled2dMapVectorLayerSelectionCallbackInterface+Private.h"
 #import "MCTiled2dMapVectorLayerSymbolDelegateInterface+Private.h"
-#import "MCTiled2dMapZoomInfo+Private.h"
+#import "MCTiled2dMapZoomInfoOverrides+Private.h"
 #import "MCVectorLayerFeatureCoordInfo+Private.h"
 #import "MCVectorLayerFeatureInfoValue+Private.h"
 #include <exception>
@@ -49,8 +51,8 @@ static_assert(__has_feature(objc_arc), "Djinni requires ARC to be enabled for th
         auto objcpp_result_ = ::Tiled2dMapVectorLayerInterface::createFromStyleJson(::djinni::String::toCpp(layerName),
                                                                                     ::djinni::String::toCpp(styleJsonUrl),
                                                                                     ::djinni::List<::djinni_generated::LoaderInterface>::toCpp(loaders),
-                                                                                    ::djinni_generated::FontLoaderInterface::toCpp(fontLoader));
-        return ::djinni_generated::Tiled2dMapVectorLayerInterface::fromCpp(objcpp_result_);
+                                                                                    ::djinni::Optional<std::optional, ::djinni_generated::FontLoaderInterface>::toCpp(fontLoader));
+        return ::djinni::Optional<std::optional, ::djinni_generated::Tiled2dMapVectorLayerInterface>::fromCpp(objcpp_result_);
     } DJINNI_TRANSLATE_EXCEPTIONS()
 }
 
@@ -60,7 +62,7 @@ static_assert(__has_feature(objc_arc), "Djinni requires ARC to be enabled for th
                                                         loaders:(nonnull NSArray<id<MCLoaderInterface>> *)loaders
                                                      fontLoader:(nullable id<MCFontLoaderInterface>)fontLoader
                                               localDataProvider:(nullable id<MCTiled2dMapVectorLayerLocalDataProviderInterface>)localDataProvider
-                                                 customZoomInfo:(nullable MCTiled2dMapZoomInfo *)customZoomInfo
+                                              zoomInfoOverrides:(nullable MCTiled2dMapZoomInfoOverrides *)zoomInfoOverrides
                                                  symbolDelegate:(nullable id<MCTiled2dMapVectorLayerSymbolDelegateInterface>)symbolDelegate
                                                 sourceUrlParams:(nullable NSDictionary<NSString *, NSString *> *)sourceUrlParams {
     try {
@@ -68,12 +70,20 @@ static_assert(__has_feature(objc_arc), "Djinni requires ARC to be enabled for th
                                                                                  ::djinni::Optional<std::optional, ::djinni::String>::toCpp(styleJson),
                                                                                  ::djinni::Optional<std::optional, ::djinni::Bool>::toCpp(localStyleJson),
                                                                                  ::djinni::List<::djinni_generated::LoaderInterface>::toCpp(loaders),
-                                                                                 ::djinni_generated::FontLoaderInterface::toCpp(fontLoader),
+                                                                                 ::djinni::Optional<std::optional, ::djinni_generated::FontLoaderInterface>::toCpp(fontLoader),
                                                                                  ::djinni::Optional<std::optional, ::djinni_generated::Tiled2dMapVectorLayerLocalDataProviderInterface>::toCpp(localDataProvider),
-                                                                                 ::djinni::Optional<std::optional, ::djinni_generated::Tiled2dMapZoomInfo>::toCpp(customZoomInfo),
+                                                                                 ::djinni::Optional<std::optional, ::djinni_generated::Tiled2dMapZoomInfoOverrides>::toCpp(zoomInfoOverrides),
                                                                                  ::djinni::Optional<std::optional, ::djinni_generated::Tiled2dMapVectorLayerSymbolDelegateInterface>::toCpp(symbolDelegate),
                                                                                  ::djinni::Optional<std::optional, ::djinni::Map<::djinni::String, ::djinni::String>>::toCpp(sourceUrlParams));
-        return ::djinni_generated::Tiled2dMapVectorLayerInterface::fromCpp(objcpp_result_);
+        return ::djinni::Optional<std::optional, ::djinni_generated::Tiled2dMapVectorLayerInterface>::fromCpp(objcpp_result_);
+    } DJINNI_TRANSLATE_EXCEPTIONS()
+}
+
+- (void)setRasterRendering:(nonnull NSString *)layerIdentifier
+                 rendering:(nullable MCRasterRenderingInterface *)rendering {
+    try {
+        _cppRefHandle.get()->setRasterRendering(::djinni::String::toCpp(layerIdentifier),
+                                                ::djinni::Optional<std::optional, ::djinni_generated::RasterRenderingInterface>::toCpp(rendering));
     } DJINNI_TRANSLATE_EXCEPTIONS()
 }
 
@@ -163,6 +173,14 @@ static_assert(__has_feature(objc_arc), "Djinni requires ARC to be enabled for th
     try {
         _cppRefHandle.get()->reloadLocalDataSource(::djinni::String::toCpp(sourceName),
                                                    ::djinni::String::toCpp(geoJson));
+    } DJINNI_TRANSLATE_EXCEPTIONS()
+}
+
+- (void)reloadLocalGeobufDataSource:(nonnull NSString *)sourceName
+                               data:(nonnull NSData *)data {
+    try {
+        _cppRefHandle.get()->reloadLocalGeobufDataSource(::djinni::String::toCpp(sourceName),
+                                                         ::djinni::NativeDataRef::toCpp(data));
     } DJINNI_TRANSLATE_EXCEPTIONS()
 }
 

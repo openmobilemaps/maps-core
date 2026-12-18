@@ -54,6 +54,15 @@ TEST_CASE("Actor Mailbox with synthetic Scheduler") {
 
         REQUIRE(fooActor.unsafe()->value == 6);
     }
+    SECTION("keyed messages of the same function replace only within their key") {
+        // e.g. several tile sources notifying one listener: a source's pending notification
+        // must not be dropped in favour of another source's
+        fooActor.message(MailboxDuplicationStrategy::replaceNewest, MFN(&Foo::add).withDuplicationKey(1), 5);
+        fooActor.message(MailboxDuplicationStrategy::replaceNewest, MFN(&Foo::add).withDuplicationKey(2), 3);
+        fooActor.message(MailboxDuplicationStrategy::replaceNewest, MFN(&Foo::add).withDuplicationKey(1), 7);
+        scheduler->drain();
+        REQUIRE(fooActor.unsafe()->value == 7 + 3);
+    }
     SECTION("unrelated messages don't replace") {
         fooActor.message(MailboxDuplicationStrategy::replaceNewest, MFN(&Foo::set), 2);
         fooActor.message(MailboxDuplicationStrategy::replaceNewest, MFN(&Foo::add), 5);

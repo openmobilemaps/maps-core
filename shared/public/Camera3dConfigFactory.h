@@ -12,4 +12,7 @@ public:
     static Camera3dConfig getBasicConfig();
 
     static Camera3dConfig getRestorConfig();
+
+    /** closestZoom must be greater than 0 and less than the 46M peak zoom. */
+    static Camera3dConfig getGlobeConfig(float closestZoom);
 };

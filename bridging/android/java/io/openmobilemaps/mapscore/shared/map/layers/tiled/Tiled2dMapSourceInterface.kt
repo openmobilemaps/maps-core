@@ -8,6 +8,9 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 abstract class Tiled2dMapSourceInterface {
 
+    /** Detaching cancels pending tile loads; attaching allows fresh tile selection. */
+    abstract fun setLayerAttached(attached: Boolean)
+
     abstract fun onVisibleBoundsChanged(visibleBounds: io.openmobilemaps.mapscore.shared.map.coordinates.RectCoord, curT: Int, zoom: Double)
 
     abstract fun onCameraChange(viewMatrix: ArrayList<Float>, projectionMatrix: ArrayList<Float>, origin: io.openmobilemaps.mapscore.shared.graphics.common.Vec3D, verticalFov: Float, horizontalFov: Float, width: Float, height: Float, focusPointAltitude: Float, focusPointPosition: io.openmobilemaps.mapscore.shared.map.coordinates.Coord, zoom: Float, cameraPosition: io.openmobilemaps.mapscore.shared.graphics.common.Vec3D?, cameraMode: io.openmobilemaps.mapscore.shared.map.MapCamera3dMode)
@@ -28,6 +31,13 @@ abstract class Tiled2dMapSourceInterface {
 
     /** Debug helper: pauses tile selection/loading independently of the pause()/resume() lifecycle state. */
     abstract fun setTileLoadingPaused(paused: Boolean)
+
+    /**
+     * Answers "does this tile exist" up front, so tiles the source does not have are never
+     * requested and the deepest level that does cover an area is loaded in their place.
+     * Pass nothing to go back to discovering absent tiles by request.
+     */
+    abstract fun setTileAvailability(availability: io.openmobilemaps.mapscore.shared.map.layers.tiled.TavIndexInterface?)
 
     abstract fun isReadyToRenderOffscreen(): io.openmobilemaps.mapscore.shared.map.LayerReadyState
 
@@ -51,6 +61,12 @@ abstract class Tiled2dMapSourceInterface {
             @JvmStatic
             external fun nativeDestroy(nativeRef: Long)
         }
+
+        override fun setLayerAttached(attached: Boolean) {
+            assert(!this.destroyed.get()) { error("trying to use a destroyed object") }
+            native_setLayerAttached(this.nativeRef, attached)
+        }
+        private external fun native_setLayerAttached(_nativeRef: Long, attached: Boolean)
 
         override fun onVisibleBoundsChanged(visibleBounds: io.openmobilemaps.mapscore.shared.map.coordinates.RectCoord, curT: Int, zoom: Double) {
             assert(!this.destroyed.get()) { error("trying to use a destroyed object") }
@@ -111,6 +127,12 @@ abstract class Tiled2dMapSourceInterface {
             native_setTileLoadingPaused(this.nativeRef, paused)
         }
         private external fun native_setTileLoadingPaused(_nativeRef: Long, paused: Boolean)
+
+        override fun setTileAvailability(availability: io.openmobilemaps.mapscore.shared.map.layers.tiled.TavIndexInterface?) {
+            assert(!this.destroyed.get()) { error("trying to use a destroyed object") }
+            native_setTileAvailability(this.nativeRef, availability)
+        }
+        private external fun native_setTileAvailability(_nativeRef: Long, availability: io.openmobilemaps.mapscore.shared.map.layers.tiled.TavIndexInterface?)
 
         override fun isReadyToRenderOffscreen(): io.openmobilemaps.mapscore.shared.map.LayerReadyState {
             assert(!this.destroyed.get()) { error("trying to use a destroyed object") }

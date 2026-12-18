@@ -18,6 +18,8 @@
 #include "Logger.h"
 #include "PolygonHelper.h"
 #include "TextureHolderInterface.h"
+#include "TessellationSettings.h"
+#include "TileSphereSubdivision.h"
 #include "Tiled2dMapVectorStyleParser.h"
 #include "TrigonometryLUT.h"
 #include "Logger.h"
@@ -103,7 +105,7 @@ bool Tiled2dMapVectorPolygonPatternTile::update() {
 
     if (lastZoom &&
         ((isStyleZoomDependant && *lastZoom == zoomIdentifier) || !isStyleZoomDependant)
-        && !isStyleStateDependant) {
+        && lastAlpha == alpha && !isStyleStateDependant) {
         for (const auto &[styleGroupId, polygons] : styleGroupPolygonsMap) {
             for (const auto &polygon: polygons) {
                 polygon->setScalingFactor(scalingFactor);
@@ -112,21 +114,35 @@ bool Tiled2dMapVectorPolygonPatternTile::update() {
         return false;
     }
 
+    if (isStyleZoomDependant && lastZoom && *lastZoom != zoomIdentifier) {
+        updateTextureCoordinates();
+    }
     lastZoom = zoomIdentifier;
+    lastAlpha = alpha;
+    translucentFill = false;
 
-    opacities.clear();
+    opacities.resize(featureGroups.size());
     size_t numStyleGroups = featureGroups.size();
     for (int styleGroupId = 0; styleGroupId < numStyleGroups; styleGroupId++) {
-        opacities.push_back(std::vector<HalfFloat>(featureGroups.at(styleGroupId).size()));
+        auto &groupOpacities = opacities[styleGroupId];
+        groupOpacities.resize(featureGroups.at(styleGroupId).size());
         int index = 0;
         for (const auto &[hash, feature]: featureGroups.at(styleGroupId)) {
             const auto &ec = EvaluationContext(zoomIdentifier, dpFactor, feature, featureStateManager);
             const auto &opacity = polygonDescription->style.getFillOpacity(ec);
-            opacities[styleGroupId][index] = toHalfFloat(alpha * opacity);
+            const auto fillOpacity = alpha * opacity;
+            groupOpacities.setIfChanged(index, toHalfFloat(fillOpacity));
+            // Sprite texels and pattern fades can contribute alpha even at full paint opacity.
+            translucentFill |= polygonDescription->singleCoverage && fillOpacity > 0.0;
             index++;
         }
+        if (groupOpacities.wasModified()) {
+            for (const auto &polygon: styleGroupPolygonsMap.at(styleGroupId)) {
+                polygon->setOpacities(opacities[styleGroupId]);
+            }
+            groupOpacities.resetModificationFlag();
+        }
         for (const auto &polygon: styleGroupPolygonsMap.at(styleGroupId)) {
-            polygon->setOpacities(opacities[styleGroupId]);
             polygon->setScalingFactor(scalingFactor);
         }
     }
@@ -197,14 +213,24 @@ void Tiled2dMapVectorPolygonPatternTile::setVectorTileData(const Tiled2dMapVecto
         return;
     }
     bool is3d = mapInterface->is3d();
+    auto strongVectorLayer = vectorLayer.lock();
+    const bool hasElevation = is3d && strongVectorLayer && strongVectorLayer->getElevationProvider() != nullptr;
 
-    const auto indicesLimit = std::numeric_limits<uint16_t>::max();
+    const auto indicesLimit = is3d ? std::numeric_limits<uint16_t>::max() / 2 : std::numeric_limits<uint16_t>::max();
 
     if (!tileData->empty()) {
 
         auto convertedTileBounds = mapInterface->getCoordinateConverterHelper()->convertRectToRenderSystem(tileInfo.tileInfo.bounds);
+        // Undisplaced polygons only need the subdivision for the curvature of their tile.
+        const double tileAngle = std::abs(convertedTileBounds.bottomRight.x - convertedTileBounds.topLeft.x);
+        const int32_t subdivisionFactor = hasElevation ? DISPLACED_POLYGON_SUBDIVISION_FACTOR
+                                                       : tileSphereSubdivisionFactor(mapInterface, layerConfig, tileInfo.tileInfo,
+                                                                                     POLYGON_SUBDIVISION_FACTOR);
         double cx = (convertedTileBounds.bottomRight.x + convertedTileBounds.topLeft.x) / 2.0;
         double cy = (convertedTileBounds.bottomRight.y + convertedTileBounds.topLeft.y) / 2.0;
+        double patternOriginX = cx;
+        // Fixed Mercator coordinates keep patterns proportional and anchored while panning.
+        double patternOriginY = is3d ? std::atanh(std::clamp(std::cos(cy), -1.0 + 1e-12, 1.0 - 1e-12)) : cy;
         double rx = is3d ? 1.0 * sin(cy) * cos(cx) : cx;
         double ry = is3d ? 1.0 * cos(cy) : cy;
         double rz = is3d ? -1.0 * sin(cy) * sin(cx) : 0.0;
@@ -281,7 +307,18 @@ void Tiled2dMapVectorPolygonPatternTile::setVectorTileData(const Tiled2dMapVecto
                 for (int i = 0; i < polygons.size(); i++) {
                     const auto &polygon = polygons[i];
 
-                    size_t verticesCount = polygon.coordinates.size();
+                    auto coordinates = polygon.coordinates;
+                    auto indices = polygon.indices;
+
+                    if (is3d) {
+                        // patterns draped onto the terrain need a subdivision matching the
+                        // terrain mesh so they follow the surface between vertices
+                        auto maxSegmentLength = std::min(tileAngle / std::pow(2, subdivisionFactor),
+                                                         (M_PI * 2.0) / std::pow(2, subdivisionFactor));
+                        PolygonHelper::subdivision(coordinates, indices, maxSegmentLength, static_cast<uint16_t>(indicesLimit));
+                    }
+
+                    size_t verticesCount = coordinates.size();
 
                     // more complex polygons may need to be simplified on-device to render them correctly
                     if (verticesCount >= indicesLimit) {
@@ -298,14 +335,22 @@ void Tiled2dMapVectorPolygonPatternTile::setVectorTileData(const Tiled2dMapVecto
                         indexOffset = 0;
                     }
 
-                    for (auto const &index: polygon.indices) {
+                    auto &key = styleGroupNewPolygonsVector[styleGroupIndex].back().geometryKey;
+                    key.is3d = is3d;
+                    key.subdivision = is3d ? subdivisionFactor : 0;
+                    key.parts.push_back({geometryHandler, static_cast<size_t>(i), styleIndex});
+
+                    for (auto const &index: indices) {
                         styleGroupNewPolygonsVector[styleGroupIndex].back().indices.push_back(indexOffset + index);
                     }
 
 
                     double x,y,z;
 
-                    for (auto const &coordinate: polygon.coordinates) {
+                    for (auto const &coordinate: coordinates) {
+                        double patternX = coordinate.x - patternOriginX;
+                        double patternY = (is3d ? std::atanh(std::clamp(std::cos(coordinate.y), -1.0 + 1e-12, 1.0 - 1e-12)) : coordinate.y) - patternOriginY;
+
                         if(is3d) {
                             double sinX, cosX, sinY, cosY;
                             lut::sincos(coordinate.y, sinY, cosY);
@@ -324,9 +369,11 @@ void Tiled2dMapVectorPolygonPatternTile::setVectorTileData(const Tiled2dMapVecto
                         styleGroupNewPolygonsVector[styleGroupIndex].back().vertices.push_back(y);
                         styleGroupNewPolygonsVector[styleGroupIndex].back().vertices.push_back(z);
                         styleGroupNewPolygonsVector[styleGroupIndex].back().vertices.push_back(styleIndex);
+                        styleGroupNewPolygonsVector[styleGroupIndex].back().vertices.push_back(patternX);
+                        styleGroupNewPolygonsVector[styleGroupIndex].back().vertices.push_back(patternY);
                     }
 
-                    styleIndicesOffsets.at(styleGroupIndex) += verticesCount;
+                    styleIndicesOffsets.at(styleGroupIndex) += coordinates.size();
 
                     bool interactable = description->isInteractable(evalContext);
                     if (interactable) {
@@ -378,7 +425,11 @@ void Tiled2dMapVectorPolygonPatternTile::addPolygons(const std::vector<std::vect
 #endif
 
             auto layerObject = std::make_shared<PolygonPatternGroup2dLayerObject>(converter, polygonObject, shader);
-            layerObject->setVertices(polygonDesc.vertices, polygonDesc.indices, origin);
+            auto geometry = geometryCache->getOrCreate(polygonDesc.geometryKey, [&] {
+                layerObject->setVertices(polygonDesc.vertices, polygonDesc.indices, origin);
+                return polygonObject->getGeometry();
+            });
+            if (geometry) layerObject->setGeometry(geometry);
 
             polygonGroupObjectsMap[styleGroupIndex].push_back(layerObject);
             polygonsRenderOrder.push_back(layerObject);
@@ -412,14 +463,37 @@ void Tiled2dMapVectorPolygonPatternTile::setupPolygons(const std::vector<std::sh
         return;
     }
 
-    setupTextureCoordinates();
+    updateTextureCoordinates();
 
     for (auto const &polygon: newPolygonObjects) {
         if (!polygon->isReady()) polygon->setup(renderingContext);
     }
+    if (spriteTexture) {
+        for (const auto &[styleGroupId, polygons] : styleGroupPolygonsMap) {
+            for (const auto &polygon: polygons) {
+                polygon->loadTexture(renderingContext, spriteTexture);
+            }
+        }
+    }
+
+    applyElevation();
 
     auto selfActor = WeakActor<Tiled2dMapVectorTile>(mailbox, shared_from_this());
     tileCallbackInterface.message(MFN(&Tiled2dMapVectorLayerTileCallbackInterface::tileIsReady), tileInfo, description->identifier, selfActor);
+}
+
+void Tiled2dMapVectorPolygonPatternTile::updateTerrainDisplacement(std::optional<bool> draped) {
+    terrainDisplacement = draped;
+    applyElevation();
+}
+
+void Tiled2dMapVectorPolygonPatternTile::applyElevation() {
+    if (!terrainDisplacement) {
+        return;
+    }
+    for (auto const &polygon : polygonRenderOrder) {
+        polygon->setTerrainDisplacement(*terrainDisplacement, 0.0f);
+    }
 }
 
 std::vector<std::shared_ptr<RenderObjectInterface>> Tiled2dMapVectorPolygonPatternTile::generateRenderObjects() {
@@ -435,18 +509,26 @@ void Tiled2dMapVectorPolygonPatternTile::setSpriteData(const std::string &sprite
     this->spriteData = spriteData;
     this->spriteTexture = spriteTexture;
 
-    setupTextureCoordinates();
+    if (auto mapInterface = this->mapInterface.lock()) {
+        for (const auto &[styleGroupId, polygons] : styleGroupPolygonsMap) {
+            for (const auto &polygon: polygons) {
+                // OpenGL readiness includes having a texture. A sprite that arrives
+                // after geometry setup must be attached before the object can be ready.
+                polygon->loadTexture(mapInterface->getRenderingContext(), spriteTexture);
+            }
+        }
+    }
+    updateTextureCoordinates();
 }
 
-void Tiled2dMapVectorPolygonPatternTile::setupTextureCoordinates() {
+void Tiled2dMapVectorPolygonPatternTile::updateTextureCoordinates() {
     if (!spriteData || !spriteTexture) {
         return;
     }
 
     auto mapInterface = this->mapInterface.lock();
     auto camera = mapInterface ? mapInterface->getCamera() : nullptr;
-    auto context = mapInterface ? mapInterface->getRenderingContext() : nullptr;
-    if (!camera || !context) {
+    if (!camera) {
         return;
     }
 
@@ -458,35 +540,46 @@ void Tiled2dMapVectorPolygonPatternTile::setupTextureCoordinates() {
 
     auto polygonDescription = std::static_pointer_cast<PolygonVectorLayerDescription>(description);
     size_t numStyleGroups = featureGroups.size();
-    textureCoordinates.clear();
+    const auto imageWidth = spriteTexture->getImageWidth();
+    const auto imageHeight = spriteTexture->getImageHeight();
+    textureCoordinates.resize(numStyleGroups);
     for (int styleGroupId = 0; styleGroupId < numStyleGroups; styleGroupId++) {
         const auto &styleGroupedFeatureGroups = featureGroups.at(styleGroupId);
-        textureCoordinates.push_back(std::vector<float>(styleGroupedFeatureGroups.size() * 5));
+        auto &groupTextureCoordinates = textureCoordinates[styleGroupId];
+        groupTextureCoordinates.resize(styleGroupedFeatureGroups.size() * 5);
         int index = 0;
         for (auto const &[hash, feature]: styleGroupedFeatureGroups) {
             const auto &ec = EvaluationContext(zoomIdentifier, dpFactor, feature, featureStateManager);
             const auto &patternName = polygonDescription->style.getFillPattern(ec);
+            int offset = index * 5;
 
             const auto spriteIt = spriteData->sprites.find(patternName);
             if (spriteIt != spriteData->sprites.end()) {
-
-                int offset = index * 5;
-
-                textureCoordinates[styleGroupId][offset + 0] = ((float) spriteIt->second.x) / spriteTexture->getImageWidth();
-                textureCoordinates[styleGroupId][offset + 1] = ((float) spriteIt->second.y) / spriteTexture->getImageHeight();
-                textureCoordinates[styleGroupId][offset + 2] = ((float) spriteIt->second.width) / spriteTexture->getImageWidth();
-                textureCoordinates[styleGroupId][offset + 3] = ((float) spriteIt->second.height) / spriteTexture->getImageHeight();
-                textureCoordinates[styleGroupId][offset + 4] = spriteIt->second.width + (spriteIt->second.height << 16);
+                // Sample between texel centers so GL_LINEAR cannot blend the
+                // pattern with neighbouring sprites in the atlas.
+                groupTextureCoordinates.setIfChanged(offset + 0, ((float) spriteIt->second.x + 0.5f) / imageWidth);
+                groupTextureCoordinates.setIfChanged(offset + 1, ((float) spriteIt->second.y + 0.5f) / imageHeight);
+                groupTextureCoordinates.setIfChanged(offset + 2, ((float) std::max(spriteIt->second.width - 1, 0)) / imageWidth);
+                groupTextureCoordinates.setIfChanged(offset + 3, ((float) std::max(spriteIt->second.height - 1, 0)) / imageHeight);
+                groupTextureCoordinates.setIfChanged(offset + 4, spriteIt->second.getPackedPatternSize(dpFactor));
 
             } else {
                 LogError << "Unable to find sprite " <<= patternName;
+                groupTextureCoordinates.setIfChanged(offset + 0, 0.0f);
+                groupTextureCoordinates.setIfChanged(offset + 1, 0.0f);
+                groupTextureCoordinates.setIfChanged(offset + 2, 0.0f);
+                groupTextureCoordinates.setIfChanged(offset + 3, 0.0f);
+                groupTextureCoordinates.setIfChanged(offset + 4, 0.0f);
             }
             index++;
         }
+        if (!groupTextureCoordinates.wasModified()) {
+            continue;
+        }
         for (auto const &polygon: styleGroupPolygonsMap.at(styleGroupId)) {
             polygon->setTextureCoordinates(textureCoordinates[styleGroupId]);
-            polygon->loadTexture(context, spriteTexture);
         }
+        groupTextureCoordinates.resetModificationFlag();
     }
 }
 

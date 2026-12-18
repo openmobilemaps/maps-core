@@ -1,0 +1,21 @@
+{
+  "expression": ["get-first", ["literal", ["name_de", "name_fr"]]],
+  "inputs": [
+    [{}, {"properties": {"name_de": "Genf", "name_fr": "Genève", "name": "Geneva"}}],
+    [{}, {"properties": {"name_fr": "Bâle"}}],
+    [{}, {"properties": {"name_de": "", "name_fr": "Lucerne"}}],
+    [{}, {"properties": {"name_de": null, "name_fr": "Berne"}}],
+    [{}, {"properties": {"name_de": 42, "name_fr": "Berne"}}],
+    [{}, {"properties": {"name": "Geneva"}}]
+  ],
+  "expected": {
+    "compiled": {
+      "result": "success",
+      "isFeatureConstant": false,
+      "isZoomConstant": true,
+      "type": "value"
+    },
+    "outputs": ["Genf", "Bâle", "Lucerne", "Berne", "Berne", null],
+    "serialized": ["get-first", ["literal", ["name_de", "name_fr"]]]
+  }
+}

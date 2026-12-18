@@ -36,7 +36,7 @@ android {
 		consumerProguardFiles("consumer-rules.pro")
 		externalNativeBuild {
 			cmake {
-				arguments += listOf("-DANDROID_STL=c++_shared", "-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON")
+				arguments += listOf("-DANDROID_STL=c++_shared", "-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON", "-DANDROID_WEAK_API_DEFS=ON", "-DCMAKE_UNITY_BUILD=" + project.extra["io.openmobilemaps.unityBuild"])
 				cppFlags += "-frtti -fexceptions -O2"
 			}
 		}
@@ -90,8 +90,8 @@ android {
 		}
 	}
 
-	// Latest LTS version (as of April 2026)
-	ndkVersion = "27.3.13750724"
+	// Latest LTS version (as of September 2026)
+	ndkVersion = "30.0.16248370"
 }
 
 tasks.withType<KotlinCompile>().configureEach {
@@ -103,6 +103,8 @@ tasks.withType<KotlinCompile>().configureEach {
 // declared inputs/outputs (proper up-to-date checks) and does its work at
 // execution time — the old configuration-time copy left no outputs, so a clean
 // or fresh checkout wiped the dir and CMake configure failed before it ran.
+val headersDir = project.file(".cpp_includes")
+headersDir.mkdirs()
 val copyHeaders by tasks.registering(Sync::class) {
 	val headerSources = project.files(
 		"src/main/cpp",
@@ -113,7 +115,7 @@ val copyHeaders by tasks.registering(Sync::class) {
 	duplicatesStrategy = DuplicatesStrategy.FAIL
 	from(headerSources.asFileTree.files)
 	include("**/*.h")
-	into(project.file(".cpp_includes"))
+	into(headersDir)
 }
 
 tasks.named("preBuild") {

@@ -25,6 +25,30 @@
             ),
             (
                 [
+                    // iPhone 18 Pro
+                    "iPhone19,2",
+                    // iPhone 18 Pro Max
+                    "iPhone19,3", "iPhone19,7",
+                    // iPhone 17e
+                    "iPhone18,5",
+                    // iPhone Air
+                    "iPhone18,4",
+                    // iPhone 17
+                    "iPhone18,3",
+                    // iPhone 17 Pro
+                    "iPhone18,1",
+                    // iPhone 17 Pro Max
+                    "iPhone18,2",
+                    // iPhone 16e
+                    "iPhone17,5",
+                    // iPhone 16
+                    "iPhone17,3",
+                    // iPhone 16 Plus
+                    "iPhone17,4",
+                    // iPhone 16 Pro
+                    "iPhone17,1",
+                    // iPhone 16 Pro Max
+                    "iPhone17,2",
                     // iPhone 15
                     "iPhone15,4",
                     // iPhone 15 Plus
@@ -122,6 +146,10 @@
                     // iPhone 4S
                     "iPhone4,1",
 
+                    // iPad mini (A20 Pro)
+                    "iPad19,1", "iPad19,2",
+                    // iPad mini (A17 Pro)
+                    "iPad16,1", "iPad16,2",
                     // iPad mini (6th generation)
                     "iPad14,1", "iPad14,2",
                     // iPad mini (5th generation)
@@ -137,6 +165,20 @@
             ),
             (
                 [
+                    // iPad Air 11-inch (M4)
+                    "iPad16,8", "iPad16,9",
+                    // iPad Air 13-inch (M4)
+                    "iPad16,10", "iPad16,11",
+                    // iPad Pro 11-inch (M5)
+                    "iPad17,1", "iPad17,2",
+                    // iPad Pro 13-inch (M5)
+                    "iPad17,3", "iPad17,4",
+                    // iPad Air 11-inch (M3)
+                    "iPad15,3", "iPad15,4",
+                    // iPad Air 13-inch (M3)
+                    "iPad15,5", "iPad15,6",
+                    // iPad (A16)
+                    "iPad15,7", "iPad15,8",
                     // iPad Air 11-inch (M2)
                     "iPad14,8", "iPad14,9",
                     // iPad Air 13-inch (M2)
@@ -218,12 +260,18 @@
             ),
         ]
 
-        static let pixelsPerInch: Double = {
+        static func pixelsPerInch(for display: UIScreen?) -> Double {
             let modelIdentifier = UIDevice.modelIdentifier
             if let ppi = mapping.first(where: { $0.0.contains(modelIdentifier) }) {
                 return ppi.1
             }
-            let screen = UIScreen.main
+            let screen = display ?? UIScreen.main
+            // iPhone Duo shares one model identifier across its two displays.
+            if modelIdentifier == "iPhone19,4" {
+                let size = screen.nativeBounds.size
+                let isInnerDisplay = min(size.width, size.height) == 1878 && max(size.width, size.height) == 2670
+                return isInnerDisplay ? 430 : 460
+            }
             let idiom = UIDevice.current.userInterfaceIdiom
             if idiom == .pad {
                 return screen.scale == 2 ? 264 : 132
@@ -232,10 +280,10 @@
                 return screen.nativeScale == 3 ? 460 : 401
             }
             return 326
-        }()
+        }
 
         var pointsPerInch: Double {
-            Self.pixelsPerInch / nativeScale
+            Self.pixelsPerInch(for: self) / nativeScale
         }
     }
 

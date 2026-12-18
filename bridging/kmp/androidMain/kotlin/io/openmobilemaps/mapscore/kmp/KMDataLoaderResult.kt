@@ -8,11 +8,13 @@ actual class KMDataLoaderResult actual public constructor(
     etag: String?,
     status: KMLoaderStatus,
     errorCode: String?,
+    refresh: KMDataLoaderResultFutureInterface?,
 ) {
     actual val data: io.openmobilemaps.mapscore.kmp.KMDataRef? = data
     actual val etag: String? = etag
     actual val status: KMLoaderStatus = status
     actual val errorCode: String? = errorCode
+    actual val refresh: KMDataLoaderResultFutureInterface? = refresh
 }
 
 public fun KMDataLoaderResult.asPlatform(): io.openmobilemaps.mapscore.shared.map.loader.DataLoaderResult = io.openmobilemaps.mapscore.shared.map.loader.DataLoaderResult(
@@ -20,10 +22,12 @@ public fun KMDataLoaderResult.asPlatform(): io.openmobilemaps.mapscore.shared.ma
     etag = etag?.let { it },
     status = status.asPlatform(),
     errorCode = errorCode?.let { it },
+    refresh = refresh?.let { it.asPlatform() },
 )
 public fun io.openmobilemaps.mapscore.shared.map.loader.DataLoaderResult.asKmp(): KMDataLoaderResult = KMDataLoaderResult(
     data = this.data?.let { (it as java.nio.ByteBuffer).asKmp() },
     etag = this.etag?.let { it },
     status = (this.status as io.openmobilemaps.mapscore.shared.map.loader.LoaderStatus).asKmp(),
     errorCode = this.errorCode?.let { it },
+    refresh = this.refresh?.let { (it as io.openmobilemaps.mapscore.shared.map.loader.DataLoaderResultFutureInterface).asKmp() },
 )

@@ -47,16 +47,23 @@ public:
 
     bool performClick(const Coord &coord) override;
 
+    bool hasTranslucentFill() const override { return isVisible && translucentFill; }
+    void updateTerrainDisplacement(std::optional<bool> draped) override;
+    int32_t getTerrainMeshSegments() const override { return renderMeshSegments; }
+
 private:
 
     struct ObjectDescriptions {
         std::vector<float> vertices;
         std::vector<uint16_t> indices;
+        TileGeometryCache::Key geometryKey{TileGeometryCache::Kind::Polygon};
     };
 
     void addPolygons(const std::vector<std::vector<ObjectDescriptions>> &styleGroupNewPolygonsVector, const Vec3D & origin);
 
     void setupPolygons(const std::vector<std::shared_ptr<GraphicsObjectInterface>> &newPolygonObjects);
+
+    void applyElevation();
 
 #ifdef OPENMOBILEMAPS_GL
     static const int maxStylesPerGroup = 16;
@@ -76,8 +83,14 @@ private:
 
     std::optional<double> lastZoom = std::nullopt;
     bool isVisible = true;
+    bool translucentFill = false;
 
     std::vector<std::tuple<VectorTileGeometryHandler::TriangulatedPolygon, std::shared_ptr<FeatureContext>>> hitDetectionPolygons;
 
     std::vector<std::shared_ptr<PolygonGroup2dLayerObject>> toClear;
+
+    int32_t meshSegments = 0;
+    // Metadata for renderObjects, which can outlive the next mesh build.
+    int32_t renderMeshSegments = 0;
+    std::optional<bool> terrainDisplacement;
 };

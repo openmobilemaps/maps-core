@@ -9,6 +9,7 @@
  */
 
 #include "CoordinateConversionHelper.h"
+#include "CoordinateConverterInterface.h"
 #include "CoordinateSystemIdentifiers.h"
 #include "DefaultSystemToRenderConverter.h"
 #include "EPSG2056ToEPGS21781Converter.h"
@@ -24,7 +25,33 @@
 #include "UnitSphereToEPSG4326Converter.h"
 #include "EPSG3857ToUnitSphereConverter.h"
 #include "UnitSphereToEPSG3857Converter.h"
-#include <stdexcept>
+#include <vector>
+
+namespace {
+
+class ComposedCoordinateConverter : public CoordinateConverterInterface {
+  public:
+    ComposedCoordinateConverter(std::vector<std::shared_ptr<CoordinateConverterInterface>> steps)
+        : steps(std::move(steps)), from(this->steps.front()->getFrom()), to(this->steps.back()->getTo()) {}
+
+    Coord convert(const Coord &coordinate) override {
+        Coord intermediate = coordinate;
+        for (const auto &step : steps) {
+            intermediate = step->convert(intermediate);
+        }
+        return intermediate;
+    }
+
+    int32_t getFrom() override { return from; }
+    int32_t getTo() override { return to; }
+
+  private:
+    std::vector<std::shared_ptr<CoordinateConverterInterface>> steps;
+    int32_t from;
+    int32_t to;
+};
+
+} // namespace
 
 /**
  * This instance is independent of the map and does not know about the rendering system.
@@ -39,10 +66,9 @@ std::shared_ptr<CoordinateConversionHelperInterface> CoordinateConversionHelperI
 }
 
 CoordinateConversionHelper::CoordinateConversionHelper(MapCoordinateSystem mapCoordinateSystem, bool enforceLtrTtb)
-    : mapCoordinateSystemIdentifier(mapCoordinateSystem.identifier),
-    renderSystemConverter(std::make_shared<DefaultSystemToRenderConverter>(mapCoordinateSystem, enforceLtrTtb)),
-    enforceLtrTtb(enforceLtrTtb) {
-    registerConverter(renderSystemConverter);
+    : enforceLtrTtb(enforceLtrTtb) {
+    auto rsc = std::make_shared<DefaultSystemToRenderConverter>(mapCoordinateSystem, enforceLtrTtb);
+    atomicConverters[{rsc->getFrom(), rsc->getTo()}] = rsc;
     addDefaultConverters();
 }
 
@@ -53,25 +79,29 @@ CoordinateConversionHelper::CoordinateConversionHelper(MapCoordinateSystem mapCo
 CoordinateConversionHelper::CoordinateConversionHelper() { addDefaultConverters(); }
 
 void CoordinateConversionHelper::addDefaultConverters() {
-    registerConverter(std::make_shared<EPSG4326ToEPSG3857Converter>());
-    registerConverter(std::make_shared<EPSG3857ToEPSG4326Converter>());
-    registerConverter(std::make_shared<EPSG3857ToEPSG2056Converter>());
-    registerConverter(std::make_shared<EPSG2056ToEPSG4326Converter>());
-    registerConverter(std::make_shared<EPSG4326ToEPSG2056Converter>());
-    registerConverter(std::make_shared<EPSG4326ToEPSG4326System2DConverter>());
-    registerConverter(std::make_shared<EPSG4326System2DToEPSG4326Converter>());
-    registerConverter(std::make_shared<EPSG2056ToEPGS21781Converter>());
-    registerConverter(std::make_shared<EPSG21781ToEPGS2056Converter>());
-    registerConverter(std::make_shared<EPSG4326ToUnitSphereConverter>());
-    registerConverter(std::make_shared<UnitSphereToEPSG4326Converter>());
-    registerConverter(std::make_shared<EPSG3857ToUnitSphereConverter>());
-    registerConverter(std::make_shared<UnitSphereToEPSG3857Converter>());
+    auto add = [this](std::shared_ptr<CoordinateConverterInterface> converter) {
+        atomicConverters[{converter->getFrom(), converter->getTo()}] = std::move(converter);
+    };
+    add(std::make_shared<EPSG4326ToEPSG3857Converter>());
+    add(std::make_shared<EPSG3857ToEPSG4326Converter>());
+    add(std::make_shared<EPSG3857ToEPSG2056Converter>());
+    add(std::make_shared<EPSG2056ToEPSG4326Converter>());
+    add(std::make_shared<EPSG4326ToEPSG2056Converter>());
+    add(std::make_shared<EPSG4326ToEPSG4326System2DConverter>());
+    add(std::make_shared<EPSG4326System2DToEPSG4326Converter>());
+    add(std::make_shared<EPSG2056ToEPGS21781Converter>());
+    add(std::make_shared<EPSG21781ToEPGS2056Converter>());
+    add(std::make_shared<EPSG4326ToUnitSphereConverter>());
+    add(std::make_shared<UnitSphereToEPSG4326Converter>());
+    add(std::make_shared<EPSG3857ToUnitSphereConverter>());
+    add(std::make_shared<UnitSphereToEPSG3857Converter>());
+    rebuildComposedConverters();
 }
 
 void CoordinateConversionHelper::registerConverter(const std::shared_ptr<CoordinateConverterInterface> &converter) {
     std::lock_guard<std::recursive_mutex> lock(converterMutex);
-    fromToConverterMap[{converter->getFrom(), converter->getTo()}] = converter;
-    precomputeConverterHelper();
+    atomicConverters[{converter->getFrom(), converter->getTo()}] = converter;
+    rebuildComposedConverters();
 }
 
 Coord CoordinateConversionHelper::convert(const int32_t to, const Coord &coordinate) {
@@ -79,39 +109,25 @@ Coord CoordinateConversionHelper::convert(const int32_t to, const Coord &coordin
         return coordinate;
     }
 
-    // Thread-local cache of last used converter
-    thread_local int32_t lastFrom = -1;
-    thread_local int32_t lastTo = -1;
-    thread_local std::shared_ptr<CoordinateConverterInterface> lastConverter = nullptr;
-
-    // see if last converter was the one that we need now
-    if (lastConverter && coordinate.systemIdentifier == lastFrom && to == lastTo) {
-        return lastConverter->convert(coordinate);
-    }
-
-    const auto tuple = std::tuple<int32_t, int32_t>(coordinate.systemIdentifier, to);
-
-    // see if we can convert in one step
-    auto c = fromToConverterMap.find(tuple);
-    if (c != fromToConverterMap.end()) {
-        lastFrom = coordinate.systemIdentifier;
-        lastTo = to;
-        lastConverter = c->second;
-        return c->second->convert(coordinate);
-    }
-
-    // see if there is a converter chain
-    auto ch = converterHelper.find(tuple);
-    if (ch != converterHelper.end()) {
-        auto const &converterChain = ch->second;
-        auto intermediateCoord = coordinate;
-        for (auto const &converter : converterChain) {
-            intermediateCoord = converter->convert(intermediateCoord);
+    std::shared_ptr<CoordinateConverterInterface> converter;
+    {
+        std::lock_guard<std::recursive_mutex> lock(converterMutex);
+        if (lastConverter && coordinate.systemIdentifier == lastFrom && to == lastTo) {
+            converter = lastConverter;
+        } else {
+            auto c = fromToConverterMap.find({coordinate.systemIdentifier, to});
+            if (c != fromToConverterMap.end()) {
+                lastFrom = coordinate.systemIdentifier;
+                lastTo = to;
+                lastConverter = c->second;
+                converter = c->second;
+            }
         }
-        if (intermediateCoord.systemIdentifier != to) {
-            throw std::logic_error("converterHelper contains invalid entry");
-        }
-        return intermediateCoord;
+    }
+    // Keep the selected converter alive while allowing registration and other maps
+    // to proceed independently of the conversion itself.
+    if (converter) {
+        return converter->convert(coordinate);
     }
 
     abort();
@@ -128,11 +144,10 @@ RectCoord CoordinateConversionHelper::convertRectToRenderSystem(const RectCoord 
 }
 
 Coord CoordinateConversionHelper::convertToRenderSystem(const Coord &coordinate) {
-    if (coordinate.systemIdentifier == mapCoordinateSystemIdentifier) {
-        return renderSystemConverter->convert(coordinate);
-    } else {
-        return convert(CoordinateSystemIdentifiers::RENDERSYSTEM(), coordinate);
+    if (coordinate.systemIdentifier == CoordinateSystemIdentifiers::RENDERSYSTEM()) {
+        return coordinate;
     }
+    return convert(CoordinateSystemIdentifiers::RENDERSYSTEM(), coordinate);
 }
 
 QuadCoord CoordinateConversionHelper::convertQuad(const int32_t to, const QuadCoord &quad) {
@@ -165,53 +180,49 @@ QuadCoord CoordinateConversionHelper::convertQuadToRenderSystem(const QuadCoord 
     return convertQuad(CoordinateSystemIdentifiers::RENDERSYSTEM(), quad);
 }
 
-void CoordinateConversionHelper::precomputeConverterHelper() {
-    converterHelper.clear();
+void CoordinateConversionHelper::rebuildComposedConverters() {
+    lastConverter.reset();
+    fromToConverterMap = atomicConverters;
 
-    // two steps
-    for (auto const &converterFirst : fromToConverterMap) {
-        for (auto const &converterSecond : fromToConverterMap) {
-            // if output of first converter is input of last
-            auto from = converterFirst.second->getFrom();
-            auto to = converterSecond.second->getTo();
+    std::vector<std::shared_ptr<CoordinateConverterInterface>> atomics;
+    atomics.reserve(atomicConverters.size());
+    for (const auto &entry : atomicConverters) {
+        atomics.push_back(entry.second);
+    }
 
-            if (from != to && fromToConverterMap.count({from, to}) == 0 &&
-                converterFirst.second->getTo() == converterSecond.second->getFrom()) {
-                converterHelper[{from, to}] = {converterFirst.second, converterSecond.second};
+    auto tryAdd = [&](std::vector<std::shared_ptr<CoordinateConverterInterface>> steps) {
+        const int32_t from = steps.front()->getFrom();
+        const int32_t to = steps.back()->getTo();
+        if (from == to || fromToConverterMap.count({from, to}) != 0) {
+            return;
+        }
+        fromToConverterMap[{from, to}] = std::make_shared<ComposedCoordinateConverter>(std::move(steps));
+    };
+
+    for (const auto &a : atomics) {
+        for (const auto &b : atomics) {
+            if (a->getTo() == b->getFrom()) {
+                tryAdd({a, b});
             }
         }
     }
 
-    // three steps
-    for (auto const &converterFirst : fromToConverterMap) {
-        for (auto const &converterSecond : fromToConverterMap) {
-            for (auto const &converterThird : fromToConverterMap) {
-                auto from = converterFirst.second->getFrom();
-                auto to = converterThird.second->getTo();
-
-                if (from != to && fromToConverterMap.count({from, to}) == 0 && converterHelper.count({from, to}) == 0 &&
-                    converterFirst.second->getTo() == converterSecond.second->getFrom() &&
-                    converterSecond.second->getTo() == converterThird.second->getFrom()) {
-                    converterHelper[{from, to}] = {converterFirst.second, converterSecond.second, converterThird.second};
+    for (const auto &a : atomics) {
+        for (const auto &b : atomics) {
+            for (const auto &c : atomics) {
+                if (a->getTo() == b->getFrom() && b->getTo() == c->getFrom()) {
+                    tryAdd({a, b, c});
                 }
             }
         }
     }
 
-    // four steps
-    for (auto const &converterFirst : fromToConverterMap) {
-        for (auto const &converterSecond : fromToConverterMap) {
-            for (auto const &converterThird : fromToConverterMap) {
-                for (auto const &converterFourth : fromToConverterMap) {
-                    auto from = converterFirst.second->getFrom();
-                    auto to = converterFourth.second->getTo();
-
-                    if (from != to && fromToConverterMap.count({from, to}) == 0 && converterHelper.count({from, to}) == 0 &&
-                        converterFirst.second->getTo() == converterSecond.second->getFrom() &&
-                        converterSecond.second->getTo() == converterThird.second->getFrom() &&
-                        converterThird.second->getTo() == converterFourth.second->getFrom()) {
-                        converterHelper[{from, to}] = {converterFirst.second, converterSecond.second, converterThird.second,
-                                                       converterFourth.second};
+    for (const auto &a : atomics) {
+        for (const auto &b : atomics) {
+            for (const auto &c : atomics) {
+                for (const auto &d : atomics) {
+                    if (a->getTo() == b->getFrom() && b->getTo() == c->getFrom() && c->getTo() == d->getFrom()) {
+                        tryAdd({a, b, c, d});
                     }
                 }
             }

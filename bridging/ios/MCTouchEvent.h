@@ -11,15 +11,24 @@ NS_SWIFT_SENDABLE
 + (nonnull instancetype)new NS_UNAVAILABLE;
 - (nonnull instancetype)initWithPointers:(nonnull NSArray<MCVec2F *> *)pointers
                              scrollDelta:(float)scrollDelta
-                             touchAction:(MCTouchAction)touchAction NS_DESIGNATED_INITIALIZER;
+                             touchAction:(MCTouchAction)touchAction
+                        directTouchScale:(nullable NSNumber *)directTouchScale NS_DESIGNATED_INITIALIZER;
 + (nonnull instancetype)touchEventWithPointers:(nonnull NSArray<MCVec2F *> *)pointers
                                    scrollDelta:(float)scrollDelta
-                                   touchAction:(MCTouchAction)touchAction;
+                                   touchAction:(MCTouchAction)touchAction
+                              directTouchScale:(nullable NSNumber *)directTouchScale;
 
 @property (nonatomic, readonly, nonnull) NSArray<MCVec2F *> * pointers;
 
 @property (nonatomic, readonly) float scrollDelta;
 
 @property (nonatomic, readonly) MCTouchAction touchAction;
+
+/**
+ * Present only for direct touchscreen input: pixels per logical point (iOS points, Android dp, web CSS pixels).
+ * UP carries the remaining active pointers; CANCEL ends the complete stream.
+ * Absent for mouse, trackpad and legacy callers; these keep the existing transform behavior.
+ */
+@property (nonatomic, readonly, nullable) NSNumber * directTouchScale;
 
 @end

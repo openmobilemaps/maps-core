@@ -5,6 +5,7 @@
 //  Created by Nicolas Märki on 14.02.2024.
 //
 
+import Combine
 import Foundation
 import MapCoreSharedModule
 
@@ -15,13 +16,13 @@ open class VectorLayer: Layer, ObservableObject, @unchecked Sendable {
         styleURL: String,
         layerIndex: Int? = nil,
         localDataProvider: MCTiled2dMapVectorLayerLocalDataProviderInterface? = nil,
-        customZoomInfo: MCTiled2dMapZoomInfo? = nil,
+        zoomInfoOverrides: MCTiled2dMapZoomInfoOverrides? = nil,
         loaders: [MCLoaderInterface] = [MCTextureLoader()],
         fontLoader: MCFontLoader = MCFontLoader(bundle: .main),
         beforeAdding: ((MCTiled2dMapVectorLayerInterface, MCMapView) -> Void)? = nil
     ) {
         self.layerInterface = MCTiled2dMapVectorLayerInterface.createExplicitly(
-            layerName, styleJson: styleURL, localStyleJson: nil, loaders: loaders, fontLoader: fontLoader, localDataProvider: localDataProvider, customZoomInfo: customZoomInfo, symbolDelegate: nil, sourceUrlParams: nil)
+            layerName, styleJson: styleURL, localStyleJson: nil, loaders: loaders, fontLoader: fontLoader, localDataProvider: localDataProvider, zoomInfoOverrides: zoomInfoOverrides, symbolDelegate: nil, sourceUrlParams: nil)
         self.layerInterface?.setSelectionDelegate(selectionHandler)
         self.layerIndex = layerIndex
         if let beforeAdding {

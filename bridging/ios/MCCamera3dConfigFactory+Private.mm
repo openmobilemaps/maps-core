@@ -45,6 +45,13 @@ static_assert(__has_feature(objc_arc), "Djinni requires ARC to be enabled for th
     } DJINNI_TRANSLATE_EXCEPTIONS()
 }
 
++ (nonnull MCCamera3dConfig *)getGlobeConfig:(float)closestZoom {
+    try {
+        auto objcpp_result_ = ::Camera3dConfigFactory::getGlobeConfig(::djinni::F32::toCpp(closestZoom));
+        return ::djinni_generated::Camera3dConfig::fromCpp(objcpp_result_);
+    } DJINNI_TRANSLATE_EXCEPTIONS()
+}
+
 namespace djinni_generated {
 
 auto Camera3dConfigFactory::toCpp(ObjcType objc) -> CppType

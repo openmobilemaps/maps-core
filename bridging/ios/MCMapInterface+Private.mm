@@ -15,12 +15,14 @@
 #import "MCMapCameraInterface+Private.h"
 #import "MCMapConfig+Private.h"
 #import "MCMapReadyCallbackInterface+Private.h"
+#import "MCNetworkMonitorInterface+Private.h"
 #import "MCPerformanceLoggerInterface+Private.h"
 #import "MCRectCoord+Private.h"
 #import "MCRenderTargetInterface+Private.h"
 #import "MCRenderingContextInterface+Private.h"
 #import "MCSchedulerInterface+Private.h"
 #import "MCShaderFactoryInterface+Private.h"
+#import "MCTerrainSourceInterface+Private.h"
 #import "MCTouchHandlerInterface+Private.h"
 #import "MCVec2I+Private.h"
 #include <exception>
@@ -106,6 +108,19 @@ static_assert(__has_feature(objc_arc), "Djinni requires ARC to be enabled for th
     } DJINNI_TRANSLATE_EXCEPTIONS()
 }
 
+- (void)setNetworkMonitor:(nullable id<MCNetworkMonitorInterface>)monitor {
+    try {
+        _cppRefHandle.get()->setNetworkMonitor(::djinni::Optional<std::optional, ::djinni_generated::NetworkMonitorInterface>::toCpp(monitor));
+    } DJINNI_TRANSLATE_EXCEPTIONS()
+}
+
+- (nullable id<MCNetworkMonitorInterface>)getNetworkMonitor {
+    try {
+        auto objcpp_result_ = _cppRefHandle.get()->getNetworkMonitor();
+        return ::djinni::Optional<std::optional, ::djinni_generated::NetworkMonitorInterface>::fromCpp(objcpp_result_);
+    } DJINNI_TRANSLATE_EXCEPTIONS()
+}
+
 - (nullable id<MCRenderingContextInterface>)getRenderingContext {
     try {
         auto objcpp_result_ = _cppRefHandle.get()->getRenderingContext();
@@ -124,6 +139,12 @@ static_assert(__has_feature(objc_arc), "Djinni requires ARC to be enabled for th
     try {
         auto objcpp_result_ = _cppRefHandle.get()->getCoordinateConverterHelper();
         return ::djinni_generated::CoordinateConversionHelperInterface::fromCpp(objcpp_result_);
+    } DJINNI_TRANSLATE_EXCEPTIONS()
+}
+
+- (void)setTerrainSource:(nullable MCTerrainSourceInterface *)source {
+    try {
+        _cppRefHandle.get()->setTerrainSource(::djinni::Optional<std::optional, ::djinni_generated::TerrainSourceInterface>::toCpp(source));
     } DJINNI_TRANSLATE_EXCEPTIONS()
 }
 
@@ -177,6 +198,12 @@ static_assert(__has_feature(objc_arc), "Djinni requires ARC to be enabled for th
     try {
         auto objcpp_result_ = _cppRefHandle.get()->getLayersIndexed();
         return ::djinni::List<::djinni_generated::IndexedLayerInterface>::fromCpp(objcpp_result_);
+    } DJINNI_TRANSLATE_EXCEPTIONS()
+}
+
+- (void)setReadyStateListener:(nullable id<MCMapReadyCallbackInterface>)listener {
+    try {
+        _cppRefHandle.get()->setReadyStateListener(::djinni::Optional<std::optional, ::djinni_generated::MapReadyCallbackInterface>::toCpp(listener));
     } DJINNI_TRANSLATE_EXCEPTIONS()
 }
 

@@ -20,6 +20,7 @@
 #include "Vec2D.h"
 #include "Vec2F.h"
 #include "HalfFloat.h"
+#include "VectorModificationWrapper.h"
 
 class PolygonPatternGroup2dLayerObject : public LayerObjectInterface {
   public:
@@ -30,6 +31,11 @@ class PolygonPatternGroup2dLayerObject : public LayerObjectInterface {
 
     virtual void update() override;
 
+    void setGeometry(const std::shared_ptr<IndexedGeometryInterface> &geometry) {
+        polygon->setGeometry(geometry);
+        sharedGeometry = geometry;
+    }
+
     virtual std::vector<std::shared_ptr<RenderConfigInterface>> getRenderConfig() override;
 
     void setVertices(const std::vector<std::tuple<std::vector<::Coord>, int>> & vertices, const std::vector<uint16_t> & indices, bool is3d);
@@ -37,8 +43,10 @@ class PolygonPatternGroup2dLayerObject : public LayerObjectInterface {
     void setVertices(const std::vector<float> &verticesBuffer, const std::vector<uint16_t> & indices, const Vec3D & origin);
 
     void setOpacities(const std::vector<HalfFloat> &opacities);
+    void setOpacities(const VectorModificationWrapper<HalfFloat> &opacities);
 
     void setTextureCoordinates(const std::vector<float> &coordinates);
+    void setTextureCoordinates(const VectorModificationWrapper<float> &coordinates);
 
     void setScalingFactor(float factor);
 
@@ -46,11 +54,16 @@ class PolygonPatternGroup2dLayerObject : public LayerObjectInterface {
 
     void loadTexture(const /*not-null*/ std::shared_ptr<::RenderingContextInterface> & context, const /*not-null*/ std::shared_ptr<TextureHolderInterface> & textureHolder);
 
+    // drapes the objects onto the terrain height field (3d only), see set_terrain_displacement
+    void setTerrainDisplacement(bool enabled, float heightOffset);
+
     std::shared_ptr<GraphicsObjectInterface> getPolygonObject();
 
     std::shared_ptr<ShaderProgramInterface> getShaderProgram();
 
   private:
+    // Keep the C++ bridge handle alive too: native draws retain only the platform resource.
+    std::shared_ptr<IndexedGeometryInterface> sharedGeometry;
     std::shared_ptr<CoordinateConversionHelperInterface> conversionHelper;
     std::shared_ptr<PolygonPatternGroup2dInterface> polygon;
     std::shared_ptr<PolygonPatternGroupShaderInterface> shader;

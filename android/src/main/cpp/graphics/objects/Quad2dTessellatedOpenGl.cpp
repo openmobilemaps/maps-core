@@ -9,13 +9,19 @@
  */
 
 #include "Quad2dTessellatedOpenGl.h"
+#include "RasterShaderOpenGl.h"
+#include <algorithm>
 #include "TextureHolderInterface.h"
+#include "TextureProjection.h"
+#include "TrigonometryLUT.h"
 #include "TextureFilterType.h"
 #include <cmath>
 #include "Logger.h"
 
-Quad2dTessellatedOpenGl::Quad2dTessellatedOpenGl(const std::shared_ptr<::BaseShaderProgramOpenGl> &shader)
-    : shaderProgram(shader) {}
+Quad2dTessellatedOpenGl::Quad2dTessellatedOpenGl(const std::shared_ptr<::BaseShaderProgramOpenGl> &shader,
+                                               bool depthTestEnabled)
+    : shaderProgram(shader)
+    , depthTestEnabled(depthTestEnabled) {}
 
 bool Quad2dTessellatedOpenGl::isReady() { return ready && (!usesTextureCoords || textureAttachment.isAttached()); }
 
@@ -63,10 +69,33 @@ void Quad2dTessellatedOpenGl::setFrame(const Quad3dD &frame, const RectD &textur
     this->textureCoordinates = textureCoordinates;
     this->quadOrigin = origin;
     this->is3d = is3d;
+    if (is3d) {
+        std::vector<float> control;
+        const Vec3D corners[] = {frame.topLeft, frame.topRight, frame.bottomLeft, frame.bottomRight};
+        for (int i = 0; i < 4; ++i) {
+            const auto &c = corners[i];
+            double sinX, cosX, sinY, cosY;
+            lut::sincos(c.x, sinX, cosX);
+            lut::sincos(c.y, sinY, cosY);
+            control.insert(control.end(), {float(sinY * cosX - origin.x), float(cosY - origin.y),
+                float(-sinX * sinY - origin.z), 0, float(c.x), float(c.y),
+                float(textureCoordinates.x + (i%2)*textureCoordinates.width),
+                float(textureCoordinates.y+(i/2)*textureCoordinates.height),0,0,0,0});
+        }
+        terrain.setGeometry(djinni::DataRef(control.data(), control.size()*4), djinni::DataRef(0), origin, webMercator);
+    }
+
+}
+
+void Quad2dTessellatedOpenGl::setTextureProjection(TextureProjection projection) {
+    std::lock_guard<std::recursive_mutex> lock(dataMutex);
+    webMercator = projection == TextureProjection::WEB_MERCATOR;
 }
 
 void Quad2dTessellatedOpenGl::setSubdivisionFactor(int32_t factor) {
     std::lock_guard<std::recursive_mutex> lock(dataMutex);
+    terrain.setSubdivisionFactor(factor);
+    factor = std::clamp(factor, 0, 5);
     if (factor != subdivisionFactor) {
         subdivisionFactor = factor;
     }
@@ -86,11 +115,19 @@ void Quad2dTessellatedOpenGl::setup(const std::shared_ptr<::RenderingContextInte
     computeGeometry(false);
 
     std::shared_ptr<OpenGlContext> openGlContext = std::static_pointer_cast<OpenGlContext>(context);
-    programName = shaderProgram->getProgramName();
-    program = openGlContext->getProgram(programName);
+    depthFreeRasterShader = !depthTestEnabled ? std::dynamic_pointer_cast<RasterShaderOpenGl>(shaderProgram) : nullptr;
+    program = depthFreeRasterShader ? depthFreeRasterShader->getOrCreateDepthFreeProgram(openGlContext) : 0;
     if (program == 0) {
-        shaderProgram->setupProgram(openGlContext);
+        depthFreeRasterShader.reset();
+        const auto programName = shaderProgram->getProgramName();
         program = openGlContext->getProgram(programName);
+        if (program == 0) {
+            shaderProgram->setupProgram(openGlContext);
+            program = openGlContext->getProgram(programName);
+        }
+    }
+    if (program == 0) {
+        return;
     }
 
     prepareGlData(program);
@@ -215,6 +252,7 @@ void Quad2dTessellatedOpenGl::prepareGlData(int program) {
     subdivisionFactorHandle = glGetUniformLocation(program, "uSubdivisionFactor");
     originHandle = glGetUniformLocation(program, "uOrigin");
     is3dHandle = glGetUniformLocation(program, "uIs3d");
+    webMercatorHandle = glGetUniformLocation(program, "uWebMercator");
 
     glDataBuffersGenerated = true;
 }
@@ -251,6 +289,7 @@ void Quad2dTessellatedOpenGl::prepareTextureCoordsGlData(int program) {
 }
 
 void Quad2dTessellatedOpenGl::removeGlBuffers() {
+    terrain.clear();
     if (glDataBuffersGenerated) {
         glDeleteBuffers(1, &vertexBuffer);
         glDeleteVertexArrays(1, &vao);
@@ -283,18 +322,9 @@ void Quad2dTessellatedOpenGl::loadTexture(const std::shared_ptr<::RenderingConte
     lookupTextureAttachment.clear();
 }
 
-void Quad2dTessellatedOpenGl::loadDualTexture(const std::shared_ptr<::RenderingContextInterface> &context,
-                                              const std::shared_ptr<TextureHolderInterface> &textureHolder,
-                                              const std::shared_ptr<TextureHolderInterface> &elevationHolder) {
-    loadTexture(context, textureHolder);
-    std::lock_guard<std::recursive_mutex> lock(dataMutex);
-    lookupTextureAttachment.attach(elevationHolder);
-}
-
 void Quad2dTessellatedOpenGl::loadTextures(const std::shared_ptr<::RenderingContextInterface> &context,
                                            const std::shared_ptr<TextureHolderInterface> &textureHolder,
-                                           const std::shared_ptr<TextureHolderInterface> &lookupHolder,
-                                           const std::shared_ptr<TextureHolderInterface> &elevationHolder) {
+                                           const std::shared_ptr<TextureHolderInterface> &lookupHolder) {
     std::lock_guard<std::recursive_mutex> lock(dataMutex);
 
     const bool newlyAttached = textureAttachment.attach(textureHolder);
@@ -326,37 +356,19 @@ void Quad2dTessellatedOpenGl::renderAsMask(const std::shared_ptr<::RenderingCont
 void Quad2dTessellatedOpenGl::render(const std::shared_ptr<::RenderingContextInterface> &context, const RenderPassConfig &renderPass,
                           int64_t vpMatrix, int64_t mMatrix, const ::Vec3D &origin, bool isMasked,
                           double screenPixelAsRealMeterFactor, bool isScreenSpaceCoords) {
-    if (disablesDepthTestBeforeRender()) {
-        disableDepthTest();
-    }
-
     std::lock_guard<std::recursive_mutex> lock(dataMutex);
     if (!ready || (usesTextureCoords && !textureCoordsReady) || !shaderProgram->isRenderable()) {
+        disableDepthTest();
         return;
     }
 
-    GLuint stencilMask = 0;
-    GLuint validTarget = 0;
-    GLenum zpass = GL_KEEP;
-    if (isMasked) {
-        if (renderPass.stencilReadMask != 0) {
-            stencilMask = static_cast<GLuint>(renderPass.stencilReadMask);
-            validTarget = static_cast<GLuint>(renderPass.stencilReadReference);
-        } else {
-            stencilMask += 128;
-            validTarget = isMaskInversed ? 0 : 128;
-        }
-    }
-    if (renderPass.isPassMasked) {
-        stencilMask |= 127;
-        zpass = GL_INCR;
+    if (depthTestEnabled) {
+        enableDepthTest();
+    } else {
+        disableDepthTest();
     }
 
-    if (stencilMask != 0) {
-        glStencilMask(0xFF);
-        glStencilFunc(GL_EQUAL, validTarget, stencilMask);
-        glStencilOp(GL_KEEP, GL_KEEP, zpass);
-    }
+    applyMaskStencilState(isMasked, renderPass, isMaskInversed);
 
     glUseProgram(program);
     glBindVertexArray(vao);
@@ -365,7 +377,13 @@ void Quad2dTessellatedOpenGl::render(const std::shared_ptr<::RenderingContextInt
         prepareTextureDraw(program);
     }
 
-    shaderProgram->preRender(context, isScreenSpaceCoords);
+    prepareDraw(context, program);
+
+    if (depthFreeRasterShader) {
+        depthFreeRasterShader->applyDrawState(context, isScreenSpaceCoords, program);
+    } else {
+        shaderProgram->preRender(context, isScreenSpaceCoords);
+    }
 
     if(shaderProgram->usesModelMatrix()) {
         glUniformMatrix4fv(mMatrixHandle, 1, false, (GLfloat *) mMatrix);
@@ -380,16 +398,17 @@ void Quad2dTessellatedOpenGl::render(const std::shared_ptr<::RenderingContextInt
     glUniform4f(originHandle, origin.x, origin.y, origin.z, 0.0);
 
     glUniform1i(is3dHandle, is3d);
+    glUniform1i(webMercatorHandle, webMercator);
 
-    glDrawArrays(GL_PATCHES, 0, 4);
+    if (!terrain.draw(std::static_pointer_cast<OpenGlContext>(context)->getTerrainMeshLocations(program), vpMatrix, mMatrix, origin)) glDrawArrays(GL_PATCHES, 0, 4);
 
     glBindVertexArray(0);
 
     glDisable(GL_BLEND);
-}
 
-bool Quad2dTessellatedOpenGl::disablesDepthTestBeforeRender() const {
-    return true;
+    if (depthTestEnabled) {
+        disableDepthTest();
+    }
 }
 
 void Quad2dTessellatedOpenGl::prepareTextureDraw(int program) {

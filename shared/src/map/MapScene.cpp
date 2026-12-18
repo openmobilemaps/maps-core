@@ -9,6 +9,8 @@
  */
 
 #include "MapScene.h"
+#include "ScopedMapInterface.h"
+#include "LayerGroupInterface.h"
 #include "CoordinateConversionHelper.h"
 #include "DateHelper.h"
 #include "DefaultTouchHandlerInterface.h"
@@ -19,8 +21,13 @@
 #include "MapCameraInterface.h"
 #include "MapReadyCallbackInterface.h"
 #include "TouchInterface.h"
+#include "TouchHandlerInternalAccess.h"
 #include "IndexedLayer.h"
 #include "RenderingCullMode.h"
+#include "NetworkMonitorInterface.h"
+#include "NetworkReloadListener.h"
+#include "TerrainSource.h"
+#include "Tiled2dMapLayer.h"
 #include <stdexcept>
 #include <thread>
 #ifdef __EMSCRIPTEN__
@@ -36,10 +43,10 @@ MapScene::MapScene(std::shared_ptr<SceneInterface> scene, const MapConfig &mapCo
     // add default touch handler
     setTouchHandler(DefaultTouchHandlerInterface::create(scheduler, pixelDensity));
 
-    // workaround to use sharedpointer to self from constructor
-    auto ptr = std::shared_ptr<MapScene>(this, [](MapScene *) {});
+    // Do not initialize enable_shared_from_this with this temporary constructor reference.
+    auto ptr = std::shared_ptr<MapInterface>(static_cast<MapInterface *>(this), [](MapInterface *) {});
 
-    scheduler->setSchedulerGraphicsTaskCallbacks(ptr);
+    scheduler->setSchedulerGraphicsTaskCallbacks(std::dynamic_pointer_cast<SchedulerGraphicsTaskCallbacks>(ptr));
 
     // add default camera
     setCamera(MapCameraInterface::create(ptr, pixelDensity, is3D));
@@ -55,6 +62,39 @@ std::shared_ptr<::ShaderFactoryInterface> MapScene::getShaderFactory() { return 
 
 std::shared_ptr<::SchedulerInterface> MapScene::getScheduler() { return scheduler; }
 
+MapScene::~MapScene() {
+    updates.destroy();
+    if (networkMonitor) networkMonitor->removeListener(networkSubscription);
+}
+
+void MapScene::setNetworkMonitor(const std::shared_ptr<NetworkMonitorInterface> &monitor) {
+    std::lock_guard<std::recursive_mutex> lock(layersMutex);
+    if (networkMonitor == monitor) return;
+    const auto generation = ++networkMonitorGeneration;
+    if (networkMonitor) networkMonitor->removeListener(networkSubscription);
+    networkSubscription = 0;
+    networkMonitor = monitor;
+    if (!monitor || !scheduler) return;
+
+    const auto weakSelf = weak_from_this();
+    const auto listener = std::make_shared<NetworkReloadListener>([weakSelf, generation, scheduler = scheduler] {
+        scheduler->addTask(std::make_shared<LambdaTask>(
+            TaskConfig("MapScene_networkReconnect", 0, TaskPriority::NORMAL, ExecutionEnvironment::GRAPHICS),
+            [weakSelf, generation] {
+                if (auto self = weakSelf.lock()) {
+                    std::lock_guard<std::recursive_mutex> lock(self->layersMutex);
+                    if (self->networkMonitorGeneration == generation) self->forceReload();
+                }
+            }));
+    });
+    networkSubscription = monitor->addListener(listener);
+}
+
+std::shared_ptr<NetworkMonitorInterface> MapScene::getNetworkMonitor() {
+    std::lock_guard<std::recursive_mutex> lock(layersMutex);
+    return networkMonitor;
+}
+
 std::shared_ptr<::RenderingContextInterface> MapScene::getRenderingContext() { return scene->getRenderingContext(); }
 
 MapConfig MapScene::getMapConfig() { return mapConfig; }
@@ -63,20 +103,74 @@ std::shared_ptr<::CoordinateConversionHelperInterface> MapScene::getCoordinateCo
 
 void MapScene::setCallbackHandler(const std::shared_ptr<MapCallbackInterface> &callbackInterface) {
     scene->setCallbackHandler(shared_from_this());
-    callbackHandler = callbackInterface;
+    std::atomic_store(&callbackHandler, callbackInterface);
+}
+
+void MapScene::setReadyStateListener(const std::shared_ptr<MapReadyCallbackInterface> &listener) {
+    {
+        std::lock_guard<std::recursive_mutex> lock(layersMutex);
+        readyStateListener = listener;
+        lastReadyState.reset();
+    }
+    if (listener) requestFrame();
+}
+
+void MapScene::setTerrainSource(const std::shared_ptr<TerrainSourceInterface> &source) {
+    auto configured = std::dynamic_pointer_cast<TerrainSource>(source);
+    if (source && !configured) throw std::invalid_argument("Use TerrainSourceInterface::create to create terrain sources");
+    if (source && !mapIs3d) throw std::invalid_argument("Terrain sources require a 3D map");
+    std::lock_guard<std::recursive_mutex> lock(layersMutex);
+    if (!scheduler || terrainSource == configured) return;
+    terrainSource = configured;
+    const auto generation = ++terrainSourceGeneration;
+    scheduler->addTask(std::make_shared<LambdaTask>(
+        TaskConfig("MapScene_setTerrainSource", 0, TaskPriority::NORMAL, ExecutionEnvironment::GRAPHICS),
+        [weakSelf = weak_from_this(), configured, generation] {
+            const auto self = weakSelf.lock();
+            if (!self) return;
+            std::lock_guard<std::recursive_mutex> lock(self->layersMutex);
+            if (!self->scheduler || self->terrainSourceGeneration != generation) return;
+            if (self->terrainSourceLayer) {
+                self->terrainSourceLayer->pause();
+                self->terrainSourceLayer->onRemoved();
+                self->terrainSourceLayer.reset();
+            }
+            if (configured) {
+                self->terrainSourceLayer = configured->createAttachment();
+                self->terrainSourceLayer->onAdded(self->scopedLayerMap(), 0);
+                if (self->isResumed) self->terrainSourceLayer->resume();
+                else self->terrainSourceLayer->pause();
+            }
+            self->appliedTerrainSourceGeneration = generation;
+            self->invalidate();
+        }));
+    requestFrame();
 }
 
 void MapScene::setCamera(const std::shared_ptr<::MapCameraInterface> &camera) {
+    std::lock_guard<std::recursive_mutex> lock(layersMutex);
+    if (auto self = weak_from_this().lock(); self && scheduler) {
+        scheduler->setSchedulerGraphicsTaskCallbacks(self);
+    }
+    if (terrainSourceLayer && this->camera) this->camera->removeListener(terrainSourceLayer);
+    if (terrain) terrain->onCameraChanged(this->camera, camera);
     if (touchHandler && std::dynamic_pointer_cast<TouchInterface>(camera)) {
         auto prevCamera = std::dynamic_pointer_cast<TouchInterface>(scene->getCamera());
         if (prevCamera) {
             touchHandler->removeListener(prevCamera);
         }
         auto newCamera = std::dynamic_pointer_cast<TouchInterface>(camera);
-        touchHandler->addListener(newCamera);
+        TouchHandlerInternalAccess::insert(touchHandler, newCamera, TouchHandlerInternalAccess::Priority::nativeCamera);
     }
     this->camera = camera;
     scene->setCamera(camera->asCameraInterface());
+    if (terrainSourceLayer) {
+        camera->addListener(terrainSourceLayer);
+        scheduler->addTask(std::make_shared<LambdaTask>(
+            TaskConfig("TerrainSource_cameraChanged", 0, TaskPriority::NORMAL, ExecutionEnvironment::GRAPHICS),
+            [camera] { camera->notifyListenerBoundsChange(); }));
+        requestFrame();
+    }
 }
 
 std::shared_ptr<::MapCameraInterface> MapScene::getCamera() { return camera; }
@@ -88,7 +182,9 @@ void MapScene::setTouchHandler(const std::shared_ptr<::TouchHandlerInterface> &t
     }
     this->touchHandler = touchHandler;
     if (currentCamera) {
-        this->touchHandler->addListener(currentCamera);
+        // Match setCamera's ordering when a touch handler is replaced.
+        TouchHandlerInternalAccess::insert(this->touchHandler, currentCamera,
+                                           TouchHandlerInternalAccess::Priority::nativeCamera);
     }
 }
 
@@ -127,6 +223,7 @@ std::vector<std::shared_ptr<IndexedLayerInterface>> MapScene::getLayersIndexed()
 }
 
 void MapScene::addLayer(const std::shared_ptr<::LayerInterface> &layer) {
+    if (!layer) throw std::invalid_argument("MapInterface::addLayer: layer must not be null");
     removeLayer(layer);
     {
         auto weakSelfPtr = weak_from_this();
@@ -147,7 +244,7 @@ void MapScene::addLayer(const std::shared_ptr<::LayerInterface> &layer) {
                                 atIndex = topIndex + 1;
                             }
 
-                            layer->onAdded(strongSelf, atIndex);
+                            layer->onAdded(strongSelf->scopedLayerMap(), atIndex);
 
                             {
                                 std::lock_guard<std::recursive_mutex> lock(strongSelf->layersMutex);
@@ -164,6 +261,7 @@ void MapScene::addLayer(const std::shared_ptr<::LayerInterface> &layer) {
 }
 
 void MapScene::insertLayerAt(const std::shared_ptr<LayerInterface> &layer, int32_t atIndex) {
+    if (!layer) throw std::invalid_argument("MapInterface::insertLayerAt: layer must not be null");
     {
         std::lock_guard<std::recursive_mutex> lock(layersMutex);
         if (layers.count(atIndex) > 0 && layers.at(atIndex) == layer) {
@@ -200,7 +298,7 @@ void MapScene::insertLayerAt(const std::shared_ptr<LayerInterface> &layer, int32
                                 oldLayer->onRemoved();
                             }
 
-                            layer->onAdded(strongSelf, atIndex);
+                            layer->onAdded(strongSelf->scopedLayerMap(), atIndex);
 
                             {
                                 std::lock_guard<std::recursive_mutex> lock(strongSelf->layersMutex);
@@ -217,6 +315,8 @@ void MapScene::insertLayerAt(const std::shared_ptr<LayerInterface> &layer, int32
 };
 
 void MapScene::insertLayerAbove(const std::shared_ptr<LayerInterface> &layer, const std::shared_ptr<LayerInterface> &above) {
+    if (!layer) throw std::invalid_argument("MapInterface::insertLayerAbove: layer must not be null");
+    if (!above) throw std::invalid_argument("MapInterface::insertLayerAbove: above must not be null");
     removeLayer(layer);
 
     auto weakSelfPtr = weak_from_this();
@@ -250,7 +350,7 @@ void MapScene::insertLayerAbove(const std::shared_ptr<LayerInterface> &layer, co
                             atIndex = targetIndex + 1;
                             newLayers[atIndex] = layer;
                         }
-                        layer->onAdded(strongSelf, atIndex);
+                        layer->onAdded(strongSelf->scopedLayerMap(), atIndex);
 
                         {
                             std::lock_guard<std::recursive_mutex> lock(strongSelf->layersMutex);
@@ -266,6 +366,8 @@ void MapScene::insertLayerAbove(const std::shared_ptr<LayerInterface> &layer, co
 };
 
 void MapScene::insertLayerBelow(const std::shared_ptr<LayerInterface> &layer, const std::shared_ptr<LayerInterface> &below) {
+    if (!layer) throw std::invalid_argument("MapInterface::insertLayerBelow: layer must not be null");
+    if (!below) throw std::invalid_argument("MapInterface::insertLayerBelow: below must not be null");
     removeLayer(layer);
 
     std::weak_ptr<LayerInterface> newLayer = layer;
@@ -297,10 +399,11 @@ void MapScene::insertLayerBelow(const std::shared_ptr<LayerInterface> &layer, co
                             for (auto iter = strongSelf->layers.rbegin(); iter != strongSelf->layers.rend(); iter++) {
                                 newLayers[iter->first >= targetIndex ? iter->first + 1 : iter->first] = iter->second;
                             }
+                            atIndex = targetIndex;
                             newLayers[targetIndex] = layer;
                         }
 
-                        layer->onAdded(strongSelf, atIndex);
+                        layer->onAdded(strongSelf->scopedLayerMap(), atIndex);
 
                         {
                             std::lock_guard<std::recursive_mutex> lock(strongSelf->layersMutex);
@@ -317,6 +420,7 @@ void MapScene::insertLayerBelow(const std::shared_ptr<LayerInterface> &layer, co
 };
 
 void MapScene::removeLayer(const std::shared_ptr<::LayerInterface> &layer) {
+    if (!layer) throw std::invalid_argument("MapInterface::removeLayer: layer must not be null");
     {
         auto scheduler = this->scheduler;
         auto weakSelf = weak_from_this();
@@ -364,8 +468,24 @@ void MapScene::setViewportSize(const ::Vec2I &size) {
 
 void MapScene::setBackgroundColor(const Color &color) { getRenderingContext()->setBackgroundColor(color); }
 
+std::shared_ptr<MapInterface> MapScene::scopedLayerMap() {
+    std::lock_guard<std::recursive_mutex> lock(layersMutex);
+    if (!layerMap) {
+        layerMap = std::make_shared<ScopedMapInterface>(shared_from_this(), [weakSelf = weak_from_this()] {
+            if (auto self = weakSelf.lock()) self->requestFrame();
+        });
+        terrain = std::make_shared<MapTerrain>(layerMap);
+    }
+    return layerMap;
+}
+
 void MapScene::invalidate() {
-    if (auto handler = callbackHandler) {
+    allLayersInvalidated = true;
+    requestFrame();
+}
+
+void MapScene::requestFrame() {
+    if (auto handler = std::atomic_load(&callbackHandler)) {
         if (isInvalidated.test_and_set()) {
             return;
         }
@@ -384,25 +504,42 @@ void MapScene::prepare() {
 
     if (scheduler && scheduler->hasSeparateGraphicsInvocation()) {
         if (scheduler->runGraphicsTasks()) {
-            invalidate();
+            requestFrame();
         }
     }
 
     if (!isResumed)
         return;
 
+    if (updates.update()) requestFrame();
+
     auto const camera = this->camera;
     if (camera) {
         camera->update();
     }
 
+    std::shared_ptr<MapReadyCallbackInterface> listener;
+    auto readyState = LayerReadyState::READY;
     {
         std::lock_guard<std::recursive_mutex> lock(layersMutex);
+        if (allLayersInvalidated.exchange(false)) {
+            for (const auto &[index, layer] : layers) {
+                if (auto group = std::dynamic_pointer_cast<LayerGroupInterface>(layer)) group->invalidate();
+            }
+        }
         for (const auto &layer : layers) {
             layer.second->update();
         }
 
         needsCompute = false;
+
+        scene->prepare();
+
+        if (terrain) {
+            for (const auto &renderPass : terrain->buildRenderPasses()) {
+                scene->getRenderer()->addToRenderQueue(renderPass);
+            }
+        }
 
         for (const auto &layer : layers) {
             for (const auto &renderPass : layer.second->buildRenderPasses()) {
@@ -414,7 +551,17 @@ void MapScene::prepare() {
                 needsCompute = true;
             }
         }
+
+        if (readyStateListener) {
+            const auto state = getLayersReadyState();
+            if (state != lastReadyState) {
+                lastReadyState = state;
+                readyState = state;
+                listener = readyStateListener;
+            }
+        }
     }
+    if (listener) listener->stateDidUpdate(readyState);
 }
 
 bool MapScene::getNeedsCompute() {
@@ -434,6 +581,7 @@ void MapScene::drawOffscreenFrame(const /*not-null*/ std::shared_ptr<::RenderTar
 }
 
 void MapScene::resume() {
+    updates.resetClock();
     if (isResumed) {
         return;
     }
@@ -444,18 +592,24 @@ void MapScene::resume() {
     for (const auto &layer : layers) {
         layer.second->resume();
     }
+    if (terrainSourceLayer) terrainSourceLayer->resume();
 
     isResumed = true;
+    // A request made while paused may already have been consumed by the host.
+    // Resume must schedule a fresh frame for pending controller/graphics work.
+    isInvalidated.clear();
+    requestFrame();
 
     // TO_CHECK
     // WEBEXTRA - callback sometimes on wrong thread - ignoring them for now
-    if (auto handler = callbackHandler)
+    if (auto handler = std::atomic_load(&callbackHandler))
     {
         handler->onMapResumed();
     }
 }
 
 void MapScene::pause() {
+    updates.resetClock();
     if (!isResumed) {
         return;
     }
@@ -465,12 +619,24 @@ void MapScene::pause() {
     for (const auto &layer : layers) {
         layer.second->pause();
     }
+    if (terrainSourceLayer) terrainSourceLayer->pause();
 
     scheduler->pause();
 }
 
 void MapScene::destroy() {
+    updates.destroy();
     std::lock_guard<std::recursive_mutex> lock(layersMutex);
+    readyStateListener.reset();
+    lastReadyState.reset();
+    setNetworkMonitor(nullptr);
+    ++terrainSourceGeneration;
+    terrainSource.reset();
+    if (terrainSourceLayer) {
+        terrainSourceLayer->pause();
+        terrainSourceLayer->onRemoved();
+        terrainSourceLayer.reset();
+    }
     for (const auto &layer : layers) {
         if (isResumed) {
             layer.second->pause();
@@ -478,10 +644,13 @@ void MapScene::destroy() {
         layer.second->onRemoved();
     }
     layers.clear();
+    if (terrain) terrain->clear();
+    terrain.reset();
+    layerMap.reset();
 
     scheduler->destroy();
     scheduler = nullptr;
-    callbackHandler = nullptr;
+    std::atomic_store(&callbackHandler, std::shared_ptr<MapCallbackInterface>{});
     if (!performanceLoggers.empty()) {
         std::lock_guard<std::mutex> loggerLock(performanceLoggersMutex);
         for (const auto &logger: performanceLoggers) {
@@ -558,6 +727,12 @@ void MapScene::drawReadyFrame(const ::RectCoord &bounds, float paddingPc, float 
 
 LayerReadyState MapScene::getLayersReadyState() {
     std::lock_guard<std::recursive_mutex> lock(layersMutex);
+    if (terrainSourceGeneration != appliedTerrainSourceGeneration) return LayerReadyState::NOT_READY;
+    if (terrain && terrain->hasPendingSource()) return LayerReadyState::NOT_READY;
+    if (terrainSourceLayer) {
+        const auto state = terrainSourceLayer->isReadyToRenderOffscreen();
+        if (state != LayerReadyState::READY) return state;
+    }
 
     for (const auto &layer : layers) {
         auto state = layer.second->isReadyToRenderOffscreen();
@@ -573,6 +748,7 @@ LayerReadyState MapScene::getLayersReadyState() {
 
 void MapScene::forceReload() {
     std::lock_guard<std::recursive_mutex> lock(layersMutex);
+    if (terrainSourceLayer) terrainSourceLayer->forceReload();
 
     for (const auto &[index, layer] : layers) {
         layer->forceReload();
@@ -580,7 +756,7 @@ void MapScene::forceReload() {
 }
 
 void MapScene::requestGraphicsTaskExecution() {
-    invalidate();
+    requestFrame();
 }
 
 bool MapScene::is3d() {

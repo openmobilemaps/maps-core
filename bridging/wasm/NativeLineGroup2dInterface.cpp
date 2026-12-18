@@ -3,6 +3,7 @@
 
 #include "NativeLineGroup2dInterface.h"  // my header
 #include "NativeGraphicsObjectInterface.h"
+#include "NativeIndexedGeometryInterface.h"
 #include "NativeOwnedBytes.h"
 #include "NativeVec3D.h"
 
@@ -10,18 +11,56 @@ namespace djinni_generated {
 
 em::val NativeLineGroup2dInterface::cppProxyMethods() {
     static const em::val methods = em::val::array(std::vector<std::string> {
+        "getGeometry",
+        "setGeometry",
         "setLines",
+        "setTerrainDraped",
+        "setTerrainDisplacement",
         "asGraphicsObject",
     });
     return methods;
 }
 
+em::val NativeLineGroup2dInterface::getGeometry(const CppType& self) {
+    try {
+        auto r = self->getGeometry();
+        return ::djinni::Optional<std::optional, ::djinni_generated::NativeIndexedGeometryInterface>::fromCpp(r);
+    }
+    catch(const std::exception& e) {
+        return ::djinni::ExceptionHandlingTraits<::djinni::Optional<std::optional, ::djinni_generated::NativeIndexedGeometryInterface>>::handleNativeException(e);
+    }
+}
+void NativeLineGroup2dInterface::setGeometry(const CppType& self, const em::val& w_geometry) {
+    try {
+        self->setGeometry(::djinni_generated::NativeIndexedGeometryInterface::toCpp(w_geometry));
+    }
+    catch(const std::exception& e) {
+        return ::djinni::ExceptionHandlingTraits<void>::handleNativeException(e);
+    }
+}
 void NativeLineGroup2dInterface::setLines(const CppType& self, const em::val& w_lines,const em::val& w_indices,const em::val& w_origin,bool w_is3d) {
     try {
         self->setLines(::djinni_generated::NativeOwnedBytes::toCpp(w_lines),
                  ::djinni_generated::NativeOwnedBytes::toCpp(w_indices),
                  ::djinni_generated::NativeVec3D::toCpp(w_origin),
                  ::djinni::Bool::toCpp(w_is3d));
+    }
+    catch(const std::exception& e) {
+        return ::djinni::ExceptionHandlingTraits<void>::handleNativeException(e);
+    }
+}
+void NativeLineGroup2dInterface::setTerrainDraped(const CppType& self, bool w_draped) {
+    try {
+        self->setTerrainDraped(::djinni::Bool::toCpp(w_draped));
+    }
+    catch(const std::exception& e) {
+        return ::djinni::ExceptionHandlingTraits<void>::handleNativeException(e);
+    }
+}
+void NativeLineGroup2dInterface::setTerrainDisplacement(const CppType& self, bool w_enabled,float w_heightOffset) {
+    try {
+        self->setTerrainDisplacement(::djinni::Bool::toCpp(w_enabled),
+                               ::djinni::F32::toCpp(w_heightOffset));
     }
     catch(const std::exception& e) {
         return ::djinni::ExceptionHandlingTraits<void>::handleNativeException(e);
@@ -41,7 +80,11 @@ EMSCRIPTEN_BINDINGS(_line_group_2d_interface) {
     em::class_<::LineGroup2dInterface>("LineGroup2dInterface")
         .smart_ptr<std::shared_ptr<::LineGroup2dInterface>>("LineGroup2dInterface")
         .function("nativeDestroy", &NativeLineGroup2dInterface::nativeDestroy)
+        .function("getGeometry", NativeLineGroup2dInterface::getGeometry)
+        .function("setGeometry", NativeLineGroup2dInterface::setGeometry)
         .function("setLines", NativeLineGroup2dInterface::setLines)
+        .function("setTerrainDraped", NativeLineGroup2dInterface::setTerrainDraped)
+        .function("setTerrainDisplacement", NativeLineGroup2dInterface::setTerrainDisplacement)
         .function("asGraphicsObject", NativeLineGroup2dInterface::asGraphicsObject)
         ;
 }

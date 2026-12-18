@@ -25,7 +25,11 @@ final class Polygon2dTessellated: BaseGraphicsObject, @unchecked Sendable {
     private var subdivisionFactor: Int32 = 0
 
     private var stencilState: MTLDepthStencilState?
+    private var screenSpaceDepthTestEnabled = false
     private var renderPassStencilState: MTLDepthStencilState?
+
+    private var terrainDisplacementEnabled = false
+    private var terrainDisplacementBuffer: MTLBuffer?
 
     init(shader: MCShaderProgramInterface, metalContext: MetalContext) {
         self.shader = shader
@@ -33,8 +37,11 @@ final class Polygon2dTessellated: BaseGraphicsObject, @unchecked Sendable {
             .init(
                 device: metalContext.device,
                 sampler: metalContext.samplerLibrary.value(
-                    Sampler.magLinear.rawValue)!,
+                    Sampler.linear.rawValue)!,
                 label: "Polygon2dTessellated")
+
+        var terrainDisplacementParams: [Float] = [0, 0, 0, 0]
+        terrainDisplacementBuffer = metalContext.device.makeBuffer(bytes: &terrainDisplacementParams, length: MemoryLayout<Float>.stride * terrainDisplacementParams.count, options: [])
 
         let factorH = Half(pow(2, Float(self.subdivisionFactor))).bits
 
@@ -83,7 +90,16 @@ final class Polygon2dTessellated: BaseGraphicsObject, @unchecked Sendable {
             }
 
             encoder.setDepthStencilState(renderPassStencilState)
-            encoder.setStencilReferenceValue(0b0000_0000)
+            // The mask pass may have written a reference other than the hardcoded 0xC0 legacy
+            // convention (e.g. tile-boundary clipping writes only the vectorClip bit, 0x80).
+            // Reuse the same reference the mask-read branch above already computed correctly.
+            encoder.setStencilReferenceValue(isMasked ? maskStencilReference(for: pass) : 0b0000_0000)
+        }
+
+        let readsScreenDepth = screenSpaceDepthTestEnabled && isScreenSpaceCoords && !isMasked && !pass.isPassMasked
+        if readsScreenDepth { encoder.setDepthStencilState(context.readOnlyDepthState) }
+        defer {
+            if readsScreenDepth { encoder.setDepthStencilState(context.defaultMask) }
         }
 
         renderMain(
@@ -129,17 +145,11 @@ final class Polygon2dTessellated: BaseGraphicsObject, @unchecked Sendable {
             }
         }
 
-        let originOffsetBuffer = originOffsetBuffers.getNextBuffer(context)
-        if let bufferPointer = originOffsetBuffer?.contents()
-            .assumingMemoryBound(to: simd_float4.self)
-        {
-            bufferPointer.pointee.x = Float(originOffset.x - origin.x)
-            bufferPointer.pointee.y = Float(originOffset.y - origin.y)
-            bufferPointer.pointee.z = Float(originOffset.z - origin.z)
-        }
-        encoder.setVertexBuffer(originOffsetBuffer, offset: 0, index: 3)
+        setOriginOffsetBytes(encoder: encoder, origin: origin, index: 3)
 
         encoder.setVertexBytes(&self.is3d, length: MemoryLayout<Bool>.stride, index: 5)
+
+        encoder.setVertexBuffer(terrainDisplacementBuffer, offset: 0, index: 6)
 
         encoder.setTessellationFactorBuffer(tessellationFactorsBuffer, offset: 0, instanceStride: 0)
 
@@ -241,6 +251,10 @@ extension Polygon2dTessellated: MCMaskingObjectInterface {
 }
 
 extension Polygon2dTessellated: MCPolygon2dInterface {
+    func setScreenSpaceDepthTestEnabled(_ enabled: Bool) {
+        lock.withCritical { screenSpaceDepthTestEnabled = enabled }
+    }
+
     func setSubdivisionFactor(_ factor: Int32) {
         lock.withCritical {
             if self.subdivisionFactor != factor {
@@ -274,6 +288,17 @@ extension Polygon2dTessellated: MCPolygon2dInterface {
                 self.indicesCount = 0
             }
             self.originOffset = origin
+        }
+    }
+
+    func setTerrainDisplacement(_ enabled: Bool, heightOffset: Float) {
+        lock.withCritical {
+            terrainDisplacementEnabled = enabled
+            // a fresh buffer per change; a frame in flight may still read the previous parameters
+            var params: [Float] = [enabled ? 1 : 0, heightOffset, 0, 0]
+            if let fresh = MetalContext.current.device.makeBuffer(bytes: &params, length: MemoryLayout<Float>.stride * params.count, options: []) {
+                terrainDisplacementBuffer = fresh
+            }
         }
     }
 

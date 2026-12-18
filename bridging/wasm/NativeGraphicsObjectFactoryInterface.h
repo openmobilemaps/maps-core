@@ -23,17 +23,24 @@ struct NativeGraphicsObjectFactoryInterface : ::djinni::JsInterface<::GraphicsOb
 
     static em::val cppProxyMethods();
 
+    static bool supportsHardwareTessellation(const CppType& self);
+    static bool supportsTextureDecoding(const CppType& self);
+    static em::val decodeTexture(const CppType& self, const em::val& w_data,bool w_retainCpuPixels);
+    static em::val createMutableTextureHolder(const CppType& self, const em::val& w_rgbaBytes,int32_t w_width,int32_t w_height);
     static em::val createQuad(const CppType& self, const em::val& w_shader);
     static em::val createTexturedPolygon(const CppType& self, const em::val& w_shader);
     static em::val createQuadTessellated(const CppType& self, const em::val& w_shader);
-    static em::val createQuadTessellatedDisplaced(const CppType& self);
+    static em::val createQuadTessellatedDisplaced(const CppType& self, const em::val& w_shader);
     static em::val createPolygon(const CppType& self, const em::val& w_shader);
     static em::val createPolygonTessellated(const CppType& self, const em::val& w_shader);
     static em::val createIcosahedronObject(const CppType& self, const em::val& w_shader);
+    static em::val createTriangleMesh(const CppType& self, const em::val& w_shader);
+    static em::val createRenderTargetComposite(const CppType& self);
     static em::val createQuadInstanced(const CppType& self, const em::val& w_shader);
     static em::val createQuadStretchedInstanced(const CppType& self, const em::val& w_shader);
     static em::val createLineGroup(const CppType& self, const em::val& w_shader);
     static em::val createPolygonGroup(const CppType& self, const em::val& w_shader);
+    static em::val createPolygonExtrusionPatternGroup(const CppType& self, const em::val& w_shader);
     static em::val createPolygonPatternGroup(const CppType& self, const em::val& w_shader);
     static em::val createQuadMask(const CppType& self, bool w_is3d);
     static em::val createPolygonMask(const CppType& self, bool w_is3d);

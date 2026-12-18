@@ -32,6 +32,11 @@ actual class KMCamera3dConfigFactory actual public constructor(
             val result = MCCamera3dConfigFactory.getRestorConfig()
             return (result as MCCamera3dConfig).asKmp()
         }
+
+        actual fun getGlobeConfig(closestZoom: Float): KMCamera3dConfig {
+            val result = MCCamera3dConfigFactory.getGlobeConfig(closestZoom)
+            return (result as MCCamera3dConfig).asKmp()
+        }
     }
 }
 

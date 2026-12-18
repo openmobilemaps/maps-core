@@ -7,6 +7,7 @@
 package io.openmobilemaps.mapscore.kmp
 
 import swiftPMImport.io.openmobilemaps.mapscore.kmp.MCDataLoaderResult
+import swiftPMImport.io.openmobilemaps.mapscore.kmp.MCDataLoaderResultFutureInterfaceProtocol
 import swiftPMImport.io.openmobilemaps.mapscore.kmp.MCLoaderStatus
 
 import kotlin.experimental.ExperimentalObjCName
@@ -19,11 +20,13 @@ actual class KMDataLoaderResult actual public constructor(
     etag: String?,
     status: KMLoaderStatus,
     errorCode: String?,
+    refresh: KMDataLoaderResultFutureInterface?,
 ) {
     actual val data: io.openmobilemaps.mapscore.kmp.KMDataRef? = data
     actual val etag: String? = etag
     actual val status: KMLoaderStatus = status
     actual val errorCode: String? = errorCode
+    actual val refresh: KMDataLoaderResultFutureInterface? = refresh
 }
 
 public fun KMDataLoaderResult.asPlatform(): MCDataLoaderResult = MCDataLoaderResult(
@@ -31,10 +34,12 @@ public fun KMDataLoaderResult.asPlatform(): MCDataLoaderResult = MCDataLoaderRes
     etag = etag?.let { it },
     status = status.asPlatform(),
     errorCode = errorCode?.let { it },
+    refresh = refresh?.let { it.asPlatform() },
 )
 public fun MCDataLoaderResult.asKmp(): KMDataLoaderResult = KMDataLoaderResult(
     data = this.data?.let { (it as platform.Foundation.NSData).asKmp() },
     etag = this.etag?.let { (it as String) },
     status = KMLoaderStatus.fromPlatform((this.status as MCLoaderStatus)),
     errorCode = this.errorCode?.let { (it as String) },
+    refresh = this.refresh?.let { (it as MCDataLoaderResultFutureInterfaceProtocol).asKmp() },
 )

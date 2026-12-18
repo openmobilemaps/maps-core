@@ -39,6 +39,14 @@ static_assert(__has_feature(objc_arc), "Djinni requires ARC to be enabled for th
     } DJINNI_TRANSLATE_EXCEPTIONS()
 }
 
+- (void)setDrapedDepth:(BOOL)writesDepth
+       toleranceMeters:(float)toleranceMeters {
+    try {
+        _cppRefHandle.get()->setDrapedDepth(::djinni::Bool::toCpp(writesDepth),
+                                            ::djinni::F32::toCpp(toleranceMeters));
+    } DJINNI_TRANSLATE_EXCEPTIONS()
+}
+
 - (nullable id<MCShaderProgramInterface>)asShaderProgramInterface {
     try {
         auto objcpp_result_ = _cppRefHandle.get()->asShaderProgramInterface();
@@ -59,6 +67,13 @@ public:
     {
         @autoreleasepool {
             [djinni_private_get_proxied_objc_object() setStyle:(::djinni_generated::RasterShaderStyle::fromCpp(c_style))];
+        }
+    }
+    void setDrapedDepth(bool c_writesDepth, float c_toleranceMeters) override
+    {
+        @autoreleasepool {
+            [djinni_private_get_proxied_objc_object() setDrapedDepth:(::djinni::Bool::fromCpp(c_writesDepth))
+                                                     toleranceMeters:(::djinni::F32::fromCpp(c_toleranceMeters))];
         }
     }
     /*not-null*/ std::shared_ptr<::ShaderProgramInterface> asShaderProgramInterface() override

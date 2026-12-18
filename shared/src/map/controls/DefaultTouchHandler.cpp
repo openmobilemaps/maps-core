@@ -9,6 +9,7 @@
  */
 
 #include "DefaultTouchHandler.h"
+#include <algorithm>
 #include "DateHelper.h"
 #include "LambdaTask.h"
 #include "Logger.h"
@@ -16,6 +17,19 @@
 #include "TouchInterface.h"
 #include "Vec2FHelper.h"
 #include <cmath>
+
+void TouchHandlerInternalAccess::insert(const std::shared_ptr<TouchHandlerInterface> &handler,
+                                       const std::shared_ptr<TouchInterface> &listener, Priority priority) {
+    if (auto access = std::dynamic_pointer_cast<TouchHandlerInternalAccess>(handler)) {
+        access->insertInternalListener(listener, priority);
+    } else {
+        // The public API cannot reserve priorities below INT32_MIN. For
+        // custom handlers without this capability, retain camera ordering
+        // at the lowest representable indices as a best-effort fallback.
+        handler->insertListener(listener, std::numeric_limits<int32_t>::min() +
+                                            (priority == Priority::xrCamera ? 1 : 0));
+    }
+}
 
 DefaultTouchHandler::DefaultTouchHandler(std::shared_ptr<SchedulerInterface> scheduler, float density)
     : scheduler(scheduler)
@@ -32,19 +46,27 @@ void DefaultTouchHandler::addListener(const std::shared_ptr<TouchInterface> &lis
     if (listeners.empty()) {
         listeners.push_back({0, listener});
     } else {
-        auto newIndex = listeners.begin()->index + 1;
+        // An ordinary listener added to a camera-only handler starts at zero.
+        // Otherwise preserve its position immediately above existing layers.
+        const auto highest = listeners.begin()->index;
+        auto newIndex = highest < std::numeric_limits<int32_t>::min() ? 0 : highest + 1;
         listeners.push_front({newIndex, listener});
     }
 }
 
 void DefaultTouchHandler::insertListener(const std::shared_ptr<TouchInterface> &listener, int32_t index) {
+    insertListenerAtPriority(listener, index);
+}
+
+void DefaultTouchHandler::insertInternalListener(const std::shared_ptr<TouchInterface> &listener, Priority priority) {
+    insertListenerAtPriority(listener, TouchHandlerInternalAccess::index(priority));
+}
+
+void DefaultTouchHandler::insertListenerAtPriority(const std::shared_ptr<TouchInterface> &listener, int64_t index) {
     std::lock_guard<std::recursive_mutex> lock(listenerMutex);
-    for (auto iter = listeners.begin(); iter != listeners.end(); iter++) {
-        if (iter->index <= index) {
-            listeners.insert(iter, {index, listener});
-            break;
-        }
-    }
+    const auto position = std::find_if(listeners.begin(), listeners.end(),
+        [index](const auto &entry) { return entry.index <= index; });
+    listeners.insert(position, {index, listener});
 }
 
 void DefaultTouchHandler::removeListener(const std::shared_ptr<TouchInterface> &listener) {
@@ -61,6 +83,8 @@ void DefaultTouchHandler::removeListener(const std::shared_ptr<TouchInterface> &
 void DefaultTouchHandler::onTouchEvent(const TouchEvent &touchEvent) {
 
     std::lock_guard<std::recursive_mutex> lock(stateMutex);
+
+    if (handleDirectTouch(touchEvent)) return;
 
     switch (touchEvent.touchAction) {
     case TouchAction::HOVER: {
@@ -204,7 +228,7 @@ void DefaultTouchHandler::handleTouchDown(Vec2F position) {
     if (strongScheduler) {
         // WEB_EXTRAS: throughout this file, execute delayed tasks in main thread, aka GRAPHICS queue. With COMPUTATION, selection delegate (and potentially other click callbacks) would be invoked from background thread, accessing em::val from wrong thread.
         strongScheduler->addTask(std::make_shared<LambdaTask>(
-                                                              TaskConfig("LongPressTask", LONG_PRESS_TIMEOUT, TaskPriority::NORMAL, ExecutionEnvironment::GRAPHICS),
+                                                              TaskConfig("DefaultTouchHandler_longPress", LONG_PRESS_TIMEOUT, TaskPriority::NORMAL, ExecutionEnvironment::GRAPHICS),
                                                               [this] { checkState(); }));
     }
     {
@@ -309,7 +333,7 @@ void DefaultTouchHandler::handleTouchUp() {
             auto strongScheduler = scheduler.lock();
             if (strongScheduler) {
                 strongScheduler->addTask(std::make_shared<LambdaTask>(
-                                                                      TaskConfig("DoubleTapTask", DOUBLE_TAP_TIMEOUT, TaskPriority::NORMAL, ExecutionEnvironment::GRAPHICS),
+                                                                      TaskConfig("DefaultTouchHandler_doubleTap", DOUBLE_TAP_TIMEOUT, TaskPriority::NORMAL, ExecutionEnvironment::GRAPHICS),
                                                                       [this] { checkState(); }));
             }
         }
@@ -345,7 +369,7 @@ void DefaultTouchHandler::handleTouchUp() {
             auto strongScheduler = scheduler.lock();
             if (strongScheduler) {
                 strongScheduler->addTask(std::make_shared<LambdaTask>(
-                                                                      TaskConfig("OneFingerAfterTwoTask", TWO_FINGER_TOUCH_TIMEOUT, TaskPriority::NORMAL, ExecutionEnvironment::GRAPHICS),
+                                                                      TaskConfig("DefaultTouchHandler_oneFingerAfterTwo", TWO_FINGER_TOUCH_TIMEOUT, TaskPriority::NORMAL, ExecutionEnvironment::GRAPHICS),
                                                                       [this] { checkState(); }));
             }
         }
@@ -454,7 +478,7 @@ void DefaultTouchHandler::handleTwoFingerDown() {
     auto strongScheduler = scheduler.lock();
     if (strongScheduler) {
         strongScheduler->addTask(std::make_shared<LambdaTask>(
-                                                              TaskConfig("LongPressTask", LONG_PRESS_TIMEOUT, TaskPriority::NORMAL, ExecutionEnvironment::GRAPHICS),
+                                                              TaskConfig("DefaultTouchHandler_longPress", LONG_PRESS_TIMEOUT, TaskPriority::NORMAL, ExecutionEnvironment::GRAPHICS),
                                                               [this] { checkState(); }));
     }
     {
@@ -465,7 +489,8 @@ void DefaultTouchHandler::handleTwoFingerDown() {
     }
 }
 
-void DefaultTouchHandler::handleTwoFingerMove(std::tuple<Vec2F, Vec2F> oldPointer, std::tuple<Vec2F, Vec2F> newpointer) {
+void DefaultTouchHandler::handleTwoFingerMove(std::tuple<Vec2F, Vec2F> oldPointer, std::tuple<Vec2F, Vec2F> newpointer,
+                                              const std::shared_ptr<TouchInterface> &firstListener) {
 
     std::lock_guard<std::recursive_mutex> lock(stateMutex);
 
@@ -485,13 +510,36 @@ void DefaultTouchHandler::handleTwoFingerMove(std::tuple<Vec2F, Vec2F> oldPointe
     }
     {
         std::lock_guard<std::recursive_mutex> lock(listenerMutex);
+        // The direct-touch recognizer has already offered the movement to the listeners ahead of firstListener.
+        bool reached = !firstListener;
         for (auto &[index, listener]: listeners) {
+            reached = reached || listener == firstListener;
+            if (!reached) {
+                continue;
+            }
             if (listener->onTwoFingerMove({std::get<0>(oldPointer), std::get<1>(oldPointer)},
                                           {std::get<0>(newpointer), std::get<1>(newpointer)})) {
                 break;
             }
         }
     }
+}
+
+// Higher-priority listeners keep their two-finger consumption semantics: they see the raw movement
+// before the tilt-capable camera and can claim the gesture. Returns true when one of them consumed it.
+bool DefaultTouchHandler::offerTwoFingerMoveAheadOfTiltTarget(const std::tuple<Vec2F, Vec2F> &oldPointer,
+                                                              const std::tuple<Vec2F, Vec2F> &newPointer) {
+    std::lock_guard<std::recursive_mutex> lock(listenerMutex);
+    for (auto &[index, listener] : listeners) {
+        if (listener == tiltListener) {
+            return false;
+        }
+        if (listener->onTwoFingerMove({std::get<0>(oldPointer), std::get<1>(oldPointer)},
+                                      {std::get<0>(newPointer), std::get<1>(newPointer)})) {
+            return true;
+        }
+    }
+    return false;
 }
 
 void DefaultTouchHandler::handleTwoFingerUp(std::tuple<Vec2F, Vec2F> doubleTouchPointer) {
@@ -504,7 +552,7 @@ void DefaultTouchHandler::handleTwoFingerUp(std::tuple<Vec2F, Vec2F> doubleTouch
         auto strongScheduler = scheduler.lock();
         if (strongScheduler) {
             strongScheduler->addTask(std::make_shared<LambdaTask>(
-                                                                  TaskConfig("OneFingerAfterTwoTask", TWO_FINGER_TOUCH_TIMEOUT, TaskPriority::NORMAL, ExecutionEnvironment::GRAPHICS),
+                                                                  TaskConfig("DefaultTouchHandler_oneFingerAfterTwo", TWO_FINGER_TOUCH_TIMEOUT, TaskPriority::NORMAL, ExecutionEnvironment::GRAPHICS),
                                                                   [this] { checkState(); }));
         }
         {
@@ -590,4 +638,124 @@ void DefaultTouchHandler::checkState() {
             }
         }
     }
+}
+
+// Direct UP events contain remaining fingers. Synthetic/legacy events keep their
+// old contract and never enter tilt recognition.
+bool DefaultTouchHandler::handleDirectTouch(const TouchEvent &event) {
+    if (!event.directTouchScale)
+        return false;
+    const auto reset = [&] {
+        directTilt.reset();
+        tiltTarget.reset();
+        tiltListener.reset();
+        forwardedDirectPoints.reset();
+        directPair = false;
+        directDelegated = false;
+    };
+    if (event.touchAction == TouchAction::CANCEL) {
+        handleTouchCancel();
+        reset();
+        suppressDirectTouches = false;
+        return true;
+    }
+    if (suppressDirectTouches) {
+        if (event.pointers.empty())
+            suppressDirectTouches = false;
+        return true;
+    }
+    if (event.touchAction == TouchAction::UP) {
+        if (directPair) {
+            if (directDelegated || !directTilt || !directTilt->hasTilt) {
+                if (state == TWO_FINGER_DOWN)
+                    handleTouchUp();
+                else
+                    handleTwoFingerUp(oldPointer);
+            }
+            handleTouchCancel();
+            suppressDirectTouches = !event.pointers.empty();
+        } else
+            handleTouchUp();
+        reset();
+        return true;
+    }
+    if (event.touchAction == TouchAction::DOWN && event.pointers.size() > 2) {
+        handleTouchCancel();
+        reset();
+        suppressDirectTouches = true;
+        return true;
+    }
+    if (event.touchAction == TouchAction::DOWN && event.pointers.size() == 2) {
+        handleTwoFingerDown();
+        reset();
+        directPair = true;
+        directScale = *event.directTouchScale;
+        pointer = oldPointer = directRawPointer = {event.pointers[0], event.pointers[1]};
+        if (!std::isfinite(directScale) || directScale <= 0)
+            return true;
+        std::lock_guard<std::recursive_mutex> lock(listenerMutex);
+        for (const auto &entry : listeners) {
+            const auto target = std::dynamic_pointer_cast<TiltGestureTarget>(entry.listener);
+            if (target && target->isTiltGestureEnabled()) {
+                tiltTarget = target;
+                tiltListener = entry.listener;
+                break;
+            }
+        }
+        if (tiltTarget) {
+            directTilt.emplace(TwoFingerTiltGesture::Points{event.pointers[0] / directScale, event.pointers[1] / directScale});
+        }
+        return true;
+    }
+    if (!directTilt || event.touchAction != TouchAction::MOVE || event.pointers.size() != 2)
+        return false;
+    const std::tuple<Vec2F, Vec2F> rawPointer{event.pointers[0], event.pointers[1]};
+    // A listener ahead of the camera claimed this gesture: it keeps receiving the raw movement,
+    // exactly as without tilt recognition, and the camera neither tilts nor transforms.
+    if (directDelegated) {
+        oldPointer = directRawPointer;
+        pointer = directRawPointer = rawPointer;
+        handleTwoFingerMove(oldPointer, pointer);
+        return true;
+    }
+    // A camera mode/limit change ends recognition without replaying buffered movement.
+    if (!tiltTarget->isTiltGestureEnabled()) {
+        handleTouchCancel();
+        reset();
+        suppressDirectTouches = true;
+        return true;
+    }
+    const auto previousMode = directTilt->mode;
+    const auto mode = directTilt->update({event.pointers[0] / directScale, event.pointers[1] / directScale});
+    if (mode == TwoFingerTiltGesture::Mode::Pending)
+        return true;
+    if (offerTwoFingerMoveAheadOfTiltTarget(directRawPointer, rawPointer)) {
+        directDelegated = true;
+        oldPointer = directRawPointer;
+        pointer = directRawPointer = rawPointer;
+        state = TWO_FINGER_MOVING;
+        stateTime = DateHelper::currentTimeMillis();
+        return true;
+    }
+    directRawPointer = rawPointer;
+    if (mode == TwoFingerTiltGesture::Mode::Tilt) {
+        if (previousMode != mode)
+            handleTouchCancel();
+    } else {
+        const auto old = forwardedDirectPoints.value_or(directTilt->start);
+        const auto next = directTilt->transformPoints;
+        if (old[0].x != next[0].x || old[0].y != next[0].y || old[1].x != next[1].x || old[1].y != next[1].y) {
+            oldPointer = {old[0] * directScale, old[1] * directScale};
+            pointer = {next[0] * directScale, next[1] * directScale};
+            handleTwoFingerMove(oldPointer, pointer, tiltListener);
+            forwardedDirectPoints = next;
+        }
+    }
+    // Once recognition has responded, lifting must not turn a small transform
+    // into a two-finger tap merely because it stayed below the generic tap slop.
+    state = TWO_FINGER_MOVING;
+    stateTime = DateHelper::currentTimeMillis();
+    if (directTilt->tiltDelta)
+        tiltTarget->applyTiltGesture(*directTilt->tiltDelta);
+    return true;
 }

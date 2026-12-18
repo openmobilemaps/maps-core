@@ -21,10 +21,18 @@ class RasterShaderOpenGl : public BaseShaderProgramOpenGl,
                            public RasterShaderInterface,
                            public std::enable_shared_from_this<ShaderProgramInterface> {
 public:
-    RasterShaderOpenGl(bool projectOntoUnitSphere);
-    RasterShaderOpenGl(const std::string &programName);
+    // With allowDepthFreeProgram enabled, draws using that variant call applyDrawState() instead of preRender().
+    // When enabling, ensure applyDrawState() is sufficient to prepare the depth-free draw.
+    RasterShaderOpenGl(bool projectOntoUnitSphere, bool visualizeSampling = false,
+                       bool allowDepthFreeProgram = false);
+    RasterShaderOpenGl(const std::string &programName, bool visualizeSampling = false,
+                       bool allowDepthFreeProgram = false);
 
     std::string getProgramName() override;
+
+    // Returns zero if the depth-free variant is disabled or fails to link.
+    int getOrCreateDepthFreeProgram(const std::shared_ptr<OpenGlContext> &context);
+    void applyDrawState(const std::shared_ptr<RenderingContextInterface> &context, bool isScreenSpaceCoords, GLuint program);
 
     void setupProgram(const std::shared_ptr<RenderingContextInterface> &context) override;
 
@@ -34,15 +42,23 @@ public:
 
     void setStyle(const RasterShaderStyle &style) override;
 
+    // no terrain depth reference on OpenGL yet: draped tiles keep writing depth
+    void setDrapedDepth(bool writesDepth, float toleranceMeters) override {}
+
 
 protected:
-    std::string getVertexShader() override;
+  virtual GLuint createRasterProgram(bool writeFragmentDepth);
+  static std::string getRasterFragmentShaderCode();
+  std::string getVertexShader() override;
 
-    std::string getFragmentShader() override;
+  std::string getFragmentShader() override;
 
 private:
     const std::string programName;
+    const bool visualizeSampling;
+    const bool allowDepthFreeProgram;
 
     std::mutex dataMutex;
+    // [0..6] raster style
     std::vector<GLfloat> styleValues = {1.0, 1.0, 0.0, 0.0, 1.0, 1.0, 0.0};
 };

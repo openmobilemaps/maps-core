@@ -9,6 +9,7 @@ package io.openmobilemaps.mapscore.kmp
 import swiftPMImport.io.openmobilemaps.mapscore.kmp.MCLoaderStatus
 import swiftPMImport.io.openmobilemaps.mapscore.kmp.MCTextureHolderInterfaceProtocol
 import swiftPMImport.io.openmobilemaps.mapscore.kmp.MCTextureLoaderResult
+import swiftPMImport.io.openmobilemaps.mapscore.kmp.MCTextureLoaderResultFutureInterfaceProtocol
 
 import kotlin.experimental.ExperimentalObjCName
 import kotlin.native.ObjCName
@@ -20,11 +21,13 @@ actual class KMTextureLoaderResult actual public constructor(
     etag: String?,
     status: KMLoaderStatus,
     errorCode: String?,
+    refresh: KMTextureLoaderResultFutureInterface?,
 ) {
     actual val data: io.openmobilemaps.mapscore.kmp.KMTextureHolderInterface? = data
     actual val etag: String? = etag
     actual val status: KMLoaderStatus = status
     actual val errorCode: String? = errorCode
+    actual val refresh: KMTextureLoaderResultFutureInterface? = refresh
 }
 
 public fun KMTextureLoaderResult.asPlatform(): MCTextureLoaderResult = MCTextureLoaderResult(
@@ -32,10 +35,12 @@ public fun KMTextureLoaderResult.asPlatform(): MCTextureLoaderResult = MCTexture
     etag = etag?.let { it },
     status = status.asPlatform(),
     errorCode = errorCode?.let { it },
+    refresh = refresh?.let { it.asPlatform() },
 )
 public fun MCTextureLoaderResult.asKmp(): KMTextureLoaderResult = KMTextureLoaderResult(
     data = this.data?.let { (it as MCTextureHolderInterfaceProtocol).asKmp() },
     etag = this.etag?.let { (it as String) },
     status = KMLoaderStatus.fromPlatform((this.status as MCLoaderStatus)),
     errorCode = this.errorCode?.let { (it as String) },
+    refresh = this.refresh?.let { (it as MCTextureLoaderResultFutureInterfaceProtocol).asKmp() },
 )

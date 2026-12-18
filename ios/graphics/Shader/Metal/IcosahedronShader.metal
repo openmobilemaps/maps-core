@@ -42,14 +42,19 @@ icosahedronVertexShader(const IcosahedronVertexIn vertexIn [[stage_in]],
     return out;
 }
 
-fragment half4
+fragment FragmentOut
 icosahedronFragmentShader(IcosahedronVertexOut in [[stage_in]],
-                          constant half &color [[buffer(1)]])
+                          constant half &color [[buffer(1)]],
+                          constant float4 &logDepth [[buffer(MC_GLOBAL_LOGARITHMIC_DEPTH_BUFFER_INDEX)]])
 {
     if (in.value < 0.01) {
         discard_fragment();
-        return half4(0,0,0,0);
+        return fragmentOut(half4(0, 0, 0, 0), in.position, logDepth);
     }
     half alpha = 0.6;
-    return mix(half4(half3(0.149, 0.0, 0.941) * alpha, alpha), half4(half3(0.51, 1.0, 0.36) * alpha, alpha), in.value);
+    return fragmentOut(
+        mix(half4(half3(0.149, 0.0, 0.941) * alpha, alpha),
+            half4(half3(0.51, 1.0, 0.36) * alpha, alpha), in.value),
+        in.position,
+        logDepth);
 }

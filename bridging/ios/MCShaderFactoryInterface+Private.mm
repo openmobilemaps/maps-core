@@ -13,6 +13,7 @@
 #import "MCColorShaderInterface+Private.h"
 #import "MCElevationInterpolationShaderInterface+Private.h"
 #import "MCLineGroupShaderInterface+Private.h"
+#import "MCMeshLitShaderInterface+Private.h"
 #import "MCPolygonGroupShaderInterface+Private.h"
 #import "MCPolygonPatternGroupShaderInterface+Private.h"
 #import "MCRasterShaderInterface+Private.h"
@@ -20,6 +21,7 @@
 #import "MCSphereEffectShaderInterface+Private.h"
 #import "MCStretchInstancedShaderInterface+Private.h"
 #import "MCStretchShaderInterface+Private.h"
+#import "MCTerrainHeightFieldBlitShaderInterface+Private.h"
 #import "MCTextInstancedShaderInterface+Private.h"
 #import "MCTextShaderInterface+Private.h"
 #include <exception>
@@ -146,6 +148,20 @@ static_assert(__has_feature(objc_arc), "Djinni requires ARC to be enabled for th
     } DJINNI_TRANSLATE_EXCEPTIONS()
 }
 
+- (nullable id<MCPolygonGroupShaderInterface>)createPolygonExtrusionGroupShader:(BOOL)unitSphere {
+    try {
+        auto objcpp_result_ = _cppRefHandle.get()->createPolygonExtrusionGroupShader(::djinni::Bool::toCpp(unitSphere));
+        return ::djinni_generated::PolygonGroupShaderInterface::fromCpp(objcpp_result_);
+    } DJINNI_TRANSLATE_EXCEPTIONS()
+}
+
+- (nullable id<MCPolygonGroupShaderInterface>)createPolygonExtrusionPatternGroupShader:(BOOL)unitSphere {
+    try {
+        auto objcpp_result_ = _cppRefHandle.get()->createPolygonExtrusionPatternGroupShader(::djinni::Bool::toCpp(unitSphere));
+        return ::djinni_generated::PolygonGroupShaderInterface::fromCpp(objcpp_result_);
+    } DJINNI_TRANSLATE_EXCEPTIONS()
+}
+
 - (nullable id<MCPolygonPatternGroupShaderInterface>)createPolygonPatternGroupShader:(BOOL)fadeInPattern
                                                                           unitSphere:(BOOL)unitSphere {
     try {
@@ -197,6 +213,48 @@ static_assert(__has_feature(objc_arc), "Djinni requires ARC to be enabled for th
     } DJINNI_TRANSLATE_EXCEPTIONS()
 }
 
+- (nullable id<MCRasterShaderInterface>)createQuadTessellatedDisplacedShader {
+    try {
+        auto objcpp_result_ = _cppRefHandle.get()->createQuadTessellatedDisplacedShader();
+        return ::djinni_generated::RasterShaderInterface::fromCpp(objcpp_result_);
+    } DJINNI_TRANSLATE_EXCEPTIONS()
+}
+
+- (nullable id<MCColorShaderInterface>)createQuadTessellatedDisplacedColorShader {
+    try {
+        auto objcpp_result_ = _cppRefHandle.get()->createQuadTessellatedDisplacedColorShader();
+        return ::djinni_generated::ColorShaderInterface::fromCpp(objcpp_result_);
+    } DJINNI_TRANSLATE_EXCEPTIONS()
+}
+
+- (nullable id<MCRasterShaderInterface>)createRasterSamplingVisualizationShader {
+    try {
+        auto objcpp_result_ = _cppRefHandle.get()->createRasterSamplingVisualizationShader();
+        return ::djinni_generated::RasterShaderInterface::fromCpp(objcpp_result_);
+    } DJINNI_TRANSLATE_EXCEPTIONS()
+}
+
+- (nullable id<MCRasterShaderInterface>)createUnitSphereRasterSamplingVisualizationShader {
+    try {
+        auto objcpp_result_ = _cppRefHandle.get()->createUnitSphereRasterSamplingVisualizationShader();
+        return ::djinni_generated::RasterShaderInterface::fromCpp(objcpp_result_);
+    } DJINNI_TRANSLATE_EXCEPTIONS()
+}
+
+- (nullable id<MCRasterShaderInterface>)createQuadTessellatedSamplingVisualizationShader {
+    try {
+        auto objcpp_result_ = _cppRefHandle.get()->createQuadTessellatedSamplingVisualizationShader();
+        return ::djinni_generated::RasterShaderInterface::fromCpp(objcpp_result_);
+    } DJINNI_TRANSLATE_EXCEPTIONS()
+}
+
+- (nullable id<MCRasterShaderInterface>)createQuadTessellatedDisplacedSamplingVisualizationShader {
+    try {
+        auto objcpp_result_ = _cppRefHandle.get()->createQuadTessellatedDisplacedSamplingVisualizationShader();
+        return ::djinni_generated::RasterShaderInterface::fromCpp(objcpp_result_);
+    } DJINNI_TRANSLATE_EXCEPTIONS()
+}
+
 - (nullable id<MCStretchShaderInterface>)createStretchShader {
     try {
         auto objcpp_result_ = _cppRefHandle.get()->createStretchShader();
@@ -215,6 +273,13 @@ static_assert(__has_feature(objc_arc), "Djinni requires ARC to be enabled for th
     try {
         auto objcpp_result_ = _cppRefHandle.get()->createIcosahedronColorShader();
         return ::djinni_generated::ColorShaderInterface::fromCpp(objcpp_result_);
+    } DJINNI_TRANSLATE_EXCEPTIONS()
+}
+
+- (nullable id<MCMeshLitShaderInterface>)createMeshLitShader {
+    try {
+        auto objcpp_result_ = _cppRefHandle.get()->createMeshLitShader();
+        return ::djinni_generated::MeshLitShaderInterface::fromCpp(objcpp_result_);
     } DJINNI_TRANSLATE_EXCEPTIONS()
 }
 
@@ -243,6 +308,13 @@ static_assert(__has_feature(objc_arc), "Djinni requires ARC to be enabled for th
     try {
         auto objcpp_result_ = _cppRefHandle.get()->createElevationInterpolationShader();
         return ::djinni_generated::ElevationInterpolationShaderInterface::fromCpp(objcpp_result_);
+    } DJINNI_TRANSLATE_EXCEPTIONS()
+}
+
+- (nullable id<MCTerrainHeightFieldBlitShaderInterface>)createTerrainHeightFieldBlitShader {
+    try {
+        auto objcpp_result_ = _cppRefHandle.get()->createTerrainHeightFieldBlitShader();
+        return ::djinni::Optional<std::optional, ::djinni_generated::TerrainHeightFieldBlitShaderInterface>::fromCpp(objcpp_result_);
     } DJINNI_TRANSLATE_EXCEPTIONS()
 }
 
@@ -354,6 +426,20 @@ public:
             return ::djinni_generated::PolygonGroupShaderInterface::toCpp(objcpp_result_);
         }
     }
+    /*not-null*/ std::shared_ptr<::PolygonGroupShaderInterface> createPolygonExtrusionGroupShader(bool c_unitSphere) override
+    {
+        @autoreleasepool {
+            auto objcpp_result_ = [djinni_private_get_proxied_objc_object() createPolygonExtrusionGroupShader:(::djinni::Bool::fromCpp(c_unitSphere))];
+            return ::djinni_generated::PolygonGroupShaderInterface::toCpp(objcpp_result_);
+        }
+    }
+    /*not-null*/ std::shared_ptr<::PolygonGroupShaderInterface> createPolygonExtrusionPatternGroupShader(bool c_unitSphere) override
+    {
+        @autoreleasepool {
+            auto objcpp_result_ = [djinni_private_get_proxied_objc_object() createPolygonExtrusionPatternGroupShader:(::djinni::Bool::fromCpp(c_unitSphere))];
+            return ::djinni_generated::PolygonGroupShaderInterface::toCpp(objcpp_result_);
+        }
+    }
     /*not-null*/ std::shared_ptr<::PolygonPatternGroupShaderInterface> createPolygonPatternGroupShader(bool c_fadeInPattern, bool c_unitSphere) override
     {
         @autoreleasepool {
@@ -404,6 +490,48 @@ public:
             return ::djinni_generated::RasterShaderInterface::toCpp(objcpp_result_);
         }
     }
+    /*not-null*/ std::shared_ptr<::RasterShaderInterface> createQuadTessellatedDisplacedShader() override
+    {
+        @autoreleasepool {
+            auto objcpp_result_ = [djinni_private_get_proxied_objc_object() createQuadTessellatedDisplacedShader];
+            return ::djinni_generated::RasterShaderInterface::toCpp(objcpp_result_);
+        }
+    }
+    /*not-null*/ std::shared_ptr<::ColorShaderInterface> createQuadTessellatedDisplacedColorShader() override
+    {
+        @autoreleasepool {
+            auto objcpp_result_ = [djinni_private_get_proxied_objc_object() createQuadTessellatedDisplacedColorShader];
+            return ::djinni_generated::ColorShaderInterface::toCpp(objcpp_result_);
+        }
+    }
+    /*not-null*/ std::shared_ptr<::RasterShaderInterface> createRasterSamplingVisualizationShader() override
+    {
+        @autoreleasepool {
+            auto objcpp_result_ = [djinni_private_get_proxied_objc_object() createRasterSamplingVisualizationShader];
+            return ::djinni_generated::RasterShaderInterface::toCpp(objcpp_result_);
+        }
+    }
+    /*not-null*/ std::shared_ptr<::RasterShaderInterface> createUnitSphereRasterSamplingVisualizationShader() override
+    {
+        @autoreleasepool {
+            auto objcpp_result_ = [djinni_private_get_proxied_objc_object() createUnitSphereRasterSamplingVisualizationShader];
+            return ::djinni_generated::RasterShaderInterface::toCpp(objcpp_result_);
+        }
+    }
+    /*not-null*/ std::shared_ptr<::RasterShaderInterface> createQuadTessellatedSamplingVisualizationShader() override
+    {
+        @autoreleasepool {
+            auto objcpp_result_ = [djinni_private_get_proxied_objc_object() createQuadTessellatedSamplingVisualizationShader];
+            return ::djinni_generated::RasterShaderInterface::toCpp(objcpp_result_);
+        }
+    }
+    /*not-null*/ std::shared_ptr<::RasterShaderInterface> createQuadTessellatedDisplacedSamplingVisualizationShader() override
+    {
+        @autoreleasepool {
+            auto objcpp_result_ = [djinni_private_get_proxied_objc_object() createQuadTessellatedDisplacedSamplingVisualizationShader];
+            return ::djinni_generated::RasterShaderInterface::toCpp(objcpp_result_);
+        }
+    }
     /*not-null*/ std::shared_ptr<::StretchShaderInterface> createStretchShader() override
     {
         @autoreleasepool {
@@ -423,6 +551,13 @@ public:
         @autoreleasepool {
             auto objcpp_result_ = [djinni_private_get_proxied_objc_object() createIcosahedronColorShader];
             return ::djinni_generated::ColorShaderInterface::toCpp(objcpp_result_);
+        }
+    }
+    /*not-null*/ std::shared_ptr<::MeshLitShaderInterface> createMeshLitShader() override
+    {
+        @autoreleasepool {
+            auto objcpp_result_ = [djinni_private_get_proxied_objc_object() createMeshLitShader];
+            return ::djinni_generated::MeshLitShaderInterface::toCpp(objcpp_result_);
         }
     }
     /*not-null*/ std::shared_ptr<::SphereEffectShaderInterface> createSphereEffectShader() override
@@ -451,6 +586,13 @@ public:
         @autoreleasepool {
             auto objcpp_result_ = [djinni_private_get_proxied_objc_object() createElevationInterpolationShader];
             return ::djinni_generated::ElevationInterpolationShaderInterface::toCpp(objcpp_result_);
+        }
+    }
+    /*nullable*/ std::shared_ptr<::TerrainHeightFieldBlitShaderInterface> createTerrainHeightFieldBlitShader() override
+    {
+        @autoreleasepool {
+            auto objcpp_result_ = [djinni_private_get_proxied_objc_object() createTerrainHeightFieldBlitShader];
+            return ::djinni::Optional<std::optional, ::djinni_generated::TerrainHeightFieldBlitShaderInterface>::toCpp(objcpp_result_);
         }
     }
 };

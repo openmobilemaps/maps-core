@@ -24,11 +24,25 @@ abstract class MapInterface {
 
     abstract fun getScheduler(): io.openmobilemaps.mapscore.shared.map.scheduling.SchedulerInterface
 
+    /**
+     * Shared with all layers. Reconnection retries attached layers using force_reload.
+     * Null disables automatic reconnect handling; normal request retries continue.
+     */
+    abstract fun setNetworkMonitor(monitor: io.openmobilemaps.mapscore.shared.map.network.NetworkMonitorInterface?)
+
+    abstract fun getNetworkMonitor(): io.openmobilemaps.mapscore.shared.map.network.NetworkMonitorInterface?
+
     abstract fun getRenderingContext(): io.openmobilemaps.mapscore.shared.graphics.RenderingContextInterface
 
     abstract fun getMapConfig(): MapConfig
 
     abstract fun getCoordinateConverterHelper(): io.openmobilemaps.mapscore.shared.map.coordinates.CoordinateConversionHelperInterface
+
+    /**
+     * An explicit source overrides style terrain. Clearing it restores the selected style terrain.
+     * Non-null sources require a 3D map. Attachment and replacement run on the graphics thread.
+     */
+    abstract fun setTerrainSource(source: io.openmobilemaps.mapscore.shared.map.terrain.TerrainSourceInterface?)
 
     abstract fun setCamera(camera: MapCameraInterface)
 
@@ -45,6 +59,13 @@ abstract class MapInterface {
     abstract fun getLayers(): ArrayList<LayerInterface>
 
     abstract fun getLayersIndexed(): ArrayList<IndexedLayerInterface>
+
+    /**
+     * Observe readiness of all attached layers, including explicit map terrain.
+     * Reports the initial state and changes after normal preparation, on the rendering thread.
+     * Does not keep the map rendering while loading. Null disables readiness checks.
+     */
+    abstract fun setReadyStateListener(listener: MapReadyCallbackInterface?)
 
     abstract fun addLayer(layer: LayerInterface)
 
@@ -133,6 +154,18 @@ abstract class MapInterface {
         }
         private external fun native_getScheduler(_nativeRef: Long): io.openmobilemaps.mapscore.shared.map.scheduling.SchedulerInterface
 
+        override fun setNetworkMonitor(monitor: io.openmobilemaps.mapscore.shared.map.network.NetworkMonitorInterface?) {
+            assert(!this.destroyed.get()) { error("trying to use a destroyed object") }
+            native_setNetworkMonitor(this.nativeRef, monitor)
+        }
+        private external fun native_setNetworkMonitor(_nativeRef: Long, monitor: io.openmobilemaps.mapscore.shared.map.network.NetworkMonitorInterface?)
+
+        override fun getNetworkMonitor(): io.openmobilemaps.mapscore.shared.map.network.NetworkMonitorInterface? {
+            assert(!this.destroyed.get()) { error("trying to use a destroyed object") }
+            return native_getNetworkMonitor(this.nativeRef)
+        }
+        private external fun native_getNetworkMonitor(_nativeRef: Long): io.openmobilemaps.mapscore.shared.map.network.NetworkMonitorInterface?
+
         override fun getRenderingContext(): io.openmobilemaps.mapscore.shared.graphics.RenderingContextInterface {
             assert(!this.destroyed.get()) { error("trying to use a destroyed object") }
             return native_getRenderingContext(this.nativeRef)
@@ -150,6 +183,12 @@ abstract class MapInterface {
             return native_getCoordinateConverterHelper(this.nativeRef)
         }
         private external fun native_getCoordinateConverterHelper(_nativeRef: Long): io.openmobilemaps.mapscore.shared.map.coordinates.CoordinateConversionHelperInterface
+
+        override fun setTerrainSource(source: io.openmobilemaps.mapscore.shared.map.terrain.TerrainSourceInterface?) {
+            assert(!this.destroyed.get()) { error("trying to use a destroyed object") }
+            native_setTerrainSource(this.nativeRef, source)
+        }
+        private external fun native_setTerrainSource(_nativeRef: Long, source: io.openmobilemaps.mapscore.shared.map.terrain.TerrainSourceInterface?)
 
         override fun setCamera(camera: MapCameraInterface) {
             assert(!this.destroyed.get()) { error("trying to use a destroyed object") }
@@ -198,6 +237,12 @@ abstract class MapInterface {
             return native_getLayersIndexed(this.nativeRef)
         }
         private external fun native_getLayersIndexed(_nativeRef: Long): ArrayList<IndexedLayerInterface>
+
+        override fun setReadyStateListener(listener: MapReadyCallbackInterface?) {
+            assert(!this.destroyed.get()) { error("trying to use a destroyed object") }
+            native_setReadyStateListener(this.nativeRef, listener)
+        }
+        private external fun native_setReadyStateListener(_nativeRef: Long, listener: MapReadyCallbackInterface?)
 
         override fun addLayer(layer: LayerInterface) {
             assert(!this.destroyed.get()) { error("trying to use a destroyed object") }

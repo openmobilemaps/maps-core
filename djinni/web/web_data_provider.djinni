@@ -1,0 +1,22 @@
+@extern "../yaml/tiled_2d_map_vector_layer_local_data_provider_interface.yaml"
+
+@extern "../yaml/texture_loader_result.yaml"
+@extern "../yaml/data_loader_result.yaml"
+@extern "../yaml/scheduler_interface.yaml"
+
+@extern "../../external/djinni/support-lib/future.yaml"
+
+# Web-adapter for tiled_2d_map_vector_layer_local_data_provider_interface
+# Interface is identical to tiled_2d_map_vector_layer_local_data_provider_interface, but only exposed to +w
+web_local_data_provider_interface = interface +w {
+    get_style_json(): optional<string>;
+
+    load_sprite_async(sprite_id: string, url: string, scale: i32): future<texture_loader_result>;
+    load_sprite_json_async(sprite_id: string, url: string, scale: i32): future<data_loader_result>;
+    load_geojson(source_name: string, url: string): future<data_loader_result>;
+}
+
+# Web-adapter for tiled_2d_map_vector_layer_local_data_provider_interface
+web_local_data_provider = interface +c {
+    static as_local_data_provider_interface(local_data_provider: web_local_data_provider_interface, scheduler: scheduler_interface): tiled_2d_map_vector_layer_local_data_provider_interface;
+}

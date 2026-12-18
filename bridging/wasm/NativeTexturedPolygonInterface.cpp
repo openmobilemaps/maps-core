@@ -7,6 +7,7 @@
 #include "NativeSharedBytes.h"
 #include "NativeTextureFilterType.h"
 #include "NativeTextureHolderInterface.h"
+#include "NativeTextureProjection.h"
 #include "NativeVec3D.h"
 
 namespace djinni_generated {
@@ -14,10 +15,12 @@ namespace djinni_generated {
 em::val NativeTexturedPolygonInterface::cppProxyMethods() {
     static const em::val methods = em::val::array(std::vector<std::string> {
         "setVertices",
+        "setTextureProjection",
         "setSubdivisionFactor",
         "setMinMagFilter",
         "loadTexture",
-        "loadDualTexture",
+        "loadTextures",
+        "setTerrainDisplacement",
         "removeTexture",
         "asGraphicsObject",
     });
@@ -30,6 +33,14 @@ void NativeTexturedPolygonInterface::setVertices(const CppType& self, const em::
                     ::djinni_generated::NativeSharedBytes::toCpp(w_indices),
                     ::djinni_generated::NativeVec3D::toCpp(w_origin),
                     ::djinni::Bool::toCpp(w_is3d));
+    }
+    catch(const std::exception& e) {
+        return ::djinni::ExceptionHandlingTraits<void>::handleNativeException(e);
+    }
+}
+void NativeTexturedPolygonInterface::setTextureProjection(const CppType& self, int32_t w_projection) {
+    try {
+        self->setTextureProjection(::djinni_generated::NativeTextureProjection::toCpp(w_projection));
     }
     catch(const std::exception& e) {
         return ::djinni::ExceptionHandlingTraits<void>::handleNativeException(e);
@@ -60,11 +71,20 @@ void NativeTexturedPolygonInterface::loadTexture(const CppType& self, const em::
         return ::djinni::ExceptionHandlingTraits<void>::handleNativeException(e);
     }
 }
-void NativeTexturedPolygonInterface::loadDualTexture(const CppType& self, const em::val& w_context,const em::val& w_textureHolder,const em::val& w_elevationHolder) {
+void NativeTexturedPolygonInterface::loadTextures(const CppType& self, const em::val& w_context,const em::val& w_textureHolder,const em::val& w_lookupHolder) {
     try {
-        self->loadDualTexture(::djinni_generated::NativeRenderingContextInterface::toCpp(w_context),
-                        ::djinni_generated::NativeTextureHolderInterface::toCpp(w_textureHolder),
-                        ::djinni::Optional<std::optional, ::djinni_generated::NativeTextureHolderInterface>::toCpp(w_elevationHolder));
+        self->loadTextures(::djinni_generated::NativeRenderingContextInterface::toCpp(w_context),
+                     ::djinni_generated::NativeTextureHolderInterface::toCpp(w_textureHolder),
+                     ::djinni::Optional<std::optional, ::djinni_generated::NativeTextureHolderInterface>::toCpp(w_lookupHolder));
+    }
+    catch(const std::exception& e) {
+        return ::djinni::ExceptionHandlingTraits<void>::handleNativeException(e);
+    }
+}
+void NativeTexturedPolygonInterface::setTerrainDisplacement(const CppType& self, bool w_enabled,float w_heightOffset) {
+    try {
+        self->setTerrainDisplacement(::djinni::Bool::toCpp(w_enabled),
+                               ::djinni::F32::toCpp(w_heightOffset));
     }
     catch(const std::exception& e) {
         return ::djinni::ExceptionHandlingTraits<void>::handleNativeException(e);
@@ -93,10 +113,12 @@ EMSCRIPTEN_BINDINGS(_textured_polygon_interface) {
         .smart_ptr<std::shared_ptr<::TexturedPolygonInterface>>("TexturedPolygonInterface")
         .function("nativeDestroy", &NativeTexturedPolygonInterface::nativeDestroy)
         .function("setVertices", NativeTexturedPolygonInterface::setVertices)
+        .function("setTextureProjection", NativeTexturedPolygonInterface::setTextureProjection)
         .function("setSubdivisionFactor", NativeTexturedPolygonInterface::setSubdivisionFactor)
         .function("setMinMagFilter", NativeTexturedPolygonInterface::setMinMagFilter)
         .function("loadTexture", NativeTexturedPolygonInterface::loadTexture)
-        .function("loadDualTexture", NativeTexturedPolygonInterface::loadDualTexture)
+        .function("loadTextures", NativeTexturedPolygonInterface::loadTextures)
+        .function("setTerrainDisplacement", NativeTexturedPolygonInterface::setTerrainDisplacement)
         .function("removeTexture", NativeTexturedPolygonInterface::removeTexture)
         .function("asGraphicsObject", NativeTexturedPolygonInterface::asGraphicsObject)
         ;

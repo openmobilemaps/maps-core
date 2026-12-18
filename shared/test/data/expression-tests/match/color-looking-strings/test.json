@@ -1,0 +1,18 @@
+{
+  "expression": ["match", ["get", "label"], "red", "red", "#f00", "#f00", "unmatched"],
+  "inputs": [
+    [{}, {"properties": {"label": "red"}}],
+    [{}, {"properties": {"label": "#f00"}}],
+    [{}, {"properties": {"label": "#ff0000"}}]
+  ],
+  "expected": {
+    "compiled": {
+      "result": "success",
+      "isFeatureConstant": false,
+      "isZoomConstant": true,
+      "type": "string"
+    },
+    "outputs": ["red", "#f00", "unmatched"],
+    "serialized": ["match", ["get", "label"], "red", "red", "#f00", "#f00", "unmatched"]
+  }
+}

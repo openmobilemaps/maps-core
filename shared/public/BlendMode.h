@@ -8,12 +8,18 @@
 enum class BlendMode : int {
     NORMAL = 0,
     MULTIPLY = 1,
+    SCREEN = 2,
+    DARKEN = 3,
+    LIGHTEN = 4,
 };
 
 constexpr const char* toString(BlendMode e) noexcept {
     constexpr const char* names[] = {
         "normal",
         "multiply",
+        "screen",
+        "darken",
+        "lighten",
     };
     return names[static_cast<int>(e)];
 }

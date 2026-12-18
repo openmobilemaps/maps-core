@@ -15,5 +15,9 @@ expect interface KMTextureHolderInterface {
 
     fun attachToGraphics(): Int
 
+    fun getTextureRgbaBytes(): io.openmobilemaps.mapscore.kmp.KMDataRef
+
+    fun getRetainedTextureRgbaBytes(): io.openmobilemaps.mapscore.kmp.KMDataRef
+
     fun clearFromGraphics()
 }

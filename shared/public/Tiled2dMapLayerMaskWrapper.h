@@ -14,17 +14,24 @@
 
 class Tiled2dMapLayerMaskWrapper {
 public:
-    Tiled2dMapLayerMaskWrapper(std::shared_ptr<PolygonMaskObject> maskObject, size_t polygonHash): maskObject(maskObject), polygonHash(polygonHash), graphicsObject(maskObject->getPolygonObject()->asGraphicsObject()), graphicsMaskObject(maskObject->getPolygonObject()->asMaskingObject()) {}
+    Tiled2dMapLayerMaskWrapper(std::shared_ptr<PolygonMaskObject> maskObject, size_t polygonHash, int32_t meshSegments = 0)
+        : maskObject(maskObject),
+          graphicsObject(maskObject->getPolygonObject()->asGraphicsObject()),
+          graphicsMaskObject(maskObject->getPolygonObject()->asMaskingObject()),
+          polygonHash(polygonHash), meshSegments(meshSegments) {}
 
     Tiled2dMapLayerMaskWrapper(): maskObject(nullptr), graphicsObject(nullptr), graphicsMaskObject(nullptr), polygonHash(0) {}
 
     size_t getPolygonHash() const { return polygonHash; }
+    int32_t getMeshSegments() const { return meshSegments; }
     std::shared_ptr<GraphicsObjectInterface> getGraphicsObject() const { return graphicsObject; }
     std::shared_ptr<MaskingObjectInterface> getGraphicsMaskObject() const { return graphicsMaskObject; }
+    std::shared_ptr<PolygonMaskObject> getMaskObject() const { return maskObject; }
 
 private:
     std::shared_ptr<PolygonMaskObject> maskObject;
     std::shared_ptr<GraphicsObjectInterface> graphicsObject;
     std::shared_ptr<MaskingObjectInterface> graphicsMaskObject;
     size_t polygonHash;
+    int32_t meshSegments = 0;
 };

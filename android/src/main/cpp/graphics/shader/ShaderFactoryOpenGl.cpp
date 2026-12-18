@@ -9,11 +9,13 @@
  */
 
 #include "ShaderFactoryOpenGl.h"
+#include "TerrainHeightFieldBlitShaderOpenGl.h"
 #include "AlphaShaderOpenGl.h"
 #include "ColorCircleShaderOpenGl.h"
 #include "ColorLineGroup2dShaderOpenGl.h"
 #include "ColorPolygonGroup2dShaderOpenGl.h"
 #include "PolygonPatternGroup2dShaderOpenGl.h"
+#include "PolygonExtrusionPatternGroupShaderOpenGl.h"
 #include "ColorShaderOpenGl.h"
 #include "TextShaderOpenGl.h"
 #include "TextInstancedShaderOpenGl.h"
@@ -22,9 +24,11 @@
 #include "AlphaInstancedShaderOpenGl.h"
 #include "StretchInstancedShaderOpenGl.h"
 #include "IcosahedronColorShaderOpenGl.h"
+#include "MeshLitShaderOpenGl.h"
 #include "SphereEffectShaderOpenGl.h"
 #include "SkySphereShaderOpenGl.h"
 #include "TessellatedRasterShaderOpenGl.h"
+#include "TessellatedDisplacedRasterShaderOpenGl.h"
 #include "TessellatedColorShaderOpenGl.h"
 #include "ElevationInterpolationShaderOpenGl.h"
 
@@ -45,15 +49,39 @@ std::shared_ptr<AlphaInstancedShaderInterface> ShaderFactoryOpenGl::createUnitSp
 }
 
 std::shared_ptr<RasterShaderInterface> ShaderFactoryOpenGl::createRasterShader() {
-    return std::make_shared<RasterShaderOpenGl>(false);
+    return std::make_shared<RasterShaderOpenGl>(false, false, true);
 }
 
 std::shared_ptr<RasterShaderInterface> ShaderFactoryOpenGl::createUnitSphereRasterShader() {
-    return std::make_shared<RasterShaderOpenGl>(true);
+    return std::make_shared<RasterShaderOpenGl>(true, false, true);
 }
 
 std::shared_ptr<RasterShaderInterface> ShaderFactoryOpenGl::createQuadTessellatedShader() {
-    return std::make_shared<TessellatedRasterShaderOpenGl>(true);
+    return std::make_shared<TessellatedRasterShaderOpenGl>(true, false, true);
+}
+
+std::shared_ptr<RasterShaderInterface> ShaderFactoryOpenGl::createQuadTessellatedDisplacedShader() {
+    return std::make_shared<TessellatedDisplacedRasterShaderOpenGl>(true);
+}
+
+std::shared_ptr<ColorShaderInterface> ShaderFactoryOpenGl::createQuadTessellatedDisplacedColorShader() {
+    return std::make_shared<TessellatedColorShaderOpenGl>(true, true);
+}
+
+std::shared_ptr<RasterShaderInterface> ShaderFactoryOpenGl::createRasterSamplingVisualizationShader() {
+    return std::make_shared<RasterShaderOpenGl>(false, true, true);
+}
+
+std::shared_ptr<RasterShaderInterface> ShaderFactoryOpenGl::createUnitSphereRasterSamplingVisualizationShader() {
+    return std::make_shared<RasterShaderOpenGl>(true, true, true);
+}
+
+std::shared_ptr<RasterShaderInterface> ShaderFactoryOpenGl::createQuadTessellatedSamplingVisualizationShader() {
+    return std::make_shared<TessellatedRasterShaderOpenGl>(true, true, true);
+}
+
+std::shared_ptr<RasterShaderInterface> ShaderFactoryOpenGl::createQuadTessellatedDisplacedSamplingVisualizationShader() {
+    return std::make_shared<TessellatedDisplacedRasterShaderOpenGl>(true, true);
 }
 
 std::shared_ptr<LineGroupShaderInterface> ShaderFactoryOpenGl::createLineGroupShader() {
@@ -97,6 +125,16 @@ ShaderFactoryOpenGl::createPolygonGroupShader(bool isStriped, bool projectOntoUn
     return std::make_shared<ColorPolygonGroup2dShaderOpenGl>(isStriped, projectOntoUnitSphere);
 }
 
+std::shared_ptr<PolygonGroupShaderInterface>
+ShaderFactoryOpenGl::createPolygonExtrusionGroupShader(bool unitSphere) {
+    return std::make_shared<ColorPolygonGroup2dShaderOpenGl>(false, unitSphere, true);
+}
+
+std::shared_ptr<PolygonGroupShaderInterface>
+ShaderFactoryOpenGl::createPolygonExtrusionPatternGroupShader(bool unitSphere) {
+    return std::make_shared<PolygonExtrusionPatternGroupShaderOpenGl>(unitSphere);
+}
+
 std::shared_ptr<PolygonPatternGroupShaderInterface>
 ShaderFactoryOpenGl::createPolygonPatternGroupShader(bool fadeInPattern, bool projectOntoUnitSphere) {
     return std::make_shared<PolygonPatternGroup2dShaderOpenGl>(fadeInPattern, projectOntoUnitSphere);
@@ -126,6 +164,10 @@ std::shared_ptr<ColorShaderInterface> ShaderFactoryOpenGl::createIcosahedronColo
     return std::make_shared<IcosahedronColorShaderOpenGl>();
 }
 
+std::shared_ptr<MeshLitShaderInterface> ShaderFactoryOpenGl::createMeshLitShader() {
+    return std::make_shared<MeshLitShaderOpenGl>();
+}
+
 std::shared_ptr<SphereEffectShaderInterface> ShaderFactoryOpenGl::createSphereEffectShader() {
     return std::make_shared<SphereEffectShaderOpenGl>();
 }
@@ -140,4 +182,8 @@ std::shared_ptr<SkySphereShaderInterface> ShaderFactoryOpenGl::createSkySphereLo
 
 std::shared_ptr<ElevationInterpolationShaderInterface> ShaderFactoryOpenGl::createElevationInterpolationShader() {
     return std::make_shared<ElevationInterpolationShaderOpenGl>();
+}
+
+std::shared_ptr<TerrainHeightFieldBlitShaderInterface> ShaderFactoryOpenGl::createTerrainHeightFieldBlitShader() {
+    return std::make_shared<TerrainHeightFieldBlitShaderOpenGl>();
 }

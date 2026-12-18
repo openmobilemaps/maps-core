@@ -20,6 +20,7 @@ private class AndroidOffscreenMapRenderHelper(
 		boundsPaddingPc: Float,
 		renderSizePx: KMVec2I,
 		renderDensity: Float,
+		is3D: Boolean,
 		onSetupMap: (KMMapInterface) -> Unit,
 	): OffscreenMapRenderResult {
 		val deferredResult = CompletableDeferred<Bitmap>()
@@ -52,6 +53,7 @@ private class AndroidOffscreenMapRenderHelper(
 			renderTimeoutSeconds = 20f,
 			destroyAfterRenderAction = true,
 			renderBoundsPaddingPc = boundsPaddingPc,
+			is3D = is3D,
 		)
 
 		return try {

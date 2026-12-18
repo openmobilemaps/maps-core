@@ -4,6 +4,7 @@
 #include "NativeLineGroup2dInterface.h"  // my header
 #include "Marshal.hpp"
 #include "NativeGraphicsObjectInterface.h"
+#include "NativeIndexedGeometryInterface.h"
 #include "NativeOwnedBytes.h"
 #include "NativeVec3D.h"
 
@@ -17,6 +18,22 @@ NativeLineGroup2dInterface::JavaProxy::JavaProxy(JniType j) : Handle(::djinni::j
 
 NativeLineGroup2dInterface::JavaProxy::~JavaProxy() = default;
 
+/*nullable*/ std::shared_ptr<::IndexedGeometryInterface> NativeLineGroup2dInterface::JavaProxy::getGeometry() {
+    auto jniEnv = ::djinni::jniGetThreadEnv();
+    ::djinni::JniLocalScope jscope(jniEnv, 10);
+    const auto& data = ::djinni::JniClass<::djinni_generated::NativeLineGroup2dInterface>::get();
+    auto jret = jniEnv->CallObjectMethod(Handle::get().get(), data.method_getGeometry);
+    ::djinni::jniExceptionCheck(jniEnv);
+    return ::djinni::Optional<std::optional, ::djinni_generated::NativeIndexedGeometryInterface>::toCpp(jniEnv, jret);
+}
+void NativeLineGroup2dInterface::JavaProxy::setGeometry(const /*not-null*/ std::shared_ptr<::IndexedGeometryInterface> & c_geometry) {
+    auto jniEnv = ::djinni::jniGetThreadEnv();
+    ::djinni::JniLocalScope jscope(jniEnv, 10);
+    const auto& data = ::djinni::JniClass<::djinni_generated::NativeLineGroup2dInterface>::get();
+    jniEnv->CallVoidMethod(Handle::get().get(), data.method_setGeometry,
+                           ::djinni::get(::djinni_generated::NativeIndexedGeometryInterface::fromCpp(jniEnv, c_geometry)));
+    ::djinni::jniExceptionCheck(jniEnv);
+}
 void NativeLineGroup2dInterface::JavaProxy::setLines(const ::OwnedBytes & c_lines, const ::OwnedBytes & c_indices, const ::Vec3D & c_origin, bool c_is3d) {
     auto jniEnv = ::djinni::jniGetThreadEnv();
     ::djinni::JniLocalScope jscope(jniEnv, 10);
@@ -26,6 +43,23 @@ void NativeLineGroup2dInterface::JavaProxy::setLines(const ::OwnedBytes & c_line
                            ::djinni::get(::djinni_generated::NativeOwnedBytes::fromCpp(jniEnv, c_indices)),
                            ::djinni::get(::djinni_generated::NativeVec3D::fromCpp(jniEnv, c_origin)),
                            ::djinni::get(::djinni::Bool::fromCpp(jniEnv, c_is3d)));
+    ::djinni::jniExceptionCheck(jniEnv);
+}
+void NativeLineGroup2dInterface::JavaProxy::setTerrainDraped(bool c_draped) {
+    auto jniEnv = ::djinni::jniGetThreadEnv();
+    ::djinni::JniLocalScope jscope(jniEnv, 10);
+    const auto& data = ::djinni::JniClass<::djinni_generated::NativeLineGroup2dInterface>::get();
+    jniEnv->CallVoidMethod(Handle::get().get(), data.method_setTerrainDraped,
+                           ::djinni::get(::djinni::Bool::fromCpp(jniEnv, c_draped)));
+    ::djinni::jniExceptionCheck(jniEnv);
+}
+void NativeLineGroup2dInterface::JavaProxy::setTerrainDisplacement(bool c_enabled, float c_heightOffset) {
+    auto jniEnv = ::djinni::jniGetThreadEnv();
+    ::djinni::JniLocalScope jscope(jniEnv, 10);
+    const auto& data = ::djinni::JniClass<::djinni_generated::NativeLineGroup2dInterface>::get();
+    jniEnv->CallVoidMethod(Handle::get().get(), data.method_setTerrainDisplacement,
+                           ::djinni::get(::djinni::Bool::fromCpp(jniEnv, c_enabled)),
+                           ::djinni::get(::djinni::F32::fromCpp(jniEnv, c_heightOffset)));
     ::djinni::jniExceptionCheck(jniEnv);
 }
 /*not-null*/ std::shared_ptr<::GraphicsObjectInterface> NativeLineGroup2dInterface::JavaProxy::asGraphicsObject() {
@@ -44,6 +78,23 @@ CJNIEXPORT void JNICALL Java_io_openmobilemaps_mapscore_shared_graphics_objects_
     } JNI_TRANSLATE_EXCEPTIONS_RETURN(jniEnv, )
 }
 
+CJNIEXPORT jobject JNICALL Java_io_openmobilemaps_mapscore_shared_graphics_objects_LineGroup2dInterface_00024CppProxy_native_1getGeometry(JNIEnv* jniEnv, jobject /*this*/, jlong nativeRef)
+{
+    try {
+        const auto& ref = ::djinni::objectFromHandleAddress<::LineGroup2dInterface>(nativeRef);
+        auto r = ref->getGeometry();
+        return ::djinni::release(::djinni::Optional<std::optional, ::djinni_generated::NativeIndexedGeometryInterface>::fromCpp(jniEnv, r));
+    } JNI_TRANSLATE_EXCEPTIONS_RETURN(jniEnv, 0 /* value doesn't matter */)
+}
+
+CJNIEXPORT void JNICALL Java_io_openmobilemaps_mapscore_shared_graphics_objects_LineGroup2dInterface_00024CppProxy_native_1setGeometry(JNIEnv* jniEnv, jobject /*this*/, jlong nativeRef, jobject j_geometry)
+{
+    try {
+        const auto& ref = ::djinni::objectFromHandleAddress<::LineGroup2dInterface>(nativeRef);
+        ref->setGeometry(::djinni_generated::NativeIndexedGeometryInterface::toCpp(jniEnv, j_geometry));
+    } JNI_TRANSLATE_EXCEPTIONS_RETURN(jniEnv, )
+}
+
 CJNIEXPORT void JNICALL Java_io_openmobilemaps_mapscore_shared_graphics_objects_LineGroup2dInterface_00024CppProxy_native_1setLines(JNIEnv* jniEnv, jobject /*this*/, jlong nativeRef, ::djinni_generated::NativeOwnedBytes::JniType j_lines, ::djinni_generated::NativeOwnedBytes::JniType j_indices, ::djinni_generated::NativeVec3D::JniType j_origin, jboolean j_is3d)
 {
     try {
@@ -52,6 +103,23 @@ CJNIEXPORT void JNICALL Java_io_openmobilemaps_mapscore_shared_graphics_objects_
                       ::djinni_generated::NativeOwnedBytes::toCpp(jniEnv, j_indices),
                       ::djinni_generated::NativeVec3D::toCpp(jniEnv, j_origin),
                       ::djinni::Bool::toCpp(jniEnv, j_is3d));
+    } JNI_TRANSLATE_EXCEPTIONS_RETURN(jniEnv, )
+}
+
+CJNIEXPORT void JNICALL Java_io_openmobilemaps_mapscore_shared_graphics_objects_LineGroup2dInterface_00024CppProxy_native_1setTerrainDraped(JNIEnv* jniEnv, jobject /*this*/, jlong nativeRef, jboolean j_draped)
+{
+    try {
+        const auto& ref = ::djinni::objectFromHandleAddress<::LineGroup2dInterface>(nativeRef);
+        ref->setTerrainDraped(::djinni::Bool::toCpp(jniEnv, j_draped));
+    } JNI_TRANSLATE_EXCEPTIONS_RETURN(jniEnv, )
+}
+
+CJNIEXPORT void JNICALL Java_io_openmobilemaps_mapscore_shared_graphics_objects_LineGroup2dInterface_00024CppProxy_native_1setTerrainDisplacement(JNIEnv* jniEnv, jobject /*this*/, jlong nativeRef, jboolean j_enabled, jfloat j_heightOffset)
+{
+    try {
+        const auto& ref = ::djinni::objectFromHandleAddress<::LineGroup2dInterface>(nativeRef);
+        ref->setTerrainDisplacement(::djinni::Bool::toCpp(jniEnv, j_enabled),
+                                    ::djinni::F32::toCpp(jniEnv, j_heightOffset));
     } JNI_TRANSLATE_EXCEPTIONS_RETURN(jniEnv, )
 }
 

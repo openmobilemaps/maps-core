@@ -6,4 +6,14 @@ package io.openmobilemaps.mapscore.kmp
 expect interface KMRenderTargetInterface {
 
     fun asGlRenderTargetInterface(): KMOpenGlRenderTargetInterface?
+
+    fun setCached(cached: Boolean)
+
+    fun invalidate()
+
+    fun needsRender(): Boolean
+
+    fun didRender()
+
+    fun getTexture(size: io.openmobilemaps.mapscore.kmp.KMVec2I): io.openmobilemaps.mapscore.kmp.KMTextureHolderInterface?
 }

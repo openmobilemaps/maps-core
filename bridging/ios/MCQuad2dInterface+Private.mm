@@ -14,6 +14,7 @@
 #import "MCRenderingContextInterface+Private.h"
 #import "MCTextureFilterType+Private.h"
 #import "MCTextureHolderInterface+Private.h"
+#import "MCTextureProjection+Private.h"
 #import "MCVec3D+Private.h"
 #include <exception>
 #include <stdexcept>
@@ -51,6 +52,12 @@ textureCoordinates:(nonnull MCRectD *)textureCoordinates
     } DJINNI_TRANSLATE_EXCEPTIONS()
 }
 
+- (void)setTextureProjection:(MCTextureProjection)projection {
+    try {
+        _cppRefHandle.get()->setTextureProjection(::djinni::Enum<::TextureProjection, MCTextureProjection>::toCpp(projection));
+    } DJINNI_TRANSLATE_EXCEPTIONS()
+}
+
 - (void)setSubdivisionFactor:(int32_t)factor {
     try {
         _cppRefHandle.get()->setSubdivisionFactor(::djinni::I32::toCpp(factor));
@@ -71,25 +78,21 @@ textureCoordinates:(nonnull MCRectD *)textureCoordinates
     } DJINNI_TRANSLATE_EXCEPTIONS()
 }
 
-- (void)loadDualTexture:(nullable id<MCRenderingContextInterface>)context
-          textureHolder:(nullable id<MCTextureHolderInterface>)textureHolder
-        elevationHolder:(nullable id<MCTextureHolderInterface>)elevationHolder {
-    try {
-        _cppRefHandle.get()->loadDualTexture(::djinni_generated::RenderingContextInterface::toCpp(context),
-                                             ::djinni_generated::TextureHolderInterface::toCpp(textureHolder),
-                                             ::djinni::Optional<std::optional, ::djinni_generated::TextureHolderInterface>::toCpp(elevationHolder));
-    } DJINNI_TRANSLATE_EXCEPTIONS()
-}
-
 - (void)loadTextures:(nullable id<MCRenderingContextInterface>)context
        textureHolder:(nullable id<MCTextureHolderInterface>)textureHolder
-        lookupHolder:(nullable id<MCTextureHolderInterface>)lookupHolder
-     elevationHolder:(nullable id<MCTextureHolderInterface>)elevationHolder {
+        lookupHolder:(nullable id<MCTextureHolderInterface>)lookupHolder {
     try {
         _cppRefHandle.get()->loadTextures(::djinni_generated::RenderingContextInterface::toCpp(context),
                                           ::djinni_generated::TextureHolderInterface::toCpp(textureHolder),
-                                          ::djinni::Optional<std::optional, ::djinni_generated::TextureHolderInterface>::toCpp(lookupHolder),
-                                          ::djinni::Optional<std::optional, ::djinni_generated::TextureHolderInterface>::toCpp(elevationHolder));
+                                          ::djinni::Optional<std::optional, ::djinni_generated::TextureHolderInterface>::toCpp(lookupHolder));
+    } DJINNI_TRANSLATE_EXCEPTIONS()
+}
+
+- (void)setTerrainDisplacement:(BOOL)enabled
+                  heightOffset:(float)heightOffset {
+    try {
+        _cppRefHandle.get()->setTerrainDisplacement(::djinni::Bool::toCpp(enabled),
+                                                    ::djinni::F32::toCpp(heightOffset));
     } DJINNI_TRANSLATE_EXCEPTIONS()
 }
 
@@ -131,6 +134,12 @@ public:
                                                           is3d:(::djinni::Bool::fromCpp(c_is3d))];
         }
     }
+    void setTextureProjection(::TextureProjection c_projection) override
+    {
+        @autoreleasepool {
+            [djinni_private_get_proxied_objc_object() setTextureProjection:(::djinni::Enum<::TextureProjection, MCTextureProjection>::fromCpp(c_projection))];
+        }
+    }
     void setSubdivisionFactor(int32_t c_factor) override
     {
         @autoreleasepool {
@@ -150,21 +159,19 @@ public:
                                                     textureHolder:(::djinni_generated::TextureHolderInterface::fromCpp(c_textureHolder))];
         }
     }
-    void loadDualTexture(const /*not-null*/ std::shared_ptr<::RenderingContextInterface> & c_context, const /*not-null*/ std::shared_ptr<::TextureHolderInterface> & c_textureHolder, const /*nullable*/ std::shared_ptr<::TextureHolderInterface> & c_elevationHolder) override
-    {
-        @autoreleasepool {
-            [djinni_private_get_proxied_objc_object() loadDualTexture:(::djinni_generated::RenderingContextInterface::fromCpp(c_context))
-                                                        textureHolder:(::djinni_generated::TextureHolderInterface::fromCpp(c_textureHolder))
-                                                      elevationHolder:(::djinni::Optional<std::optional, ::djinni_generated::TextureHolderInterface>::fromCpp(c_elevationHolder))];
-        }
-    }
-    void loadTextures(const /*not-null*/ std::shared_ptr<::RenderingContextInterface> & c_context, const /*not-null*/ std::shared_ptr<::TextureHolderInterface> & c_textureHolder, const /*nullable*/ std::shared_ptr<::TextureHolderInterface> & c_lookupHolder, const /*nullable*/ std::shared_ptr<::TextureHolderInterface> & c_elevationHolder) override
+    void loadTextures(const /*not-null*/ std::shared_ptr<::RenderingContextInterface> & c_context, const /*not-null*/ std::shared_ptr<::TextureHolderInterface> & c_textureHolder, const /*nullable*/ std::shared_ptr<::TextureHolderInterface> & c_lookupHolder) override
     {
         @autoreleasepool {
             [djinni_private_get_proxied_objc_object() loadTextures:(::djinni_generated::RenderingContextInterface::fromCpp(c_context))
                                                      textureHolder:(::djinni_generated::TextureHolderInterface::fromCpp(c_textureHolder))
-                                                      lookupHolder:(::djinni::Optional<std::optional, ::djinni_generated::TextureHolderInterface>::fromCpp(c_lookupHolder))
-                                                   elevationHolder:(::djinni::Optional<std::optional, ::djinni_generated::TextureHolderInterface>::fromCpp(c_elevationHolder))];
+                                                      lookupHolder:(::djinni::Optional<std::optional, ::djinni_generated::TextureHolderInterface>::fromCpp(c_lookupHolder))];
+        }
+    }
+    void setTerrainDisplacement(bool c_enabled, float c_heightOffset) override
+    {
+        @autoreleasepool {
+            [djinni_private_get_proxied_objc_object() setTerrainDisplacement:(::djinni::Bool::fromCpp(c_enabled))
+                                                                heightOffset:(::djinni::F32::fromCpp(c_heightOffset))];
         }
     }
     void removeTexture() override

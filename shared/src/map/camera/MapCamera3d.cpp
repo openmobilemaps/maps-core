@@ -1,3 +1,4 @@
+#include "CameraDepthRange.h"
 /*
  * Copyright (c) 2021 Ubique Innovation AG <https://www.ubique.ch>
  *
@@ -9,6 +10,7 @@
  */
 
 #include "MapCamera3d.h"
+#include "MapCameraOrbitMath.h"
 #include "Camera3dConfigFactory.h"
 #include "Coord.h"
 #include "CoordAnimation.h"
@@ -29,9 +31,13 @@
 
 #include "Camera3dConfig.h"
 #include "MapCamera3DHelper.h"
+#include "Tiled2dMapElevationProvider.h"
+#include <limits>
 #include "TrackedCoordinate.h"
 
+#include <algorithm>
 #include <array>
+#include <cmath>
 
 #define ROTATION_THRESHOLD 20
 #define ROTATION_LOCKING_ANGLE 10
@@ -81,10 +87,98 @@ void MapCamera3d::viewportSizeChanged() {
     notifyListeners(ListenerType::BOUNDS);
 }
 
-void MapCamera3d::freeze(bool freeze) {
-    cameraFrozen = freeze;
+std::shared_ptr<MapCameraOrbitAccess> MapCameraOrbitAccess::fromCamera(const std::shared_ptr<MapCamera3dInterface> &camera) {
+    // Cast in the defining module for Android shared-library RTTI.
+    return camera ? std::dynamic_pointer_cast<MapCameraOrbitAccess>(camera) : nullptr;
+}
+
+std::optional<MapCameraOrbitState> MapCamera3d::captureOrbitState() {
+    std::lock_guard<std::recursive_mutex> lock(paramMutex);
+    if (cameraFrozen || cameraMode != MapCamera3dMode::ORBIT || customViewMatrixEnabled || customProjectionMatrixEnabled)
+        return std::nullopt;
+    return MapCameraOrbitState{focusPointPosition, angle, cameraPitch, zoom, cameraZoomConfig.key};
+}
+
+bool MapCamera3d::ownsOrbitState(const std::string &owner, const MapCameraOrbitState &expected) {
+    std::lock_guard<std::recursive_mutex> lock(paramMutex);
+    const auto actual = captureOrbitState();
+    const auto [expectedFocus, expectedZoom] = getBoundsCorrectedCoords(expected.focus, clampedOrbitZoom(expected.zoom));
+    return actual && cameraZoomConfig.key == owner &&
+           actual->focus.systemIdentifier == expectedFocus.systemIdentifier &&
+           std::abs(actual->focus.x - expectedFocus.x) < 1e-8 && std::abs(actual->focus.y - expectedFocus.y) < 1e-8 &&
+           std::abs(actual->focus.z - expectedFocus.z) < .05 &&
+           std::abs(std::remainder(actual->rotationDegrees - expected.rotationDegrees, 360)) < .001 &&
+           std::abs(actual->pitchDegrees - clampedOrbitPitch(expected.pitchDegrees)) < .001 &&
+           std::abs(actual->zoom - expectedZoom) < std::max(.01, actual->zoom * 1e-6);
+}
+
+bool MapCamera3d::constrainOrbitState(MapCameraOrbitState &state) {
+    std::lock_guard<std::recursive_mutex> lock(paramMutex);
+    const auto pitch = clampedOrbitPitch(state.pitchDegrees);
+    const auto [focus, boundedZoom] = getBoundsCorrectedCoords(state.focus, clampedOrbitZoom(state.zoom));
+    const bool changed = pitch != state.pitchDegrees || boundedZoom != state.zoom ||
+                         focus.x != state.focus.x || focus.y != state.focus.y;
+    state.focus = focus;
+    state.pitchDegrees = pitch;
+    state.zoom = boundedZoom;
+    return changed;
+}
+
+void MapCamera3d::adjustOrbitState(MapCameraOrbitState &state, double rotationDelta, double pitchDelta, double zoomScale) {
+    if (!std::isfinite(rotationDelta) || !std::isfinite(pitchDelta) || !std::isfinite(zoomScale) || zoomScale <= 0) return;
+    std::lock_guard<std::recursive_mutex> lock(paramMutex);
+    if (config.rotationEnabled)
+        state.rotationDegrees = std::remainder(state.rotationDegrees + rotationDelta, 360);
+    if (minPitchDegrees && maxPitchDegrees && *minPitchDegrees < *maxPitchDegrees)
+        state.pitchDegrees += pitchDelta;
+    state.zoom /= zoomScale;
+    constrainOrbitState(state);
+}
+
+bool MapCamera3d::applyOrbitState(MapCameraOrbitState &state, const std::string &owner, const MapCameraOrbitState &expected,
+                                  bool userInteraction) {
+    if (state.focus.systemIdentifier != 4326 ||
+        !std::isfinite(state.focus.x) || !std::isfinite(state.focus.y) || !std::isfinite(state.focus.z) ||
+        !std::isfinite(state.rotationDegrees) || !std::isfinite(state.pitchDegrees) || !std::isfinite(state.zoom)) return false;
     {
-        std::lock_guard<std::recursive_mutex> lock(animationMutex);
+        std::lock_guard<std::recursive_mutex> animationLock(animationMutex);
+        std::lock_guard<std::recursive_mutex> parameterLock(paramMutex);
+        if (!ownsOrbitState(expected.ownerKey, expected)) return false;
+        if (coordAnimation) { coordAnimation->cancel(); coordAnimation = nullptr; }
+        if (zoomAnimation) { zoomAnimation->cancel(); zoomAnimation = nullptr; }
+        if (rotationAnimation) { rotationAnimation->cancel(); rotationAnimation = nullptr; }
+        if (pitchAnimation) { pitchAnimation->cancel(); pitchAnimation = nullptr; }
+        if (verticalDisplacementAnimation) { verticalDisplacementAnimation->cancel(); verticalDisplacementAnimation = nullptr; }
+        constrainOrbitState(state);
+        cameraZoomConfig.key = owner;
+        cameraZoomConfig.allowUserInteraction = true;
+        cameraZoomConfig.rotationSpeed.reset();
+        cameraZoomConfig.pitchInterpolationValues = CameraInterpolation({CameraInterpolationValue(0, state.pitchDegrees)});
+        cameraZoomConfig.verticalDisplacementInterpolationValues = CameraInterpolation({CameraInterpolationValue(0, 0)});
+        focusPointPosition = state.focus;
+        angle = std::fmod(state.rotationDegrees + 360.0, 360.0);
+        inertia = std::nullopt;
+        updateZoom(state.zoom);
+        validVpMatrix = false;
+        state = {focusPointPosition, angle, cameraPitch, zoom, cameraZoomConfig.key};
+    }
+    notifyListeners(static_cast<ListenerType>(ListenerType::BOUNDS | ListenerType::ROTATION |
+        (userInteraction ? ListenerType::MAP_INTERACTION : 0)));
+    mapInterface->invalidate();
+    return true;
+}
+
+void MapCamera3d::restoreZoomLimitsPreservingView(double minZoom, double maxZoom) {
+    std::lock_guard<std::recursive_mutex> lock(paramMutex);
+    zoomMin = minZoom;
+    zoomMax = maxZoom;
+}
+
+void MapCamera3d::freeze(bool freeze) {
+    {
+        std::lock_guard<std::recursive_mutex> animationLock(animationMutex);
+        std::lock_guard<std::recursive_mutex> parameterLock(paramMutex);
+        cameraFrozen = freeze;
         if (coordAnimation)
             coordAnimation->cancel();
         if (zoomAnimation)
@@ -93,8 +187,8 @@ void MapCamera3d::freeze(bool freeze) {
             rotationAnimation->cancel();
         if (pitchAnimation)
             pitchAnimation->cancel();
+        inertia = std::nullopt;
     }
-    inertia = std::nullopt;
 }
 
 void MapCamera3d::moveToCenterPositionZoom(const ::Coord &centerPosition, double zoom, bool animated) {
@@ -282,6 +376,7 @@ void MapCamera3d::moveToBoundingBox(const RectCoord &boundingBox, float paddingP
         return getPoseCenterPosition(sizeViewport);
     }
 
+    std::lock_guard<std::recursive_mutex> lock(paramMutex);
     assert(focusPointPosition.systemIdentifier == 4326);
     return focusPointPosition;
 }
@@ -404,6 +499,7 @@ void MapCamera3d::setRotation(float angle, bool animated) {
         focusPointPosition.y = realCenter.y + rotatedDiff.y;
 
         this->angle = newAngle;
+        validVpMatrix = false;
         notifyListeners(ListenerType::ROTATION | ListenerType::BOUNDS);
         if (mapInterface) {
             mapInterface->invalidate();
@@ -522,13 +618,24 @@ std::vector<float> MapCamera3d::getVpMatrix() {
     return VectorHelper::clone(vpMatrix);
 }
 
+std::optional<MapCamera3d::RenderState> MapCamera3d::getRenderState() {
+    std::lock_guard<std::recursive_mutex> lock(matrixMutex);
+    if (!validVpMatrix || viewMatrix.size() != 16 || projectionMatrix.size() != 16 ||
+        vpMatrix.size() != 16 || !lastCameraPosition) {
+        return std::nullopt;
+    }
+    return RenderState{viewMatrix, projectionMatrix, vpMatrix, origin, *lastCameraPosition, lastScalingFactor,
+                       lastViewportSize};
+}
+
 void MapCamera3d::updateMatrices() {
     std::lock_guard<std::recursive_mutex> lock(paramMutex);
     computeMatrices(focusPointPosition, false);
 }
 
 std::optional<std::tuple<std::vector<double>, std::vector<double>, Vec3D>> MapCamera3d::computeMatrices(const Coord &focusCoord,
-                                                                                                        bool onlyReturnResult) {
+                                                                                                        bool onlyReturnResult,
+                                                                                                        bool storeClearanceZoom) {
     std::lock_guard<std::recursive_mutex> lock(paramMutex);
 
     std::vector<double> newViewMatrix(16, 0.0);
@@ -539,11 +646,17 @@ std::optional<std::tuple<std::vector<double>, std::vector<double>, Vec3D>> MapCa
     Vec2I sizeViewport = mapInterface->getRenderingContext()->getViewportSize();
 
     double fovy = 0.0;
+    double fovx = 0.0;
     double vpr = sizeViewport.y != 0 ? (double)sizeViewport.x / (double)sizeViewport.y : 1.0;
     const Vec3D focusSurface = cartesianFromCoord(Coord(CoordinateSystemIdentifiers::EPSG4326(), focusCoord.x, focusCoord.y, 0.0));
     Vec3D newOrigin = Vec3DHelper::normalize(focusSurface);
 
     if (cameraMode == ::MapCamera3dMode::POSE) {
+        if (clampPoseAltitudeToTerrain()) {
+            // Elevation data may only arrive after the pose was set; defer the listener
+            // notification to update(), as notifyListeners re-enters the matrix update.
+            eyeStateNotifyPending = true;
+        }
         const auto posePosition = poseCameraState.position;
         const auto cameraWorld = cartesianFromCoord(posePosition);
         newOrigin = Vec3DHelper::normalize(cartesianFromCoord(Coord(CoordinateSystemIdentifiers::EPSG4326(), posePosition.x, posePosition.y, 0.0)));
@@ -569,33 +682,32 @@ std::optional<std::tuple<std::vector<double>, std::vector<double>, Vec3D>> MapCa
         const auto center = eye + forward;
 
         fovy = poseCameraState.verticalFovDegrees;
-        const double nearPlane = std::max(0.000001, double(poseCameraState.nearPlaneMeters) / R);
-        const double farPlane = std::max(nearPlane * 1.01, double(poseCameraState.farPlaneMeters) / R);
-
-        MatrixD::perspectiveM(newProjectionMatrix, 0, fovy, vpr, nearPlane, farPlane);
+        fovx = fovy * vpr;
+        // Only optics here; depth is computed from the final world-space eye below.
+        MatrixD::perspectiveM(newProjectionMatrix, 0, fovy, vpr, 1.0, 2.0);
+        if (customProjectionMatrixEnabled && customProjectionMatrix.size() == 16) {
+            newProjectionMatrix = customProjectionMatrix;
+        }
         MatrixD::setLookAtM(newViewMatrix, 0, eye.x, eye.y, eye.z, center.x, center.y, center.z, up.x, up.y, up.z);
     } else {
         const double longitude = focusCoord.x;
         const double latitude = focusCoord.y;
-        const double focusPointAltitude = focusCoord.z;
+        const double focusPointAltitude = std::max(focusCoord.z, orbitFocusLiftMeters().value_or(focusCoord.z));
         double cameraDistance = getCameraDistance(sizeViewport, zoom);
-        double fovx = getCameraFieldOfView();
+        fovx = getCameraFieldOfView();
         const double minCameraDistance = 1.05;
-        if (cameraDistance < minCameraDistance) {
+        if (!orbitVerticalFieldOfView && depthRenderingOwners.empty() && cameraDistance < minCameraDistance) {
             double d = minCameraDistance * R;
             double pixelsPerMeter = this->screenDensityPpi / 0.0254;
             double w = (double)sizeViewport.x;
             fovx = atan2(zoom * w / pixelsPerMeter / 2.0, d) * 2.0 / M_PI * 180.0;
-
             cameraDistance = minCameraDistance;
         }
 
-        const double maxD = cameraDistance + 1.0;
-        const double minD = cameraDistance - 1.0;
-        fovy = fovx / vpr;
+        fovy = orbitVerticalFieldOfView ? *orbitVerticalFieldOfView : fovx / vpr;
 
         std::vector<double> basicProjectionMatrix(16, 0.0);
-        MatrixD::perspectiveM(basicProjectionMatrix, 0, fovy, vpr, minD, maxD);
+        MatrixD::perspectiveM(basicProjectionMatrix, 0, fovy, vpr, 1.0, 2.0);
 
         double paddingTopRel = paddingTop / sizeViewport.y;
         double paddingBottomRel = paddingBottom / sizeViewport.y;
@@ -627,12 +739,10 @@ std::optional<std::tuple<std::vector<double>, std::vector<double>, Vec3D>> MapCa
             newProjectionMatrix = customProjectionMatrix;
         }
 
-        if (customViewMatrixEnabled && customViewMatrix.size() == 16) {
-            newViewMatrix = customViewMatrix;
-        } else {
+        const auto buildViewMatrix = [&](double distance) {
             MatrixD::setIdentityM(newViewMatrix, 0);
 
-            MatrixD::translateM(newViewMatrix, 0, 0.0, 0, -cameraDistance);
+            MatrixD::translateM(newViewMatrix, 0, 0.0, 0, -distance);
             MatrixD::rotateM(newViewMatrix, 0, -cameraPitch, 1.0, 0.0, 0.0);
             MatrixD::rotateM(newViewMatrix, 0, -angle, 0.0, 0.0, 1.0);
 
@@ -640,10 +750,106 @@ std::optional<std::tuple<std::vector<double>, std::vector<double>, Vec3D>> MapCa
 
             MatrixD::rotateM(newViewMatrix, 0.0, latitude, 1.0, 0.0, 0.0);
             MatrixD::rotateM(newViewMatrix, 0.0, -longitude, 0.0, 1.0, 0.0);
-            MatrixD::rotateM(newViewMatrix, 0.0, -90, 0.0, 1.0, 0.0);
+            MatrixD::rotateM(newViewMatrix, 0.0, -90.0, 0.0, 1.0, 0.0);
             MatrixD::translateM(newViewMatrix, 0, x, y, z);
+        };
+
+        // How far (metres) the eye at the given distance lies below terrain + clearance;
+        // <= 0 when it is clear or there is nothing to check (high eye, missing terrain data).
+        const auto clearanceDeficitMeters = [&](double distance) {
+            buildViewMatrix(distance);
+            std::vector<double> checkInverseView(16, 0.0);
+            if (!MatrixD::invertM(checkInverseView, 0, newViewMatrix, 0)) {
+                return 0.0;
+            }
+            Vec4D eyeRelative4 = MatrixD::multiply(checkInverseView, Vec4D(0.0, 0.0, 0.0, 1.0));
+            Vec3D eyeRelative(eyeRelative4.x / eyeRelative4.w, eyeRelative4.y / eyeRelative4.w, eyeRelative4.z / eyeRelative4.w);
+            const Coord eyeGeographic = geographicFromCartesian(eyeRelative + newOrigin);
+            if (eyeGeographic.z >= terrainActivationAltitudeMeters) {
+                return 0.0;
+            }
+            const auto terrainElevation = terrainElevationMeters(eyeGeographic);
+            if (!terrainElevation) {
+                return 0.0;
+            }
+            return (*terrainElevation + minimumClearanceMeters) - eyeGeographic.z;
+        };
+
+        if (customViewMatrixEnabled && customViewMatrix.size() == 16) {
+            newViewMatrix = customViewMatrix;
+        } else if (terrainElevationProviders.empty()) {
+            buildViewMatrix(cameraDistance);
+        } else {
+            // Keep the eye above terrain + clearance by pushing it back along the view ray.
+            // The focus sits on the (smoothed) terrain under it, but a pitched view can still put
+            // higher terrain under the eye. The pushed-back eye must not depend on the requested
+            // distance: otherwise zooming in further moves the eye up and down and the map
+            // appears to zoom out again.
+            // Bracket the clearance crossing on the ray, then bisect it, so every distance
+            // below the crossing resolves to the same eye.
+            const double initialDeficit = clearanceDeficitMeters(cameraDistance);
+            if (initialDeficit > 0.0) {
+                constexpr double minimumVerticalRate = 0.02;
+                const double verticalRate = std::max(minimumVerticalRate, std::cos(cameraPitch * M_PI / 180.0));
+                double clearDistance = cameraDistance;
+                double blockedDistance = cameraDistance;
+                double step = (initialDeficit / verticalRate) / R;
+                bool bracketed = false;
+                for (int expansion = 0; expansion < 8; ++expansion) {
+                    clearDistance = blockedDistance + step;
+                    if (clearanceDeficitMeters(clearDistance) <= 0.0) {
+                        bracketed = true;
+                        break;
+                    }
+                    blockedDistance = clearDistance;
+                    step *= 2.0;
+                }
+                if (bracketed) {
+                    constexpr double toleranceMeters = 0.05;
+                    for (int iteration = 0; iteration < 24 && (clearDistance - blockedDistance) * R > toleranceMeters; ++iteration) {
+                        const double middle = 0.5 * (blockedDistance + clearDistance);
+                        if (clearanceDeficitMeters(middle) > 0.0) {
+                            blockedDistance = middle;
+                        } else {
+                            clearDistance = middle;
+                        }
+                    }
+                }
+                cameraDistance = clearDistance;
+                // Store the reachable zoom so style zoom, tile levels and gestures match the rendered eye.
+                // Only update() stores it: it refreshes the focus lift first, other callers may see a stale lift.
+                if (storeClearanceZoom && bracketed) {
+                    updateZoom(MapCameraOrbitMath::zoomForDistance(clearDistance * R, sizeViewport.x, screenDensityPpi,
+                                                                   getCameraFieldOfView()));
+                }
+            }
+            buildViewMatrix(cameraDistance);
         }
     }
+
+    std::vector<double> depthInverseView(16, 0.0);
+    gluInvertMatrix(newViewMatrix, depthInverseView);
+    const Vec4D depthEye = MatrixD::multiply(depthInverseView, Vec4D(0.0, 0.0, 0.0, 1.0));
+    const Vec3D cameraWorld = Vec3D(depthEye.x / depthEye.w, depthEye.y / depthEye.w, depthEye.z / depthEye.w) + newOrigin;
+    const Vec3D forward = Vec3DHelper::normalize(Vec3D(-depthInverseView[8], -depthInverseView[9], -depthInverseView[10]));
+    double minimumTerrain = CameraDepthRange::minimumTerrainMeters;
+    double maximumTerrain = CameraDepthRange::maximumTerrainMeters;
+    for (const auto &provider : terrainElevationProviders) {
+        if (!provider || !std::isfinite(provider->exaggeration)) {
+            continue;
+        }
+        const double exaggeratedMinimum = provider->exaggeration * CameraDepthRange::minimumTerrainMeters;
+        const double exaggeratedMaximum = provider->exaggeration * CameraDepthRange::maximumTerrainMeters;
+        minimumTerrain = std::min({minimumTerrain, exaggeratedMinimum, exaggeratedMaximum});
+        maximumTerrain = std::max({maximumTerrain, exaggeratedMinimum, exaggeratedMaximum});
+    }
+    const auto depthRange =
+        CameraDepthRange::forCamera(cameraWorld, forward, newProjectionMatrix, minimumTerrain, maximumTerrain);
+#ifdef __APPLE__
+    const bool logarithmicDepthEnabled = depthRange.applyToProjection(newProjectionMatrix, true);
+#else
+    const bool logarithmicDepthEnabled = depthRange.applyToProjection(newProjectionMatrix, false);
+#endif
 
     std::vector<double> newVpMatrix(16, 0.0);
     MatrixD::multiplyMM(newVpMatrix, 0, newProjectionMatrix, 0, newViewMatrix, 0);
@@ -652,6 +858,11 @@ std::optional<std::tuple<std::vector<double>, std::vector<double>, Vec3D>> MapCa
     gluInvertMatrix(newVpMatrix, newInverseMatrix);
 
     std::vector<float> newVpMatrixF = VectorHelper::convertToFloat(newVpMatrix);
+
+    if (onlyReturnResult) {
+        return std::tuple{newVpMatrix, newInverseMatrix, newOrigin};
+    }
+
     std::vector<float> newProjectionMatrixF = VectorHelper::convertToFloat(newProjectionMatrix);
     std::vector<float> newViewMatrixF = VectorHelper::convertToFloat(newViewMatrix);
 
@@ -659,27 +870,44 @@ std::optional<std::tuple<std::vector<double>, std::vector<double>, Vec3D>> MapCa
     gluInvertMatrix(newViewMatrix, newInverseViewMatrix);
     Vec4D cameraOriginVector = MatrixD::multiply(newInverseViewMatrix, Vec4D(0.0, 0.0, 0.0, 1.0));
     Vec3D newCameraPosition = Vec3D(cameraOriginVector.x / cameraOriginVector.w, cameraOriginVector.y / cameraOriginVector.w,
-                                    cameraOriginVector.z / cameraOriginVector.w);
+            cameraOriginVector.z / cameraOriginVector.w);
 
-    if (onlyReturnResult) {
-        return std::tuple{newVpMatrix, newInverseMatrix, newOrigin};
-    } else {
-        std::lock_guard<std::recursive_mutex> writeLock(matrixMutex);
-        lastVpRotation = angle;
-        lastVpZoom = zoom;
-        vpMatrix = newVpMatrixF;
-        vpMatrixD = newVpMatrix;
-        inverseVPMatrix = newInverseMatrix;
-        viewMatrix = newViewMatrixF;
-        projectionMatrix = newProjectionMatrixF;
-        verticalFov = fovy;
-        horizontalFov = fovy * vpr;
-        validVpMatrix = true;
-        origin = newOrigin;
-        lastScalingFactor = mapUnitsFromPixels(1.0);
-        lastCameraPosition = newCameraPosition;
-        return std::nullopt;
+    // Terrain data, the clearance and depth-policy changes move the eye or change the terrain
+    // under it without any camera input. The listeners (tile selection) last saw the published
+    // values; whenever the fresh ones drift from them, they learn about it on the next update,
+    // like the pose clamp. Nothing is pending before the first publication.
+    std::optional<double> newEyeTerrainMeters;
+    if ((cameraMode == ::MapCamera3dMode::ORBIT || cameraMode == ::MapCamera3dMode::POSE) && !terrainElevationProviders.empty()) {
+        newEyeTerrainMeters = terrainElevationMeters(geographicFromCartesian(newCameraPosition + newOrigin));
     }
+
+    std::lock_guard<std::recursive_mutex> writeLock(matrixMutex);
+    if (publishedCameraPosition) {
+        const bool eyeMoved = Vec3DHelper::distance(*publishedCameraPosition, newCameraPosition) > 1e-7;
+        const bool terrainChanged = publishedEyeTerrainMeters.has_value() != newEyeTerrainMeters.has_value() ||
+                                    (newEyeTerrainMeters && std::abs(*publishedEyeTerrainMeters - *newEyeTerrainMeters) > 1e-3);
+        if (eyeMoved || terrainChanged) {
+            eyeStateNotifyPending = true;
+        }
+    }
+    lastVpRotation = angle;
+    lastVpZoom = zoom;
+    vpMatrix = newVpMatrixF;
+    vpMatrixD = newVpMatrix;
+    inverseVPMatrix = newInverseMatrix;
+    viewMatrix = newViewMatrixF;
+    projectionMatrix = newProjectionMatrixF;
+    verticalFov = fovy;
+    horizontalFov = fovx;
+    validVpMatrix = true;
+    origin = newOrigin;
+    lastScalingFactor = mapUnitsFromPixels(1.0);
+    lastViewportSize = sizeViewport;
+    lastCameraPosition = newCameraPosition;
+    logarithmicDepthSettings = logarithmicDepthEnabled
+        ? depthRange.logarithmicDepthSettings()
+        : LogarithmicDepthSettings(false, 1.0, 2.0);
+    return std::nullopt;
 }
 
 Vec3D MapCamera3d::getOrigin() {
@@ -687,11 +915,51 @@ Vec3D MapCamera3d::getOrigin() {
     return origin;
 }
 
+LogarithmicDepthSettings MapCamera3d::getLogarithmicDepthSettings() {
+    std::lock_guard<std::recursive_mutex> lock(matrixMutex);
+    return logarithmicDepthSettings;
+}
+
 // Funktion zur Berechnung der Koeffizienten der projizierten Ellipse
 void MapCamera3d::computeEllipseCoefficients(std::vector<double> &coefficients) {
     std::vector<double> tmp = VectorHelper::clone(vpMatrixD);
     MatrixD::translateM(tmp, 0, -origin.x, -origin.y, -origin.z);
     gluInvertMatrix(tmp, coefficients);
+}
+
+bool MapCamera3d::computeSphereEffectCoefficients(std::vector<float> &coefficients) {
+    std::lock_guard<std::recursive_mutex> lock(matrixMutex);
+    if (!validVpMatrix || !lastCameraPosition) {
+        return false;
+    }
+
+    // Unproject in the local camera frame. Subtracting the world-space eye after
+    // converting an inverse VP to floats loses the ray at close orbit distances.
+    const auto &eye = *lastCameraPosition;
+    const std::array<double, 3> eyeLocal{eye.x, eye.y, eye.z};
+    const std::array<double, 3> eyeWorld{eye.x + origin.x, eye.y + origin.y, eye.z + origin.z};
+    std::array<double, 9> rays;
+    for (size_t column = 0; column < 3; ++column) {
+        const size_t source = (column == 2 ? 3 : column) * 4;
+        for (size_t row = 0; row < 3; ++row) {
+            rays[column * 3 + row] = inverseVPMatrix[source + row] - eyeLocal[row] * inverseVPMatrix[source + 3];
+        }
+    }
+    // One common scale preserves the off-axis projection and bounds the float inputs.
+    const double scale = std::hypot(rays[6], rays[7], rays[8]);
+    if (!std::isfinite(scale) || scale == 0.0) {
+        return false;
+    }
+    coefficients.assign(16, 0.0f);
+    for (size_t column = 0; column < 3; ++column) {
+        for (size_t row = 0; row < 3; ++row) {
+            coefficients[column * 4 + row] = static_cast<float>(rays[column * 3 + row] / scale);
+        }
+    }
+    for (size_t row = 0; row < 3; ++row) {
+        coefficients[12 + row] = static_cast<float>(eyeWorld[row]);
+    }
+    return true;
 }
 
 std::optional<std::vector<double>> MapCamera3d::getLastVpMatrixD() {
@@ -746,6 +1014,32 @@ std::optional<::Vec3D> MapCamera3d::getLastCameraPosition() {
 /** this method is called just before the update methods on all layers */
 void MapCamera3d::update() {
     inertiaStep();
+    if (cameraMode == ::MapCamera3dMode::POSE || cameraMode == ::MapCamera3dMode::ORBIT) {
+        // Pose and orbit tile selections size terrain tiles from the slopes of the loaded DEM tiles,
+        // so newly loaded DEM tiles must reach them without camera input.
+        bool hasTerrain = false;
+        {
+            std::lock_guard<std::recursive_mutex> lock(paramMutex);
+            hasTerrain = !terrainElevationProviders.empty();
+        }
+        const auto now = DateHelper::currentTimeMicros();
+        if (hasTerrain) {
+            const auto revision = terrainElevationRevision();
+            if (revision != notifiedPoseTerrainRevision) {
+                if (now - poseTerrainNotifyMicros >= 250000) {
+                    notifiedPoseTerrainRevision = revision;
+                    poseTerrainNotifyMicros = now;
+                    eyeStateNotifyPending = true;
+                } else if (auto map = this->mapInterface) {
+                    // Throttled: an idle map draws no further frame, so request one to pick the change up.
+                    map->invalidate();
+                }
+            }
+        }
+    }
+    if (eyeStateNotifyPending.exchange(false)) {
+        notifyListeners(ListenerType::BOUNDS);
+    }
     if (cameraMode == ::MapCamera3dMode::ORBIT && cameraZoomConfig.rotationSpeed) {
         std::lock_guard<std::recursive_mutex> lock(paramMutex);
         double speed = *(cameraZoomConfig.rotationSpeed);
@@ -774,7 +1068,16 @@ void MapCamera3d::update() {
             std::static_pointer_cast<AnimationInterface>(verticalDisplacementAnimation)->update();
         }
     }
-    updateMatrices();
+    updateOrbitFocusTerrain();
+    {
+        std::lock_guard<std::recursive_mutex> lock(paramMutex);
+        computeMatrices(focusPointPosition, false, true);
+    }
+    if (depthRenderingNotifyPending.exchange(false)) {
+        // Publish the new eye/FOV to tile selectors after the normal matrix update.
+        // Defer callbacks so attaching or updating a layer cannot reenter its setup.
+        notifyListeners(ListenerType::BOUNDS);
+    }
 }
 
 std::vector<float> MapCamera3d::getInvariantModelMatrix(const ::Coord &coordinate, bool scaleInvariant, bool rotationInvariant) {
@@ -878,6 +1181,20 @@ void MapCamera3d::notifyListeners(const int &listenerType) {
             focusPointPosition = cameraMode == ::MapCamera3dMode::POSE ? getPoseSurfacePosition()
                                                                 : this->focusPointPosition;
             focusPointAltitude = focusPointPosition.z;
+            std::optional<double> eyeTerrainMeters;
+            if ((cameraMode == ::MapCamera3dMode::ORBIT || cameraMode == ::MapCamera3dMode::POSE) &&
+                !terrainElevationProviders.empty() && lastCameraPosition) {
+                // Listeners measure the eye's real height above the terrain under it, which can
+                // differ from the orbit focus height or the pose surface position.
+                eyeTerrainMeters = terrainElevationMeters(geographicFromCartesian(*lastCameraPosition + origin));
+                if (eyeTerrainMeters) {
+                    focusPointAltitude = static_cast<float>(*eyeTerrainMeters);
+                }
+            }
+            // This publication is what a pending eye-state notification asked for.
+            publishedCameraPosition = lastCameraPosition;
+            publishedEyeTerrainMeters = eyeTerrainMeters;
+            eyeStateNotifyPending = false;
         }
 
         Vec2I sizeViewport = mapInterface->getRenderingContext()->getViewportSize();
@@ -888,11 +1205,10 @@ void MapCamera3d::notifyListeners(const int &listenerType) {
     std::lock_guard<std::recursive_mutex> lock(listenerMutex);
     for (auto listener : listeners) {
         if (listenerType & (ListenerType::BOUNDS)) {
-
-            std::vector<float> viewMatrixF = VectorHelper::clone(viewMatrix);
-            std::vector<float> projectionMatrixF = VectorHelper::clone(projectionMatrix);
-
-            listener->onCameraChange(viewMatrixF, projectionMatrixF, origin, verticalFov, horizontalFov, width, height,
+            // viewMatrix/projectionMatrix are already local copies taken under the matrix lock above,
+            // and onCameraChange takes them by const reference, so cloning them again per listener was
+            // two heap allocations per listener per notification for nothing.
+            listener->onCameraChange(viewMatrix, projectionMatrix, origin, verticalFov, horizontalFov, width, height,
                                      focusPointAltitude, focusPointPosition, getZoom());
         }
         if (listenerType & ListenerType::ROTATION) {
@@ -930,11 +1246,14 @@ void MapCamera3d::notifyTrackedCoordinates() {
 }
 
 bool MapCamera3d::onTouchDown(const ::Vec2F &posScreen) {
+    if (!cameraZoomConfig.allowUserInteraction)
+        return false;
     inertia = std::nullopt;
     if (cameraMode == ::MapCamera3dMode::POSE) {
         std::lock_guard<std::recursive_mutex> lock(paramMutex);
         lastOnTouchDownPoint = posScreen;
         initialTouchDownPoint = posScreen;
+        oneFingerTerrainAnchor = std::nullopt;
         return true;
     }
 
@@ -942,6 +1261,7 @@ bool MapCamera3d::onTouchDown(const ::Vec2F &posScreen) {
     if (pos.systemIdentifier == -1) {
         lastOnTouchDownPoint = std::nullopt;
         lastOnTouchDownCoord = std::nullopt;
+        oneFingerTerrainAnchor = std::nullopt;
         lastOnTouchDownFocusCoord = std::nullopt;
         lastOnTouchDownInverseVPMatrix.clear();
         return false;
@@ -953,13 +1273,18 @@ bool MapCamera3d::onTouchDown(const ::Vec2F &posScreen) {
 
         // auto northPole = screenPosFromCoord(Coord(CoordinateSystemIdentifiers::EPSG4326(), 0, 90, 0));
         // auto southPole = screenPosFromCoord(Coord(CoordinateSystemIdentifiers::EPSG4326(), 0, -90, 0));
-        lastOnTouchDownCoord = coordFromScreenPosition(posScreen);
-        reverseLongitudeRotation = std::abs(focusPointPosition.x - lastOnTouchDownCoord->x) > 90;
+        lastOnTouchDownCoord = pos;
+        // Freeze the actual terrain point until release, even if finer DEM tiles arrive.
+        oneFingerTerrainAnchor = terrainElevationProviders.empty() ? std::nullopt
+                                                                   : std::make_optional(gestureAnchorFromScreenPosition(posScreen));
+        reverseLongitudeRotation = std::abs(std::remainder(focusPointPosition.x - lastOnTouchDownCoord->x, 360.0)) > 90;
         return true;
     }
 }
 
 bool MapCamera3d::onMove(const Vec2F &deltaScreen, bool confirmed, bool doubleClick) {
+    if (!cameraZoomConfig.allowUserInteraction)
+        return false;
     if (!config.moveEnabled || cameraFrozen || (lastOnTouchDownPoint == std::nullopt) || !lastOnTouchDownCoord ||
         !lastOnTouchDownFocusCoord) {
         if (cameraMode != ::MapCamera3dMode::POSE) {
@@ -1024,6 +1349,35 @@ bool MapCamera3d::onMove(const Vec2F &deltaScreen, bool confirmed, bool doubleCl
     Vec2F newScreenPos = lastOnTouchDownPoint.value() + deltaScreen;
     lastOnTouchDownPoint = newScreenPos;
 
+    if (oneFingerTerrainAnchor && oneFingerTerrainAnchor->systemIdentifier != -1 &&
+        std::isfinite(oneFingerTerrainAnchor->z) && oneFingerTerrainAnchor->z != 0.0) {
+        std::lock_guard<std::recursive_mutex> lock(paramMutex);
+        const auto previousFocus = focusPointPosition;
+        anchorGestureAtScreenPosition(*oneFingerTerrainAnchor, newScreenPos);
+        const auto [adjustedPosition, adjustedZoom] = getBoundsCorrectedCoords(focusPointPosition, zoom);
+        focusPointPosition = adjustedPosition;
+        updateZoom(adjustedZoom);
+        updateMatrices();
+
+        const double dx = std::remainder(focusPointPosition.x - previousFocus.x, 360.0);
+        const double dy = focusPointPosition.y - previousFocus.y;
+        if (currentDragTimestamp == 0) {
+            currentDragTimestamp = DateHelper::currentTimeMicros();
+            currentDragVelocity = {0, 0};
+        } else {
+            const auto newTimestamp = DateHelper::currentTimeMicros();
+            const auto deltaMcs = std::max(newTimestamp - currentDragTimestamp, MapCameraInertia::minimumInertiaDeltaMicroSeconds);
+            const float averageFactor = currentDragVelocity.x == 0 && currentDragVelocity.y == 0 ? 1.0f : 0.5f;
+            currentDragVelocity.x = (1 - averageFactor) * currentDragVelocity.x + averageFactor * dx / (deltaMcs / 16000.0);
+            currentDragVelocity.y = (1 - averageFactor) * currentDragVelocity.y + averageFactor * dy / (deltaMcs / 16000.0);
+            currentDragTimestamp = newTimestamp;
+        }
+
+        notifyListeners(ListenerType::BOUNDS | ListenerType::MAP_INTERACTION);
+        mapInterface->invalidate();
+        return true;
+    }
+
     auto newTouchDownCoord = coordFromScreenPosition(newScreenPos);
 
     if (newTouchDownCoord.systemIdentifier == -1) {
@@ -1033,7 +1387,7 @@ bool MapCamera3d::onMove(const Vec2F &deltaScreen, bool confirmed, bool doubleCl
     std::lock_guard<std::recursive_mutex> lock(paramMutex);
 
     double dy = -(newTouchDownCoord.y - lastOnTouchDownCoord->y);
-    bool newReverseLongitudeRotation = std::abs(focusPointPosition.x - newTouchDownCoord.x) > 90;
+    bool newReverseLongitudeRotation = std::abs(std::remainder(focusPointPosition.x - newTouchDownCoord.x, 360.0)) > 90;
     if (!newReverseLongitudeRotation && reverseLongitudeRotation) {
         lastOnTouchDownCoord = newTouchDownCoord;
         reverseLongitudeRotation = false;
@@ -1042,29 +1396,38 @@ bool MapCamera3d::onMove(const Vec2F &deltaScreen, bool confirmed, bool doubleCl
         dy *= -1;
     }
 
-    focusPointPosition.y = focusPointPosition.y + dy;
-    focusPointPosition.y = std::clamp(focusPointPosition.y, -90.0, 90.0);
+    Coord newFocusPointPosition = focusPointPosition;
+    newFocusPointPosition.y = std::clamp(newFocusPointPosition.y + dy, -90.0, 90.0);
+    newFocusPointPosition = std::get<0>(getBoundsCorrectedCoords(newFocusPointPosition, zoom));
 
-    computeMatrices(focusPointPosition, false);
+    const auto temporaryMatrices = computeMatrices(newFocusPointPosition, true);
+    if (!temporaryMatrices) {
+        return false;
+    }
 
-    newTouchDownCoord = coordFromScreenPosition(newScreenPos);
-    double dx = -(newTouchDownCoord.x - lastOnTouchDownCoord->x);
+    const auto &temporaryInverseVpMatrix = std::get<1>(*temporaryMatrices);
+    const auto &temporaryOrigin = std::get<2>(*temporaryMatrices);
+    newTouchDownCoord = coordFromScreenPosition(temporaryInverseVpMatrix, newScreenPos, temporaryOrigin);
+    double dx = std::remainder(lastOnTouchDownCoord->x - newTouchDownCoord.x, 360.0);
 
     double tx = lastOnTouchDownPoint->x - initialTouchDownPoint->x;
     double ty = lastOnTouchDownPoint->y - initialTouchDownPoint->y;
-    if (std::abs(focusPointPosition.y - 90) < 1.0 && -ty > std::abs(tx)) {
+    if (std::abs(newFocusPointPosition.y - 90) < 1.0 && -ty > std::abs(tx)) {
         dx = 0;
         lastOnTouchDownCoord = newTouchDownCoord;
-    } else if (std::abs(focusPointPosition.y - 90) < 1.0 && ty > std::abs(tx)) {
+    } else if (std::abs(newFocusPointPosition.y - 90) < 1.0 && ty > std::abs(tx)) {
         dx = 0;
         lastOnTouchDownCoord = newTouchDownCoord;
     }
 
-    focusPointPosition.x = focusPointPosition.x + dx;
-
-    focusPointPosition.x = std::fmod((focusPointPosition.x + 180 + 360), 360.0) - 180;
-
-    clampCenterToPaddingCorrectedBounds();
+    newFocusPointPosition.x = std::fmod(newFocusPointPosition.x + dx + 540.0, 360.0) - 180.0;
+    const auto [adjustedPosition, adjustedZoom] = getBoundsCorrectedCoords(newFocusPointPosition, zoom);
+    {
+        std::lock_guard<std::recursive_mutex> matrixLock(matrixMutex);
+        focusPointPosition = adjustedPosition;
+        zoom = adjustedZoom;
+        computeMatrices(focusPointPosition, false);
+    }
 
     if (currentDragTimestamp == 0) {
         currentDragTimestamp = DateHelper::currentTimeMicros();
@@ -1089,14 +1452,14 @@ bool MapCamera3d::onMove(const Vec2F &deltaScreen, bool confirmed, bool doubleCl
 }
 
 bool MapCamera3d::onMoveComplete() {
-    if (cameraFrozen)
+    if (!cameraZoomConfig.allowUserInteraction || cameraFrozen)
         return false;
     setupInertia();
     return true;
 }
 
 bool MapCamera3d::onOneFingerDoubleClickMoveComplete() {
-    if (cameraFrozen)
+    if (!cameraZoomConfig.allowUserInteraction || cameraFrozen)
         return false;
 
     return true;
@@ -1140,8 +1503,14 @@ void MapCamera3d::inertiaStep() {
     float yDiffMap = (inertia->velocity.y) * factor * deltaPrev;
     inertia->timestampUpdate = now;
 
+    double longitude = focusPointPosition.x + xDiffMap;
+    if (bounds.topLeft.x == mapCoordinateSystem.bounds.topLeft.x &&
+        bounds.bottomRight.x == mapCoordinateSystem.bounds.bottomRight.x) {
+        longitude = std::remainder(longitude, 360.0);
+    }
+
     const auto [adjustedPosition, adjustedZoom] =
-        getBoundsCorrectedCoords(Coord(focusPointPosition.systemIdentifier, focusPointPosition.x + xDiffMap,
+        getBoundsCorrectedCoords(Coord(focusPointPosition.systemIdentifier, longitude,
                                        focusPointPosition.y + yDiffMap, focusPointPosition.z),
                                  zoom);
 
@@ -1155,7 +1524,7 @@ void MapCamera3d::inertiaStep() {
 }
 
 bool MapCamera3d::onDoubleClick(const ::Vec2F &posScreen) {
-    if (!config.doubleClickZoomEnabled || cameraFrozen) {
+    if (!cameraZoomConfig.allowUserInteraction || !config.doubleClickZoomEnabled || cameraFrozen) {
         return false;
     }
 
@@ -1214,7 +1583,7 @@ bool MapCamera3d::onDoubleClick(const ::Vec2F &posScreen) {
 }
 
 bool MapCamera3d::onTwoFingerClick(const ::Vec2F &posScreen1, const ::Vec2F &posScreen2) {
-    if (!config.doubleClickZoomEnabled || cameraFrozen)
+    if (!cameraZoomConfig.allowUserInteraction || !config.doubleClickZoomEnabled || cameraFrozen)
         return false;
 
     if (cameraMode == ::MapCamera3dMode::POSE) {
@@ -1271,13 +1640,21 @@ void MapCamera3d::clearTouch() {
     rotationPossible = true;
     tempAngle = angle;
     startZoom = 0;
+    lastTwoFingerScreenCenter = std::nullopt;
     lastOnTouchDownPoint = std::nullopt;
     lastOnTouchDownCoord = std::nullopt;
+    oneFingerTerrainAnchor = std::nullopt;
 }
 
 bool MapCamera3d::onTwoFingerMove(const std::vector<::Vec2F> &posScreenOld, const std::vector<::Vec2F> &posScreenNew) {
-    if (!config.twoFingerZoomEnabled || cameraFrozen)
+    if (!cameraZoomConfig.allowUserInteraction || !config.twoFingerZoomEnabled || cameraFrozen)
         return false;
+
+    if (posScreenOld.size() < 2 || posScreenNew.size() < 2 ||
+        Vec2FHelper::distance(posScreenOld[0], posScreenOld[1]) == 0.0f ||
+        Vec2FHelper::distance(posScreenNew[0], posScreenNew[1]) == 0.0f) {
+        return false;
+    }
 
     if (cameraMode == ::MapCamera3dMode::POSE) {
         if (posScreenOld.size() >= 2) {
@@ -1290,9 +1667,10 @@ bool MapCamera3d::onTwoFingerMove(const std::vector<::Vec2F> &posScreenOld, cons
         return false;
     }
 
+    std::lock_guard<std::recursive_mutex> lock(paramMutex);
     inertia = std::nullopt;
 
-    if (posScreenOld.size() >= 2) {
+    if (posScreenOld.size() >= 2 && posScreenNew.size() >= 2) {
 
         double scaleFactor =
             Vec2FHelper::distance(posScreenNew[0], posScreenNew[1]) / Vec2FHelper::distance(posScreenOld[0], posScreenOld[1]);
@@ -1305,7 +1683,8 @@ bool MapCamera3d::onTwoFingerMove(const std::vector<::Vec2F> &posScreenOld, cons
             // Compute initial middle-point
             // Coordinate at middle-point of fingers should stay at middle-point during zoom gesture
             auto screenCenterOld = (posScreenOld[0] + posScreenOld[1]) / 2.0;
-            lastOnTouchDownCoord = coordFromScreenPosition(screenCenterOld);
+            updateMatrices();
+            lastOnTouchDownCoord = gestureAnchorFromScreenPosition(screenCenterOld);
         }
         if (newZoom > startZoom * ROTATION_LOCKING_FACTOR || newZoom < startZoom / ROTATION_LOCKING_FACTOR) {
             rotationPossible = false;
@@ -1314,23 +1693,36 @@ bool MapCamera3d::onTwoFingerMove(const std::vector<::Vec2F> &posScreenOld, cons
         // Set new zoom
         updateZoom(newZoom);
 
+        auto listenerType = ListenerType::BOUNDS | ListenerType::MAP_INTERACTION;
+        if (config.rotationEnabled) {
+            const double oldAngle = std::atan2(posScreenOld[0].x - posScreenOld[1].x, posScreenOld[0].y - posScreenOld[1].y);
+            const double newAngle = std::atan2(posScreenNew[0].x - posScreenNew[1].x, posScreenNew[0].y - posScreenNew[1].y);
+            const double deltaAngle = (oldAngle - newAngle) * 180.0 / M_PI;
+            if (isRotationThresholdReached) {
+                angle = std::fmod(angle + deltaAngle + 360.0, 360.0);
+                listenerType |= ListenerType::ROTATION;
+            } else {
+                tempAngle = std::fmod(tempAngle + deltaAngle + 360.0, 360.0);
+                const double diff = std::abs(std::remainder(tempAngle - angle, 360.0));
+                if (diff >= ROTATION_THRESHOLD && rotationPossible) {
+                    isRotationThresholdReached = true;
+                }
+            }
+        }
+
+        // Apply rotation before the geographic midpoint correction below, so the
+        // same anchor is preserved for rotation, pinch zoom and two-finger panning.
         // Force update of matrices for coordFromScreenPosition-call, ...
         updateMatrices();
 
         // ..., then find coordinate, that would be below middle-point
         auto screenCenterNew = (posScreenNew[0] + posScreenNew[1]) / 2.0;
-        auto newTouchDownCoord = coordFromScreenPosition(screenCenterNew);
-
-        // Rotate globe to keep initial coordinate at middle-point
-        if (lastOnTouchDownCoord && lastOnTouchDownCoord->systemIdentifier != -1 && newTouchDownCoord.systemIdentifier != -1) {
-            double dx = -(newTouchDownCoord.x - lastOnTouchDownCoord->x);
-            double dy = -(newTouchDownCoord.y - lastOnTouchDownCoord->y);
-
-            focusPointPosition.x = focusPointPosition.x + dx;
-            focusPointPosition.y = focusPointPosition.y + dy;
-
-            focusPointPosition.x = std::fmod((focusPointPosition.x + 180 + 360), 360.0) - 180;
-            focusPointPosition.y = std::clamp(focusPointPosition.y, -90.0, 90.0);
+        lastTwoFingerScreenCenter = screenCenterNew;
+        if (lastOnTouchDownCoord && lastOnTouchDownCoord->systemIdentifier != -1) {
+            const auto previousFocus = focusPointPosition;
+            anchorGestureAtScreenPosition(*lastOnTouchDownCoord, screenCenterNew);
+            const double dx = std::remainder(focusPointPosition.x - previousFocus.x, 360.0);
+            const double dy = focusPointPosition.y - previousFocus.y;
 
             if (currentDragTimestamp == 0) {
                 currentDragTimestamp = DateHelper::currentTimeMicros();
@@ -1350,7 +1742,7 @@ bool MapCamera3d::onTwoFingerMove(const std::vector<::Vec2F> &posScreenOld, cons
         focusPointPosition = adjPosition;
         updateZoom(adjZoom);
 
-        auto listenerType = ListenerType::BOUNDS | ListenerType::MAP_INTERACTION;
+        updateMatrices();
         notifyListeners(listenerType);
         auto mapInterface = this->mapInterface;
         if (mapInterface) {
@@ -1361,7 +1753,7 @@ bool MapCamera3d::onTwoFingerMove(const std::vector<::Vec2F> &posScreenOld, cons
 }
 
 bool MapCamera3d::onTwoFingerMoveComplete() {
-    if (cameraMode == ::MapCamera3dMode::POSE) {
+    if (!cameraZoomConfig.allowUserInteraction || cameraMode == ::MapCamera3dMode::POSE) {
         return false;
     }
 
@@ -1404,7 +1796,7 @@ bool MapCamera3d::onTwoFingerMoveComplete() {
 }
 
 bool MapCamera3d::onScroll(const ::Vec2F &posScreen, float zoomFactor) {
-    if (cameraFrozen) {
+    if (!cameraZoomConfig.allowUserInteraction || cameraFrozen) {
         return false;
     }
 
@@ -1435,7 +1827,7 @@ bool MapCamera3d::onScroll(const ::Vec2F &posScreen, float zoomFactor) {
     updateZoom(newZoom);
     updateMatrices();
 
-    double dx = (oldCenterCoord.x - targetCenterCoord.x) * (scaleFactor - 1);
+    double dx = std::remainder(oldCenterCoord.x - targetCenterCoord.x, 360.0) * (scaleFactor - 1);
     double dy = (oldCenterCoord.y - targetCenterCoord.y) * (scaleFactor - 1);
 
     focusPointPosition.x = focusPointPosition.x + dx;
@@ -1478,11 +1870,13 @@ Coord MapCamera3d::coordFromScreenPosition(const std::vector<double> &inverseVPM
                                            const Vec3D &origin, double sphereRadius) {
     auto viewport = mapInterface->getRenderingContext()->getViewportSize();
 
+    // Two interior clip depths define the same picking ray in Metal and OpenGL.
+    // Sampling z=1 can produce w=0 when the conservative float far plane is infinite.
     auto worldPosFrontVec =
-        Vec4D(((double)posScreen.x / (double)viewport.x * 2.0 - 1), -((double)posScreen.y / (double)viewport.y * 2.0 - 1), -1, 1);
+        Vec4D(((double)posScreen.x / (double)viewport.x * 2.0 - 1), -((double)posScreen.y / (double)viewport.y * 2.0 - 1), 0, 1);
 
     auto worldPosBackVec =
-        Vec4D(((double)posScreen.x / (double)viewport.x * 2.0 - 1), -((double)posScreen.y / (double)viewport.y * 2.0 - 1), 1, 1);
+        Vec4D(((double)posScreen.x / (double)viewport.x * 2.0 - 1), -((double)posScreen.y / (double)viewport.y * 2.0 - 1), 0.5, 1);
 
     const double rx = origin.x;
     const double ry = origin.y;
@@ -1506,7 +1900,7 @@ Coord MapCamera3d::coordFromScreenPosition(const std::vector<double> &inverseVPM
         if (longitude < -180) {
             longitude += 360;
         }
-        double latitude = std::asin(point.y) * 180 / M_PI;
+        double latitude = std::asin(point.y / sphereRadius) * 180 / M_PI;
         assert(!std::isnan(latitude) && !std::isnan(longitude));
         return Coord(CoordinateSystemIdentifiers::EPSG4326(), longitude, latitude, (sphereRadius - 1.0) * 6378137.0);
     } else {
@@ -1514,11 +1908,237 @@ Coord MapCamera3d::coordFromScreenPosition(const std::vector<double> &inverseVPM
     }
 }
 
+Coord MapCamera3d::gestureAnchorFromScreenPosition(const Vec2F &screenPosition) {
+    // Gestures cannot hold an anchor above the eye, so only search down to the ray's lowest point.
+    const auto hit = terrainFromScreenPosition(screenPosition, false);
+    return hit ? *hit : coordFromScreenPosition(screenPosition);
+}
+
+std::optional<Coord> MapCamera3d::terrainFromScreenPosition(const Vec2F &screenPosition, bool includeAboveEye) {
+    // Snapshot the camera, since the render thread may update it during the search.
+    Vec2I viewport(0, 0);
+    std::vector<double> inverseVP;
+    std::optional<Vec3D> eye;
+    std::optional<Vec3D> renderOrigin;
+    double exaggeration = 1.0;
+    {
+        std::scoped_lock<std::recursive_mutex, std::recursive_mutex> lock(matrixMutex, paramMutex);
+        viewport = lastViewportSize;
+        const auto liveViewport = mapInterface->getRenderingContext()->getViewportSize();
+        // A resize can update the viewport before the camera rebuilds the projection.
+        if (!validVpMatrix || terrainElevationProviders.empty() || !lastCameraPosition ||
+            viewport.x <= 0 || viewport.y <= 0 || viewport.x != liveViewport.x || viewport.y != liveViewport.y) {
+            return std::nullopt;
+        }
+        inverseVP = inverseVPMatrix;
+        eye = lastCameraPosition;
+        renderOrigin = origin;
+        for (const auto &provider : terrainElevationProviders) {
+            exaggeration = std::max(exaggeration, std::abs(provider->exaggeration));
+        }
+    }
+
+    const double x = 2.0 * screenPosition.x / viewport.x - 1.0;
+    const double y = 1.0 - 2.0 * screenPosition.y / viewport.y;
+    const auto front = MatrixD::multiply(inverseVP, Vec4D(x, y, 0.0, 1.0));
+    const auto back = MatrixD::multiply(inverseVP, Vec4D(x, y, 0.5, 1.0));
+    const Vec3D frontPoint(front.x / front.w, front.y / front.w, front.z / front.w);
+    const Vec3D backPoint(back.x / back.w, back.y / back.w, back.z / back.w);
+    const auto direction = Vec3DHelper::normalize(backPoint - frontPoint);
+    // Interior clip samples can lie below terrain. Move back to the eye along the
+    // ray, preserving the screen offset of parallel rays in custom projections.
+    const Vec3D start = frontPoint + direction * Vec3DHelper::dotProduct(*eye - frontPoint, direction) + *renderOrigin;
+    const double along = Vec3DHelper::dotProduct(start, direction);
+    const double startSquared = Vec3DHelper::dotProduct(start, start);
+    constexpr double R = 6378137.0;
+
+    // Bound the search to Earth's terrain shell (including ocean trenches), respecting
+    // exaggeration. No texture readback or tile loading is triggered by picking.
+    const double outerRadius = 1.0 + 10000.0 * exaggeration / R;
+    const double innerRadius = 1.0 - 12000.0 * exaggeration / R;
+    const double outerDiscriminant = along * along - startSquared + outerRadius * outerRadius;
+    if (outerDiscriminant <= 0.0) {
+        return std::nullopt; // Sky.
+    }
+    const double from = std::max(0.0, -along - std::sqrt(outerDiscriminant));
+    const double innerDiscriminant = along * along - startSquared + innerRadius * innerRadius;
+    // Distance at which the ray enters the inner sphere; negative if that is behind the eye.
+    const double innerEntry = innerDiscriminant > 0.0 ? -along - std::sqrt(innerDiscriminant) : -1.0;
+    double to;
+    if (innerEntry > 0.0) {
+        to = innerEntry;
+    } else if (includeAboveEye) {
+        to = -along + std::sqrt(outerDiscriminant); // Where the ray leaves the terrain shell.
+    } else {
+        to = -along; // The ray's lowest point.
+    }
+    if (!(to > from)) { // Also rejects NaN.
+        return std::nullopt;
+    }
+
+    const auto clearance = [&](double distance) -> std::optional<double> {
+        const auto point = geographicFromCartesian(start + direction * distance);
+        const auto height = terrainElevationMeters(point);
+        if (!height || !std::isfinite(*height)) {
+            return std::nullopt;
+        }
+        return point.z - *height;
+    };
+    double previousDistance = from;
+    auto previousClearance = clearance(from);
+    std::optional<double> beforePreviousClearance;
+    double beforePreviousDistance = from;
+    // Keep near-camera steps small enough to hit narrow summits. Grow the step
+    // with distance so distant rays remain bounded.
+    for (int step = 0; step < 2048 && previousDistance < to; ++step) {
+        const double metresFromShell = (previousDistance - from) * R;
+        const double stepMetres = std::clamp(metresFromShell * 0.01, 1.0, 500.0);
+        const double distance = std::min(to, previousDistance + stepMetres / R);
+        const auto currentClearance = clearance(distance);
+        if (previousClearance && currentClearance && *previousClearance >= 0.0 && *currentClearance <= 0.0) {
+            double low = previousDistance;
+            double high = distance;
+            for (int iteration = 0; iteration < 16; ++iteration) {
+                const double middle = (low + high) * 0.5;
+                const auto value = clearance(middle);
+                if (!value) {
+                    return std::nullopt;
+                }
+                if (*value > 0.0) {
+                    low = middle;
+                } else {
+                    high = middle;
+                }
+            }
+            return geographicFromCartesian(start + direction * ((low + high) * 0.5));
+        }
+        // A summit silhouette can touch the ray without crossing it. Refine a
+        // local clearance minimum before searching farther terrain behind it.
+        if (beforePreviousClearance && previousClearance && currentClearance &&
+            *previousClearance < *beforePreviousClearance && *previousClearance <= *currentClearance &&
+            *previousClearance < 25.0) {
+            double low = beforePreviousDistance;
+            double high = distance;
+            bool covered = true;
+            for (int iteration = 0; iteration < 24; ++iteration) {
+                const double left = low + (high - low) / 3.0;
+                const double right = high - (high - low) / 3.0;
+                const auto leftClearance = clearance(left);
+                const auto rightClearance = clearance(right);
+                if (!leftClearance || !rightClearance) {
+                    covered = false;
+                    break;
+                }
+                if (*leftClearance < *rightClearance) high = right;
+                else low = left;
+            }
+            if (covered) {
+                const double closest = (low + high) * 0.5;
+                const auto closestClearance = clearance(closest);
+                if (closestClearance && std::abs(*closestClearance) < 0.1) {
+                    return geographicFromCartesian(start + direction * closest);
+                }
+            }
+        }
+        beforePreviousDistance = previousDistance;
+        beforePreviousClearance = previousClearance;
+        previousDistance = distance;
+        previousClearance = currentClearance;
+    }
+    return std::nullopt;
+}
+
+void MapCamera3d::anchorGestureAtScreenPosition(const Coord &anchor, const Vec2F &screenPosition) {
+    auto bestFocus = focusPointPosition;
+    double bestError = std::numeric_limits<double>::infinity();
+    const double radius = 1.0 + anchor.z / 6378137.0;
+    for (int iteration = 0; iteration < 8; ++iteration) {
+        const auto projected = screenPosFromCoord(anchor);
+        const double error = std::hypot(projected.x - screenPosition.x, projected.y - screenPosition.y);
+        if (!std::isfinite(error) || error >= bestError) {
+            break;
+        }
+        bestFocus = focusPointPosition;
+        bestError = error;
+        if (error < 0.25) {
+            break;
+        }
+        // Intersect at the frozen anchor's altitude, not at sea level. Repeating
+        // the correction removes the perspective error of a single lon/lat offset.
+        const auto hit = coordFromScreenPosition(inverseVPMatrix, screenPosition, origin, radius);
+        if (hit.systemIdentifier == -1) {
+            break;
+        }
+        focusPointPosition.x = std::remainder(focusPointPosition.x + std::remainder(anchor.x - hit.x, 360.0), 360.0);
+        focusPointPosition.y = std::clamp(focusPointPosition.y + anchor.y - hit.y, -90.0, 90.0);
+        updateMatrices();
+    }
+    focusPointPosition = bestFocus;
+}
+
 Vec3D MapCamera3d::cartesianFromCoord(const Coord &coord) const {
     Coord renderCoord = conversionHelper->convertToRenderSystem(coord);
     return {(renderCoord.z * sin(renderCoord.y) * cos(renderCoord.x)),
             (renderCoord.z * cos(renderCoord.y)),
             (-renderCoord.z * sin(renderCoord.y) * sin(renderCoord.x))};
+}
+
+Coord MapCamera3d::geographicFromCartesian(const Vec3D &absoluteCartesian) {
+    constexpr double R = 6378137.0;
+    const double length = Vec3DHelper::length(absoluteCartesian);
+    const double latitude = std::asin(std::max(-1.0, std::min(1.0, absoluteCartesian.y / length))) * 180.0 / M_PI;
+    double longitude = std::atan2(absoluteCartesian.x, absoluteCartesian.z) * 180.0 / M_PI - 90.0;
+    if (longitude < -180.0) {
+        longitude += 360.0;
+    }
+    const double altitudeMeters = (length - 1.0) * R;
+    return Coord(CoordinateSystemIdentifiers::EPSG4326(), longitude, latitude, altitudeMeters);
+}
+
+std::optional<double> MapCamera3d::terrainElevationMeters(const Coord &geoPos) const {
+    std::lock_guard<std::recursive_mutex> lock(paramMutex);
+    for (auto provider = terrainElevationProviders.rbegin(); provider != terrainElevationProviders.rend(); ++provider) {
+        // A newer tile can have a GPU texture without a CPU grid. Sample the
+        // highest-resolution grid that is actually ready, including a parent tile.
+        const auto elevations = (*provider)->sampleElevations({geoPos});
+        if (!elevations.empty() && std::isfinite(elevations.front())) {
+            return elevations.front();
+        }
+    }
+    return std::nullopt;
+}
+
+uint64_t MapCamera3d::terrainElevationDatasetRevision() {
+    std::lock_guard<std::recursive_mutex> lock(paramMutex);
+    return terrainElevationProvidersRevision;
+}
+
+uint64_t MapCamera3d::terrainElevationRevision() {
+    std::lock_guard<std::recursive_mutex> lock(paramMutex);
+    uint64_t revision = terrainElevationProvidersRevision;
+    for (const auto &provider : terrainElevationProviders) {
+        revision ^= provider->getRevision() + 0x9e3779b97f4a7c15ULL + (revision << 6) + (revision >> 2);
+    }
+    return revision;
+}
+
+std::shared_ptr<TerrainElevationReader> MapCamera3d::terrainElevationReader() const {
+    std::vector<std::shared_ptr<Tiled2dMapElevationProvider>> providers;
+    {
+        std::lock_guard<std::recursive_mutex> lock(paramMutex);
+        providers.assign(terrainElevationProviders.rbegin(), terrainElevationProviders.rend());
+    }
+    return makeTerrainElevationReader(providers);
+}
+
+std::vector<ElevationTileReference> MapCamera3d::terrainElevationTiles() const {
+    std::lock_guard<std::recursive_mutex> lock(paramMutex);
+    std::vector<ElevationTileReference> result;
+    for (auto provider = terrainElevationProviders.rbegin(); provider != terrainElevationProviders.rend(); ++provider) {
+        auto tiles = (*provider)->getElevationTiles();
+        result.insert(result.end(), tiles.begin(), tiles.end());
+    }
+    return result;
 }
 
 Vec3D MapCamera3d::rotateVectorAroundAxis(const Vec3D &vector, const Vec3D &axis, double degrees) const {
@@ -1573,7 +2193,24 @@ double MapCamera3d::getPoseDerivedZoom(const Vec2I &sizeViewport) {
     const auto centerCoord = getPoseCenterPosition(sizeViewport);
     const auto cameraWorld = cartesianFromCoord(poseCameraState.position);
     const auto centerWorld = cartesianFromCoord(centerCoord);
-    const auto distanceMeters = std::max(1.0, Vec3DHelper::length(cameraWorld - centerWorld) * 6378137.0);
+    const auto centerDistanceMeters = std::max(1.0, Vec3DHelper::length(cameraWorld - centerWorld) * 6378137.0);
+    // The center ray intersects the sea-level sphere (or misses it near the horizon).
+    // Its distance is not a useful ground scale for a pose just above elevated terrain:
+    // vector styles and tile levels would suddenly drop when the view turns horizontal.
+    double terrainHeightMeters;
+    {
+        std::lock_guard<std::recursive_mutex> lock(paramMutex);
+        const auto revision = terrainElevationRevision();
+        if (!poseZoomElevationPosition || poseZoomElevationPosition->x != poseCameraState.position.x ||
+            poseZoomElevationPosition->y != poseCameraState.position.y || poseZoomElevationRevision != revision) {
+            poseZoomElevationMeters = terrainElevationMeters(poseCameraState.position).value_or(0.0);
+            poseZoomElevationPosition = poseCameraState.position;
+            poseZoomElevationRevision = revision;
+        }
+        terrainHeightMeters = poseZoomElevationMeters;
+    }
+    const auto groundClearanceMeters = std::max(1.0, poseCameraState.position.z - terrainHeightMeters);
+    const auto distanceMeters = std::min(centerDistanceMeters, 2.0 * groundClearanceMeters);
     const auto aspect = std::max(0.1, double(sizeViewport.x) / double(sizeViewport.y));
     const auto verticalFovRadians = double(poseCameraState.verticalFovDegrees) * M_PI / 180.0;
     const auto horizontalFovRadians = 2.0 * std::atan(std::tan(verticalFovRadians / 2.0) * aspect);
@@ -1981,6 +2618,10 @@ std::shared_ptr<MapCamera3dInterface> MapCamera3d::asMapCamera3d() { return shar
 void MapCamera3d::setCameraMode(::MapCamera3dMode mode) {
     {
         std::lock_guard<std::recursive_mutex> lock(paramMutex);
+        if (mode != ::MapCamera3dMode::POSE && customProjectionMatrixIsPoseScoped) {
+            customProjectionMatrixEnabled = false;
+            customProjectionMatrixIsPoseScoped = false;
+        }
         cameraMode = mode;
         validVpMatrix = false;
     }
@@ -1994,8 +2635,21 @@ void MapCamera3d::setCameraMode(::MapCamera3dMode mode) {
 
 bool MapCamera3d::isPoseCameraActive() { return cameraMode == ::MapCamera3dMode::POSE; }
 
-void MapCamera3d::setPoseCamera(const ::Coord &position, float yawDegrees, float pitchDegrees, float rollDegrees, float verticalFovDegrees,
-                                float nearPlaneMeters, float farPlaneMeters) {
+void MapCamera3d::setPoseCamera(const ::Coord &position, float yawDegrees, float pitchDegrees, float rollDegrees,
+                                float verticalFovDegrees) {
+    setPoseCameraState(position, yawDegrees, pitchDegrees, rollDegrees, verticalFovDegrees, nullptr);
+}
+
+void MapCamera3d::setPoseCameraWithProjection(const ::Coord &position, float yawDegrees, float pitchDegrees, float rollDegrees,
+                                              float verticalFovDegrees, const std::vector<float> &projectionMatrix) {
+    if (projectionMatrix.size() != 16) {
+        return;
+    }
+    setPoseCameraState(position, yawDegrees, pitchDegrees, rollDegrees, verticalFovDegrees, &projectionMatrix);
+}
+
+void MapCamera3d::setPoseCameraState(const ::Coord &position, float yawDegrees, float pitchDegrees, float rollDegrees,
+                                     float verticalFovDegrees, const std::vector<float> *projectionMatrix) {
     {
         std::lock_guard<std::recursive_mutex> lock(paramMutex);
         poseCameraState.position = conversionHelper->convert(CoordinateSystemIdentifiers::EPSG4326(), position);
@@ -2003,12 +2657,15 @@ void MapCamera3d::setPoseCamera(const ::Coord &position, float yawDegrees, float
         poseCameraState.pitchDegrees = std::clamp(pitchDegrees, -89.0f, 89.0f);
         poseCameraState.rollDegrees = rollDegrees;
         poseCameraState.verticalFovDegrees = std::clamp(verticalFovDegrees, 1.0f, 140.0f);
-        poseCameraState.nearPlaneMeters = std::max(0.01f, nearPlaneMeters);
-        poseCameraState.farPlaneMeters = std::max(poseCameraState.nearPlaneMeters * 1.01f, farPlaneMeters);
         cameraMode = ::MapCamera3dMode::POSE;
         customViewMatrixEnabled = false;
-        customProjectionMatrixEnabled = false;
+        customProjectionMatrixEnabled = projectionMatrix != nullptr;
+        customProjectionMatrixIsPoseScoped = projectionMatrix != nullptr;
+        if (projectionMatrix) {
+            customProjectionMatrix.assign(projectionMatrix->begin(), projectionMatrix->end());
+        }
         validVpMatrix = false;
+        clampPoseAltitudeToTerrain();
     }
 
     notifyListeners(ListenerType::BOUNDS | ListenerType::MAP_INTERACTION);
@@ -2019,6 +2676,263 @@ void MapCamera3d::setPoseCamera(const ::Coord &position, float yawDegrees, float
 }
 
 void MapCamera3d::clearPoseCamera() { setCameraMode(::MapCamera3dMode::ORBIT); }
+
+std::optional<::Coord> MapCamera3d::getPoseCameraPosition() {
+    std::lock_guard<std::recursive_mutex> lock(paramMutex);
+    if (cameraMode != ::MapCamera3dMode::POSE) {
+        return std::nullopt;
+    }
+    return poseCameraState.position;
+}
+
+void MapCamera3d::setDepthRenderingRequired(const void *owner, bool required) {
+    std::lock_guard<std::recursive_mutex> lock(paramMutex);
+    const bool previouslyRequired = !depthRenderingOwners.empty();
+    if (required) {
+        depthRenderingOwners.insert(owner);
+    } else {
+        depthRenderingOwners.erase(owner);
+    }
+    if (previouslyRequired != !depthRenderingOwners.empty()) {
+        validVpMatrix = false;
+        depthRenderingNotifyPending.store(true);
+    }
+}
+
+void MapCamera3d::setTerrainElevationProvider(const std::shared_ptr<Tiled2dMapElevationProvider> &provider) {
+    std::lock_guard<std::recursive_mutex> lock(paramMutex);
+    terrainElevationProviders.erase(std::remove(terrainElevationProviders.begin(), terrainElevationProviders.end(), provider),
+                                    terrainElevationProviders.end());
+    terrainElevationProviders.push_back(provider);
+    ++terrainElevationProvidersRevision;
+}
+
+void MapCamera3d::clearTerrainElevationProvider(const std::shared_ptr<Tiled2dMapElevationProvider> &provider) {
+    std::lock_guard<std::recursive_mutex> lock(paramMutex);
+    terrainElevationProviders.erase(std::remove(terrainElevationProviders.begin(), terrainElevationProviders.end(), provider),
+                                    terrainElevationProviders.end());
+    ++terrainElevationProvidersRevision;
+}
+
+std::optional<double> MapCamera3d::orbitFocusLiftMeters() const {
+    std::lock_guard<std::recursive_mutex> lock(paramMutex);
+    if (cameraMode != ::MapCamera3dMode::ORBIT || depthRenderingOwners.empty() || terrainElevationProviders.empty()) {
+        return std::nullopt;
+    }
+    return orbitFocusTerrainMeters;
+}
+
+void MapCamera3d::updateOrbitFocusTerrain() {
+    std::lock_guard<std::recursive_mutex> lock(paramMutex);
+    const int64_t now = DateHelper::currentTimeMicros();
+    const int64_t previousUpdate = orbitFocusTerrainUpdateMicros;
+    orbitFocusTerrainUpdateMicros = now;
+    if (cameraMode != ::MapCamera3dMode::ORBIT || depthRenderingOwners.empty() || terrainElevationProviders.empty()) {
+        orbitFocusTerrainMeters = std::nullopt;
+        orbitFocusTerrainSamplePosition = std::nullopt;
+        orbitFocusTerrainSampleSource = std::nullopt;
+        return;
+    }
+    // Only the DEM sample is cached; the smoothing below still advances every update.
+    const auto revision = terrainElevationRevision();
+    const bool focusMoved = !orbitFocusTerrainSamplePosition || orbitFocusTerrainSamplePosition->x != focusPointPosition.x ||
+                            orbitFocusTerrainSamplePosition->y != focusPointPosition.y;
+    if (focusMoved || orbitFocusTerrainSampleRevision != revision) {
+        const Coord samplePosition(CoordinateSystemIdentifiers::EPSG4326(), focusPointPosition.x, focusPointPosition.y, 0.0);
+        std::optional<double> sampleMeters;
+        std::optional<OrbitFocusTerrainSampleSource> sampleSource;
+        size_t priority = 0;
+        for (auto provider = terrainElevationProviders.rbegin(); provider != terrainElevationProviders.rend(); ++provider, ++priority) {
+            if (const auto sample = (*provider)->sampleElevation(samplePosition)) {
+                sampleMeters = sample->meters;
+                sampleSource = OrbitFocusTerrainSampleSource{priority, sample->zoomIdentifier};
+                break;
+            }
+        }
+        const bool sameDataset = !focusMoved && orbitFocusTerrainSampleDatasetRevision == terrainElevationProvidersRevision;
+        const auto &previous = orbitFocusTerrainSampleSource;
+        const bool coarser = sameDataset && previous &&
+                             (!sampleSource || sampleSource->providerPriority > previous->providerPriority ||
+                              (sampleSource->providerPriority == previous->providerPriority &&
+                               sampleSource->zoomIdentifier < previous->zoomIdentifier));
+        if (!coarser) {
+            orbitFocusTerrainSampleMeters = sampleMeters;
+            orbitFocusTerrainSampleSource = sampleSource;
+        }
+        orbitFocusTerrainSamplePosition = samplePosition;
+        orbitFocusTerrainSampleRevision = revision;
+        orbitFocusTerrainSampleDatasetRevision = terrainElevationProvidersRevision;
+    }
+    const auto target = orbitFocusTerrainSampleMeters;
+    if (!target) {
+        // Keep the last height while the DEM under a new focus is still loading.
+        return;
+    }
+    if (!orbitFocusTerrainMeters) {
+        orbitFocusTerrainMeters = *target;
+        return;
+    }
+    const double elapsedSeconds = std::clamp((now - previousUpdate) / 1'000'000.0, 0.0, 1.0);
+    const double blend = 1.0 - std::exp(-elapsedSeconds / orbitFocusTerrainSmoothingSeconds);
+    double next = *orbitFocusTerrainMeters + (*target - *orbitFocusTerrainMeters) * blend;
+    constexpr double settledMeters = 0.05;
+    if (std::abs(*target - next) < settledMeters) {
+        next = *target;
+    }
+    orbitFocusTerrainMeters = next;
+    if (next != *target) {
+        // Keep rendering until the focus height has settled.
+        if (auto mapInterface = this->mapInterface) {
+            mapInterface->invalidate();
+        }
+    }
+}
+
+void MapCamera3d::setMinimumTerrainClearanceMeters(double meters) {
+    std::lock_guard<std::recursive_mutex> lock(paramMutex);
+    minimumClearanceMeters = meters;
+}
+
+bool MapCamera3d::clampPoseAltitudeToTerrain() {
+    std::lock_guard<std::recursive_mutex> lock(paramMutex);
+    if (terrainElevationProviders.empty() || poseCameraState.position.z >= terrainActivationAltitudeMeters) {
+        return false;
+    }
+    const auto terrainElevation = terrainElevationMeters(poseCameraState.position);
+    if (!terrainElevation) {
+        return false;
+    }
+    const double minimumAltitude = *terrainElevation + minimumClearanceMeters;
+    if (poseCameraState.position.z < minimumAltitude) {
+        poseCameraState.position.z = minimumAltitude;
+        return true;
+    }
+    return false;
+}
+
+bool MapCamera3d::isTiltGestureEnabled() {
+    std::lock_guard<std::recursive_mutex> lock(paramMutex);
+    return cameraZoomConfig.allowUserInteraction && minPitchDegrees && maxPitchDegrees && *minPitchDegrees < *maxPitchDegrees && !cameraFrozen &&
+           cameraMode != MapCamera3dMode::POSE && !customViewMatrixEnabled;
+}
+
+void MapCamera3d::applyTiltGesture(float deltaPoints) {
+    if (std::isfinite(deltaPoints) && deltaPoints != 0 && isTiltGestureEnabled()) {
+        setPitch(getPitch() - deltaPoints * 0.2f);
+        notifyListeners(ListenerType::MAP_INTERACTION);
+    }
+}
+
+void MapCamera3d::setVerticalFieldOfView(std::optional<float> degrees) {
+    if (degrees && (!std::isfinite(*degrees) || *degrees < 1 || *degrees > 120)) {
+        return;
+    }
+    {
+        std::lock_guard<std::recursive_mutex> lock(paramMutex);
+        if (orbitVerticalFieldOfView == degrees) {
+            return;
+        }
+        orbitVerticalFieldOfView = degrees;
+        validVpMatrix = false;
+    }
+    notifyListeners(ListenerType::BOUNDS);
+    mapInterface->invalidate();
+}
+
+std::optional<float> MapCamera3d::getVerticalFieldOfView() {
+    std::lock_guard<std::recursive_mutex> lock(paramMutex);
+    return orbitVerticalFieldOfView;
+}
+
+void MapCamera3d::setPitchLimits(std::optional<float> minPitchDegrees, std::optional<float> maxPitchDegrees) {
+    if (minPitchDegrees.has_value() != maxPitchDegrees.has_value() ||
+        (minPitchDegrees && (!std::isfinite(*minPitchDegrees) || !std::isfinite(*maxPitchDegrees) ||
+                            *minPitchDegrees < 0 || *maxPitchDegrees > 90 || *minPitchDegrees > *maxPitchDegrees))) {
+        return;
+    }
+    {
+        std::lock_guard<std::recursive_mutex> lock(animationMutex);
+        if (pitchAnimation) {
+            pitchAnimation->cancel();
+            pitchAnimation = nullptr;
+        }
+    }
+    {
+        std::lock_guard<std::recursive_mutex> lock(paramMutex);
+        this->minPitchDegrees = minPitchDegrees;
+        this->maxPitchDegrees = maxPitchDegrees;
+        cameraPitch = getCameraPitch();
+        validVpMatrix = false;
+    }
+    notifyListeners(ListenerType::BOUNDS);
+    mapInterface->invalidate();
+}
+
+std::optional<float> MapCamera3d::getMinPitch() {
+    std::lock_guard<std::recursive_mutex> lock(paramMutex);
+    return minPitchDegrees;
+}
+
+std::optional<float> MapCamera3d::getMaxPitch() {
+    std::lock_guard<std::recursive_mutex> lock(paramMutex);
+    return maxPitchDegrees;
+}
+
+float MapCamera3d::getPitch() {
+    std::lock_guard<std::recursive_mutex> lock(paramMutex);
+    return static_cast<float>(cameraPitch);
+}
+
+void MapCamera3d::setPitch(float pitchDegrees) {
+    if (!std::isfinite(pitchDegrees) || cameraFrozen || cameraMode == MapCamera3dMode::POSE || customViewMatrixEnabled) {
+        return;
+    }
+    {
+        std::lock_guard<std::recursive_mutex> lock(animationMutex);
+        if (pitchAnimation) {
+            pitchAnimation->cancel();
+            pitchAnimation = nullptr;
+        }
+    }
+    {
+        std::lock_guard<std::recursive_mutex> lock(paramMutex);
+        // Keep the requested pitch constant across zoom changes without reapplying
+        // the camera config's potentially stale zoom limits.
+        cameraZoomConfig.pitchInterpolationValues = CameraInterpolation({{0.0f, pitchDegrees}});
+        const auto targetPitch = getCameraPitch();
+        if (targetPitch == cameraPitch) {
+            return;
+        }
+        const auto viewport = mapInterface->getRenderingContext()->getViewportSize();
+        const Vec2F screenCenter(viewport.x * 0.5f, viewport.y * 0.5f);
+        std::optional<Coord> anchor;
+        if (viewport.x > 0 && viewport.y > 0) {
+            updateMatrices();
+            const auto hit = gestureAnchorFromScreenPosition(screenCenter);
+            if (hit.systemIdentifier != -1 && std::isfinite(hit.x) && std::isfinite(hit.y) && std::isfinite(hit.z)) {
+                anchor = hit;
+            }
+        }
+        cameraPitch = targetPitch;
+        validVpMatrix = false;
+        if (anchor) {
+            updateMatrices();
+            anchorGestureAtScreenPosition(*anchor, screenCenter);
+            const auto [position, correctedZoom] = getBoundsCorrectedCoords(focusPointPosition, zoom);
+            focusPointPosition = position;
+            updateZoom(correctedZoom);
+            updateMatrices();
+        }
+        if (lastTwoFingerScreenCenter && viewport.x > 0 && viewport.y > 0) {
+            // A combined pinch must continue from the surface now under its midpoint,
+            // not undo the screen-centered tilt by restoring its pre-tilt anchor.
+            updateMatrices();
+            lastOnTouchDownCoord = gestureAnchorFromScreenPosition(*lastTwoFingerScreenCenter);
+        }
+    }
+    notifyListeners(ListenerType::BOUNDS);
+    mapInterface->invalidate();
+}
 
 void MapCamera3d::setCameraConfig(const Camera3dConfig &config, std::optional<float> durationSeconds,
                                   std::optional<float> targetZoom, const std::optional<::Coord> &targetCoordinate) {
@@ -2045,6 +2959,7 @@ void MapCamera3d::setCameraConfig(const Camera3dConfig &config, std::optional<fl
     {
         std::lock_guard<std::recursive_mutex> lock(paramMutex);
         cameraZoomConfig = config;
+        if (!config.allowUserInteraction) inertia = std::nullopt;
     }
 
     double initialZoom = zoom;
@@ -2198,6 +3113,16 @@ void MapCamera3d::setCameraConfig(const Camera3dConfig &config, std::optional<fl
         }
     }
 
+    // A synchronous configuration change must reach tile selection with the
+    // same matrices that the next frame renders. Merely invalidating the map
+    // leaves listeners with the previous view until another camera gesture.
+    if (!durationSeconds || viewPortSize.x <= 0 || viewPortSize.y <= 0) {
+        {
+            std::lock_guard<std::recursive_mutex> lock(paramMutex);
+            validVpMatrix = false;
+        }
+        notifyListeners(ListenerType::BOUNDS);
+    }
     if (mapInterface) {
         mapInterface->invalidate();
     }
@@ -2246,6 +3171,7 @@ void MapCamera3d::setCustomProjectionMatrix(const std::vector<float> &projection
     {
         std::lock_guard<std::recursive_mutex> lock(paramMutex);
         customProjectionMatrixEnabled = true;
+        customProjectionMatrixIsPoseScoped = false;
         customProjectionMatrix.assign(projectionMatrix.begin(), projectionMatrix.end());
         validVpMatrix = false;
     }
@@ -2261,6 +3187,7 @@ void MapCamera3d::clearCustomProjectionMatrix() {
     {
         std::lock_guard<std::recursive_mutex> lock(paramMutex);
         customProjectionMatrixEnabled = false;
+        customProjectionMatrixIsPoseScoped = false;
         validVpMatrix = false;
     }
 
@@ -2271,14 +3198,21 @@ void MapCamera3d::clearCustomProjectionMatrix() {
     }
 }
 
+std::shared_ptr<MapCameraInterface> MapCamera3d::asMapCameraInterface() { return shared_from_this(); }
+
 void MapCamera3d::notifyListenerBoundsChange() { notifyListeners(ListenerType::BOUNDS); }
 
-void MapCamera3d::updateZoom(double zoom_) {
-    auto zoomMin = getMinZoom();
-    auto zoomMax = getMaxZoom();
+double MapCamera3d::clampedOrbitZoom(double value) {
+    return std::clamp(value, getMaxZoom(), getMinZoom());
+}
 
+double MapCamera3d::clampedOrbitPitch(double value) {
+    return minPitchDegrees && maxPitchDegrees ? std::clamp(value, double(*minPitchDegrees), double(*maxPitchDegrees)) : value;
+}
+
+void MapCamera3d::updateZoom(double zoom_) {
     std::lock_guard<std::recursive_mutex> lock(paramMutex);
-    zoom = std::clamp(zoom_, zoomMax, zoomMin);
+    zoom = clampedOrbitZoom(zoom_);
     cameraVerticalDisplacement = getCameraVerticalDisplacement();
     cameraPitch = getCameraPitch();
 }
@@ -2288,16 +3222,22 @@ double MapCamera3d::getCameraVerticalDisplacement() {
 }
 
 double MapCamera3d::getCameraPitch() {
-    return valueForZoom(cameraZoomConfig.pitchInterpolationValues, zoom);
+    const double pitch = valueForZoom(cameraZoomConfig.pitchInterpolationValues, zoom);
+    return clampedOrbitPitch(pitch);
 }
 
-double MapCamera3d::getCameraFieldOfView() { return 42; }
+double MapCamera3d::getCameraFieldOfView() {
+    std::lock_guard<std::recursive_mutex> lock(paramMutex);
+    if (orbitVerticalFieldOfView) {
+        const auto size = mapInterface->getRenderingContext()->getViewportSize();
+        const double aspect = double(std::max(1, size.x)) / std::max(1, size.y);
+        return 2.0 * std::atan(std::tan(*orbitVerticalFieldOfView * M_PI / 360.0) * aspect) * 180.0 / M_PI;
+    }
+    return MapCameraOrbitMath::fieldOfViewDegrees;
+}
 
 double MapCamera3d::getCameraDistance(Vec2I sizeViewport, double zoom) {
-    double f = getCameraFieldOfView();
-    double w = (double)sizeViewport.x;
-    double pixelsPerMeter = this->screenDensityPpi / 0.0254;
-    float d = (zoom * w / pixelsPerMeter / 2.0) / tan(f / 2.0 * M_PI / 180.0);
+    const float d = MapCameraOrbitMath::distanceForZoom(zoom, sizeViewport.x, screenDensityPpi, getCameraFieldOfView());
     float R = 6378137.0;
     return d / R;
 }

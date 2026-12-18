@@ -14,25 +14,40 @@ import MapCoreSharedModule
 import simd
 
 final class Quad2dTessellatedDisplaced: BaseGraphicsObject, @unchecked Sendable {
+    private let terrain = TerrainMeshBuffers()
     private var verticesBuffer: MTLBuffer?
 
     private var tessellationFactorsBuffer: MTLBuffer?
+    private var is3dBuffer: MTLBuffer?
+    private var webMercatorBuffer: MTLBuffer?
     private var is3d = false
+    private var webMercator = false
     private var subdivisionFactor: Int32 = 0
+    // subdivision factors above 5 split the quad into 2^(factor - 5) patches per side, each with 2^5
+    // segments, beyond the per-patch limit of the hardware
+    private var patchesPerSide = 1
+    private var patchCount: Int { patchesPerSide * patchesPerSide }
 
     private var texture: MTLTexture?
     private var lookupTexture: MTLTexture?
-    private var elevationTexture: MTLTexture?
+    // terrain height field displacement (see set_terrain_displacement)
+    private var terrainDisplacementEnabled = false
+    private var terrainDisplacementBuffer: MTLBuffer?
 
     private var shader: MCShaderProgramInterface
 
     private var depthStencilState: MTLDepthStencilState?
     private var renderPassDepthStencilState: MTLDepthStencilState?
+    private var renderPassDepthNoWriteStencilState: MTLDepthStencilState?
+    private var renderPassStencilState: MTLDepthStencilState?
 
     private var frame: MCQuad3dD?
     private var textureCoordinates: MCRectD?
 
+    private let elevationSampler: MTLSamplerState
     private var nearestSampler: MTLSamplerState
+    // Mipmapped textures (raster tiles) are filtered trilinearly and anisotropically.
+    private let mipmappedSampler: MTLSamplerState
 
     private var samplerToUse = Sampler.magLinear
 
@@ -41,8 +56,11 @@ final class Quad2dTessellatedDisplaced: BaseGraphicsObject, @unchecked Sendable 
         label: String = "Quad2dTessellated"
     ) {
         self.shader = shader
+        elevationSampler = metalContext.samplerLibrary.value(
+            Sampler.linear.rawValue)!
         nearestSampler = metalContext.samplerLibrary.value(
             Sampler.magNearest.rawValue)!
+        mipmappedSampler = metalContext.samplerLibrary.value(Sampler.mipAnisotropic.rawValue)!
         super
             .init(
                 device: metalContext.device,
@@ -50,17 +68,10 @@ final class Quad2dTessellatedDisplaced: BaseGraphicsObject, @unchecked Sendable 
                     Sampler.magLinear.rawValue)!,
                 label: label)
 
-        let factorH = Half(pow(2, Float(self.subdivisionFactor))).bits
+        updateTessellationFactors()
 
-        var tessellationFactors = MTLQuadTessellationFactorsHalf(
-            edgeTessellationFactor: (factorH, factorH, factorH, factorH),
-            insideTessellationFactor: (factorH, factorH)
-        )
-
-        self.tessellationFactorsBuffer.copyOrCreate(
-            bytes: &tessellationFactors,
-            length: MemoryLayout<MTLQuadTessellationFactorsHalf>.stride,
-            device: device)
+        var terrainDisplacementParams: [Float] = [0, 0, 0, 0]
+        terrainDisplacementBuffer = metalContext.device.makeBuffer(bytes: &terrainDisplacementParams, length: MemoryLayout<Float>.stride * terrainDisplacementParams.count, options: [])
     }
 
     private func setupDepthStencilStates() {
@@ -125,20 +136,43 @@ final class Quad2dTessellatedDisplaced: BaseGraphicsObject, @unchecked Sendable 
             }
         #endif
 
+        let usesTerrainMesh = is3d && terrain.prepare(device: device)
+        (shader as? BaseShader)?.terrainTessellationEnabled = usesTerrainMesh
+
+        // draped over a terrain depth written by another object: test only
+        let writesDepth = (shader as? RasterShader)?.drapedDepthWritesDepth ?? true
+        // Sphere rasters preserve depth for later 3D content while compositing in style order.
+        let testsTerrainDepth = context.hasTerrainHeightField
         if isMasked {
             // The masked displaced draw combines the shared stencil read with the model's depth state.
             // Inverse reads target the cleared value for outside-of-mask rendering.
-            encoder.setDepthStencilState(maskDepthStencilState(for: renderPass))
+            encoder.setDepthStencilState(
+                testsTerrainDepth
+                    ? maskDepthStencilState(for: renderPass, writesDepth: writesDepth)
+                    : maskStencilState(for: renderPass, writesDepth: true))
             encoder.setStencilReferenceValue(maskStencilReference(for: renderPass))
         } else if renderPass.isPassMasked {
-            // Self-masked displaced passes retain depth writes and use only the low stencil bit.
-            if renderPassDepthStencilState == nil {
-                renderPassDepthStencilState = self.renderPassMaskDepthStencilState()
+            // Self-masked displaced passes use only the low stencil bit.
+            if !testsTerrainDepth {
+                if renderPassStencilState == nil {
+                    renderPassStencilState = self.renderPassMaskStencilState(writesDepth: true)
+                }
+                encoder.setDepthStencilState(renderPassStencilState)
+            } else if writesDepth {
+                if renderPassDepthStencilState == nil {
+                    renderPassDepthStencilState = self.renderPassMaskDepthStencilState()
+                }
+                encoder.setDepthStencilState(renderPassDepthStencilState)
+            } else {
+                if renderPassDepthNoWriteStencilState == nil {
+                    renderPassDepthNoWriteStencilState = self.renderPassMaskDepthStencilState(writesDepth: false)
+                }
+                encoder.setDepthStencilState(renderPassDepthNoWriteStencilState)
             }
-            encoder.setDepthStencilState(renderPassDepthStencilState)
             encoder.setStencilReferenceValue(0b0000_0000)
         } else {
-            encoder.setDepthStencilState(context.defaultMaskDepth)
+            encoder.setDepthStencilState(
+                testsTerrainDepth ? (writesDepth ? context.defaultMaskDepth : context.defaultMaskDepthNoWrite) : context.defaultMaskDepthAlways)
         }
 
         shader.setupProgram(context)
@@ -152,25 +186,16 @@ final class Quad2dTessellatedDisplaced: BaseGraphicsObject, @unchecked Sendable 
             }
         }
 
-        let originOffsetBuffer = originOffsetBuffers.getNextBuffer(context)
-        if let bufferPointer = originOffsetBuffer?.contents()
-            .assumingMemoryBound(to: simd_float4.self)
-        {
-            bufferPointer.pointee.x = Float(originOffset.x - origin.x)
-            bufferPointer.pointee.y = Float(originOffset.y - origin.y)
-            bufferPointer.pointee.z = Float(originOffset.z - origin.z)
-        } else {
-            fatalError()
-        }
-        encoder.setVertexBuffer(originOffsetBuffer, offset: 0, index: 3)
+        setOriginOffsetBytes(encoder: encoder, origin: origin, index: 3)
 
         if samplerToUse == .magNearest {
             encoder.setFragmentSamplerState(nearestSampler, index: 0)
-            encoder.setVertexSamplerState(nearestSampler, index: 0)
+        } else if (texture?.mipmapLevelCount ?? 1) > 1 {
+            encoder.setFragmentSamplerState(mipmappedSampler, index: 0)
         } else {
             encoder.setFragmentSamplerState(sampler, index: 0)
-            encoder.setVertexSamplerState(sampler, index: 0)
         }
+        encoder.setVertexSamplerState(elevationSampler, index: 0)
 
         if let texture {
             encoder.setFragmentTexture(texture, index: 0)
@@ -184,17 +209,22 @@ final class Quad2dTessellatedDisplaced: BaseGraphicsObject, @unchecked Sendable 
             encoder.setFragmentTexture(texture, index: 1)
         }
 
-        // Elevation is sampled in the vertex/tessellation stage; it lives in a separate texture namespace
-        // from the fragment lookup, so the two never collide on Metal.
-        if let elevationTexture {
-            encoder.setVertexTexture(elevationTexture, index: 0)
-        }
+        var is3dFlag: UInt32 = self.is3d ? 1 : 0
+        is3dBuffer.copyOrCreate(bytes: &is3dFlag, length: MemoryLayout<UInt32>.stride, device: device)
+        encoder.setVertexBuffer(is3dBuffer, offset: 0, index: 5)
 
-        encoder.setVertexBytes(&self.is3d, length: MemoryLayout<Bool>.stride, index: 5)
-        var hasElevationTexture = elevationTexture != nil
-        encoder.setVertexBytes(&hasElevationTexture, length: MemoryLayout<Bool>.stride, index: 6)
+        encoder.setVertexBuffer(terrainDisplacementBuffer, offset: 0, index: 6)
+
+        var webMercatorFlag: UInt32 = self.webMercator ? 1 : 0
+        webMercatorBuffer.copyOrCreate(bytes: &webMercatorFlag, length: MemoryLayout<UInt32>.stride, device: device)
+        encoder.setVertexBuffer(webMercatorBuffer, offset: 0, index: 7)
 
         encoder.setTessellationFactorBuffer(tessellationFactorsBuffer, offset: 0, instanceStride: 0)
+
+        if usesTerrainMesh {
+            terrain.draw(encoder: encoder, device: device, vp: vpMatrix, model: mMatrix, origin: origin, context: context)
+            return
+        }
 
         #if HARDWARE_TESSELLATION_WIREFRAME_METAL
             let wireframePipeline = MetalContext.current.pipelineLibrary.value(
@@ -209,7 +239,7 @@ final class Quad2dTessellatedDisplaced: BaseGraphicsObject, @unchecked Sendable 
             encoder.drawPatches(
                 numberOfPatchControlPoints: 4,
                 patchStart: 0,
-                patchCount: 1,
+                patchCount: patchCount,
                 patchIndexBuffer: nil,
                 patchIndexBufferOffset: 0,
                 instanceCount: 1,
@@ -221,7 +251,7 @@ final class Quad2dTessellatedDisplaced: BaseGraphicsObject, @unchecked Sendable 
         encoder.drawPatches(
             numberOfPatchControlPoints: 4,
             patchStart: 0,
-            patchCount: 1,
+            patchCount: patchCount,
             patchIndexBuffer: nil,
             patchIndexBufferOffset: 0,
             instanceCount: 1,
@@ -243,20 +273,45 @@ extension Quad2dTessellatedDisplaced: MCQuad2dInterface {
 
     func setSubdivisionFactor(_ factor: Int32) {
         lock.withCritical {
-            if self.subdivisionFactor != factor {
-                self.subdivisionFactor = factor
+            terrain.setSubdivisionFactor(factor)
+            let capped = min(max(factor, 0), 9)
+            if self.subdivisionFactor != capped {
+                self.subdivisionFactor = capped
+                // The shared mesh owns high-detail 3D subdivision. Keep the patch grid only
+                // for flat quads, which do not use that mesh.
+                let patches = is3d ? 1 : 1 << Int(max(capped - 5, 0))
+                if patches != patchesPerSide {
+                    patchesPerSide = patches
+                    rebuildGeometry()
+                }
+                updateTessellationFactors()
+            }
+        }
+    }
 
-                let factorH = Half(pow(2, Float(self.subdivisionFactor))).bits
+    /// One entry per patch (drawPatches reads them per patch); every patch gets 2^min(factor, 5) segments.
+    private func updateTessellationFactors() {
+        let factorH = Half(pow(2, Float(min(subdivisionFactor, 5)))).bits
+        let factors = [MTLQuadTessellationFactorsHalf](
+            repeating: MTLQuadTessellationFactorsHalf(
+                edgeTessellationFactor: (factorH, factorH, factorH, factorH),
+                insideTessellationFactor: (factorH, factorH)),
+            count: patchCount)
+        self.tessellationFactorsBuffer.copyOrCreate(
+            bytes: factors,
+            length: MemoryLayout<MTLQuadTessellationFactorsHalf>.stride * factors.count,
+            device: device)
+    }
 
-                var tessellationFactors = MTLQuadTessellationFactorsHalf(
-                    edgeTessellationFactor: (factorH, factorH, factorH, factorH),
-                    insideTessellationFactor: (factorH, factorH)
-                )
-
-                self.tessellationFactorsBuffer.copyOrCreate(
-                    bytes: &tessellationFactors,
-                    length: MemoryLayout<MTLQuadTessellationFactorsHalf>.stride,
-                    device: device)
+    func setTextureProjection(_ projection: MCTextureProjection) {
+        lock.withCritical {
+            let webMercator = projection == .WEB_MERCATOR
+            if webMercator != self.webMercator {
+                self.webMercator = webMercator
+                terrain.webMercator = webMercator
+                if patchesPerSide > 1 {
+                    rebuildGeometry()
+                }
             }
         }
     }
@@ -264,104 +319,124 @@ extension Quad2dTessellatedDisplaced: MCQuad2dInterface {
     func setFrame(
         _ frame: MCQuad3dD, textureCoordinates: MCRectD, origin: MCVec3D, is3d: Bool
     ) {
-        var vertices: [Vertex3DTextureTessellated] = []
-
-        func transform(_ coordinate: MCVec3D) -> MCVec3D {
-            if is3d {
-                let x = 1.0 * sin(coordinate.y) * cos(coordinate.x) - origin.x
-                let y = 1.0 * cos(coordinate.y) - origin.y
-                let z = -1.0 * sin(coordinate.y) * sin(coordinate.x) - origin.z
-                return MCVec3D(x: x, y: y, z: z)
-            } else {
-                let x = coordinate.x - origin.x
-                let y = coordinate.y - origin.y
-                return MCVec3D(x: x, y: y, z: 0)
-            }
-        }
-
-        /*
-         The quad is made out of 4 vertices as following
-         B----C
-         |    |
-         |    |
-         A----D
-         Where A-C are joined to form two triangles
-         */
-        vertices = [
-            Vertex3DTextureTessellated(
-                position: transform(frame.topLeft),
-                frameCoordX: frame.topLeft.xF,
-                frameCoordY: frame.topLeft.yF,
-                textureU: textureCoordinates.xF,
-                textureV: textureCoordinates.yF),  // B
-            Vertex3DTextureTessellated(
-                position: transform(frame.topRight),
-                frameCoordX: frame.topRight.xF,
-                frameCoordY: frame.topRight.yF,
-                textureU: textureCoordinates.xF + textureCoordinates.widthF,
-                textureV: textureCoordinates.yF),  // C
-            Vertex3DTextureTessellated(
-                position: transform(frame.bottomLeft),
-                frameCoordX: frame.bottomLeft.xF,
-                frameCoordY: frame.bottomLeft.yF,
-                textureU: textureCoordinates.xF,
-                textureV: textureCoordinates.yF + textureCoordinates.heightF),  // A
-            Vertex3DTextureTessellated(
-                position: transform(frame.bottomRight),
-                frameCoordX: frame.bottomRight.xF,
-                frameCoordY: frame.bottomRight.yF,
-                textureU: textureCoordinates.xF + textureCoordinates.widthF,
-                textureV: textureCoordinates.yF + textureCoordinates.heightF),  // D
-        ]
-
         lock.withCritical {
             self.is3d = is3d
             self.originOffset = origin
+            terrain.origin = origin
             self.frame = frame
             self.textureCoordinates = textureCoordinates
-            self.verticesBuffer.copyOrCreate(
-                bytes: vertices,
-                length: MemoryLayout<Vertex3DTextureTessellated>.stride * vertices.count,
-                device: device)
+            let patches = is3d ? 1 : 1 << Int(max(subdivisionFactor - 5, 0))
+            if patches != patchesPerSide {
+                patchesPerSide = patches
+                updateTessellationFactors()
+            }
+            rebuildGeometry()
         }
+    }
+
+    /// Control points of a patchesPerSide x patchesPerSide grid over the frame. Rows are split
+    /// uniformly in texture v (mercator y for web mercator tiles) so the per-patch warp of the
+    /// vertex shader continues the global one; each patch has the corner order B C A D of the
+    /// single-patch quad. Called with the lock held.
+    private func rebuildGeometry() {
+        guard let frame, let textureCoordinates else { return }
+        let origin = originOffset
+        let is3d = self.is3d
+        let n = patchesPerSide
+
+        func transform(_ x: Double, _ y: Double) -> MCVec3D {
+            if is3d {
+                return MCVec3D(
+                    x: 1.0 * sin(y) * cos(x) - origin.x,
+                    y: 1.0 * cos(y) - origin.y,
+                    z: -1.0 * sin(y) * sin(x) - origin.z)
+            }
+            return MCVec3D(x: x - origin.x, y: y - origin.y, z: 0)
+        }
+        func mercatorY(_ theta: Double) -> Double { log(tan((theta + .pi) * 0.5)) }
+        func mercatorTheta(_ y: Double) -> Double { 2.0 * atan(exp(y)) - .pi }
+        func mix(_ a: Double, _ b: Double, _ t: Double) -> Double { a + (b - a) * t }
+        let warp = webMercator && is3d
+
+        var xs = [Double](repeating: 0, count: (n + 1) * (n + 1))
+        var ys = xs
+        for row in 0...n {
+            let v = Double(row) / Double(n)
+            let yLeft = warp ? mercatorTheta(mix(mercatorY(frame.topLeft.y), mercatorY(frame.bottomLeft.y), v)) : mix(frame.topLeft.y, frame.bottomLeft.y, v)
+            let yRight = warp ? mercatorTheta(mix(mercatorY(frame.topRight.y), mercatorY(frame.bottomRight.y), v)) : mix(frame.topRight.y, frame.bottomRight.y, v)
+            let xLeft = mix(frame.topLeft.x, frame.bottomLeft.x, v)
+            let xRight = mix(frame.topRight.x, frame.bottomRight.x, v)
+            for column in 0...n {
+                let u = Double(column) / Double(n)
+                xs[row * (n + 1) + column] = mix(xLeft, xRight, u)
+                ys[row * (n + 1) + column] = mix(yLeft, yRight, u)
+            }
+        }
+        func vertex(_ row: Int, _ column: Int) -> Vertex3DTextureTessellated {
+            let index = row * (n + 1) + column
+            let u = Double(column) / Double(n)
+            let v = Double(row) / Double(n)
+            return Vertex3DTextureTessellated(
+                position: transform(xs[index], ys[index]),
+                frameCoordX: Float(xs[index]),
+                frameCoordY: Float(ys[index]),
+                textureU: Float(textureCoordinates.x + textureCoordinates.width * u),
+                textureV: Float(textureCoordinates.y + textureCoordinates.height * v))
+        }
+        var vertices: [Vertex3DTextureTessellated] = []
+        vertices.reserveCapacity(4 * n * n)
+        for row in 0..<n {
+            for column in 0..<n {
+                vertices.append(vertex(row, column))  // B
+                vertices.append(vertex(row, column + 1))  // C
+                vertices.append(vertex(row + 1, column))  // A
+                vertices.append(vertex(row + 1, column + 1))  // D
+            }
+        }
+        terrain.vertices = vertices.withUnsafeBytes { Data($0) }
+        self.verticesBuffer.copyOrCreate(
+            bytes: vertices,
+            length: MemoryLayout<Vertex3DTextureTessellated>.stride * vertices.count,
+            device: device)
     }
 
     func loadTexture(
         _ context: MCRenderingContextInterface?,
         textureHolder: MCTextureHolderInterface?
-    ) {}
-
-    func loadDualTexture(
-        _ context: MCRenderingContextInterface?,
-        textureHolder: MCTextureHolderInterface?,
-        elevationHolder: MCTextureHolderInterface?
     ) {
         guard let textureHolder = textureHolder as? TextureHolder else {
-            fatalError("unexpected TextureHolder")
+            return
         }
-        let elevationHolder = elevationHolder as? TextureHolder
         lock.withCritical {
             texture = textureHolder.texture
-            lookupTexture = nil
-            elevationTexture = elevationHolder?.texture
         }
     }
 
     func loadTextures(
         _ context: MCRenderingContextInterface?,
         textureHolder: MCTextureHolderInterface?,
-        lookupHolder: MCTextureHolderInterface?,
-        elevationHolder: MCTextureHolderInterface?
+        lookupHolder: MCTextureHolderInterface?
     ) {
         guard let textureHolder = textureHolder as? TextureHolder else {
             fatalError("unexpected TextureHolder")
         }
         let lookupHolder = lookupHolder as? TextureHolder
-        let elevationHolder = elevationHolder as? TextureHolder
         lock.withCritical {
             texture = textureHolder.texture
             lookupTexture = lookupHolder?.texture
-            elevationTexture = elevationHolder?.texture
+        }
+    }
+
+    func setTerrainDisplacement(_ enabled: Bool, heightOffset: Float) {
+        lock.withCritical {
+            terrainDisplacementEnabled = enabled
+            terrain.displacementEnabled = enabled
+            terrain.heightOffset = heightOffset
+            // a fresh buffer per change; a frame in flight may still read the previous parameters
+            var params: [Float] = [enabled ? 1 : 0, heightOffset, 0, 0]
+            if let fresh = MetalContext.current.device.makeBuffer(bytes: &params, length: MemoryLayout<Float>.stride * params.count, options: []) {
+                terrainDisplacementBuffer = fresh
+            }
         }
     }
 
@@ -369,7 +444,6 @@ extension Quad2dTessellatedDisplaced: MCQuad2dInterface {
         lock.withCritical {
             texture = nil
             lookupTexture = nil
-            elevationTexture = nil
         }
     }
 

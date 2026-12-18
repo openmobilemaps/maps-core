@@ -23,7 +23,7 @@ class Polygon2dLayerObject : public LayerObjectInterface {
   public:
     Polygon2dLayerObject(const std::shared_ptr<CoordinateConversionHelperInterface> &conversionHelper,
                          const std::shared_ptr<Polygon2dInterface> &polygon, const std::shared_ptr<ColorShaderInterface> &shader,
-                         bool is3d);
+                         bool is3d, bool hardwareTessellationSupported);
 
     virtual ~Polygon2dLayerObject() override {}
 
@@ -54,4 +54,5 @@ class Polygon2dLayerObject : public LayerObjectInterface {
     const static int32_t SUBDIVISION_FACTOR_3D_DEFAULT = 5;
 
     const bool is3D;
+    const bool hardwareTessellationSupported;
 };

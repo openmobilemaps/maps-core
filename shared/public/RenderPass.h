@@ -37,11 +37,20 @@ public:
 
     void setStencilOptions(const RenderPassStencilOptions &options);
 
+    const std::shared_ptr<RenderTargetInterface> &getDepthTestTarget() const { return depthTestTarget; }
+    void setDepthTestTarget(const std::shared_ptr<RenderTargetInterface> &target) { depthTestTarget = target; }
+
+    bool requiresDepthTexture() const;
+
+    void setRequiresDepthTexture(bool required);
+
 private:
     RenderPassConfig config;
     std::vector<std::shared_ptr<::RenderObjectInterface>> renderObjects;
     std::shared_ptr<MaskingObjectInterface> maskingObject;
     RenderPassStencilOptions stencilOptions;
+    bool depthTextureRequired = false;
+    std::shared_ptr<RenderTargetInterface> depthTestTarget;
 
     std::optional< ::RectI> scissoringRect = std::nullopt;
 };

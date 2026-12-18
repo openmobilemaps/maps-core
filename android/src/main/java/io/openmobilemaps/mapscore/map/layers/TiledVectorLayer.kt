@@ -31,7 +31,7 @@ class TiledVectorLayer(
 
 	private val layer = Tiled2dMapVectorLayerInterface.createFromStyleJson(name, styleUrl, loaders, fontLoader)
 
-	fun layerInterface() = layer.asLayerInterface()
+	fun layerInterface() = layer?.asLayerInterface()
 	fun vectorLayerInterface() = layer
 
 }

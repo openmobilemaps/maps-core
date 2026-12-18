@@ -15,7 +15,15 @@ expect interface KMRenderingContextInterface {
 
     fun setCulling(mode: KMRenderingCullMode)
 
-    fun setupDrawFrame(vpMatrix: Long, origin: io.openmobilemaps.mapscore.kmp.KMVec3D, screenPixelAsRealMeterFactor: Double)
+    fun setupDrawFrame(vpMatrix: Long, origin: io.openmobilemaps.mapscore.kmp.KMVec3D, screenPixelAsRealMeterFactor: Double, logarithmicDepthSettings: KMLogarithmicDepthSettings)
+
+    fun prepareDepthTexture()
+
+    fun setDepthTestTarget(target: KMRenderTargetInterface?): Boolean
+
+    fun getDepthSnapshotData(): io.openmobilemaps.mapscore.kmp.KMDataRef
+
+    fun getDepthSnapshotSize(): io.openmobilemaps.mapscore.kmp.KMVec2I
 
     fun preRenderStencilMask()
 
@@ -32,6 +40,10 @@ expect interface KMRenderingContextInterface {
     fun deleteOffscreenRenderTarget(name: String)
 
     fun getOffscreenRenderTargets(): List<KMRenderTargetInterface>
+
+    fun getCreateTerrainHeightFieldTarget(name: String, size: io.openmobilemaps.mapscore.kmp.KMVec2I): KMRenderTargetInterface?
+
+    fun setTerrainHeightField(textures: List<io.openmobilemaps.mapscore.kmp.KMTextureHolderInterface>, windows: List<io.openmobilemaps.mapscore.kmp.KMRectD>, maximumHeight: Float)
 
     fun asOpenGlRenderingContext(): KMOpenGlRenderingContextInterface?
 }

@@ -30,6 +30,7 @@ std::vector<std::shared_ptr<RenderConfigInterface>> PolygonPatternGroup2dLayerOb
 
 
 void PolygonPatternGroup2dLayerObject::setVertices(const std::vector<std::tuple<std::vector<::Coord>, int>> & vertices, const std::vector<uint16_t> & indices, bool is3d) {
+    sharedGeometry.reset();
     double avgX = 0.0f, avgY = 0.0f;
     size_t totalPoints = 0;
     std::vector<float> renderVertices;
@@ -93,6 +94,7 @@ void PolygonPatternGroup2dLayerObject::setVertices(const std::vector<std::tuple<
 }
 
 void PolygonPatternGroup2dLayerObject::setVertices(const std::vector<float> &verticesBuffer, const std::vector<uint16_t> & indices, const Vec3D & origin) {
+    sharedGeometry.reset();
     auto i = SharedBytes((int64_t)indices.data(), (int32_t)indices.size(), (int32_t)sizeof(uint16_t));
     auto v = SharedBytes((int64_t)verticesBuffer.data(), (int32_t)verticesBuffer.size(), (int32_t)sizeof(float));
     polygon->setVertices(v, i, origin);
@@ -102,7 +104,15 @@ void PolygonPatternGroup2dLayerObject::setOpacities(const std::vector<HalfFloat>
     polygon->setOpacities(SharedBytes((int64_t)opacities.data(), (int32_t)opacities.size(), (int32_t)sizeof(HalfFloat)));
 }
 
+void PolygonPatternGroup2dLayerObject::setOpacities(const VectorModificationWrapper<HalfFloat> &opacities) {
+    polygon->setOpacities(SharedBytes((int64_t)opacities.data(), (int32_t)opacities.size(), (int32_t)sizeof(HalfFloat)));
+}
+
 void PolygonPatternGroup2dLayerObject::setTextureCoordinates(const std::vector<float> &coordinates) {
+    polygon->setTextureCoordinates(SharedBytes((int64_t)coordinates.data(), (int32_t)coordinates.size() / 5, 5 * (int32_t)sizeof(float)));
+}
+
+void PolygonPatternGroup2dLayerObject::setTextureCoordinates(const VectorModificationWrapper<float> &coordinates) {
     polygon->setTextureCoordinates(SharedBytes((int64_t)coordinates.data(), (int32_t)coordinates.size() / 5, 5 * (int32_t)sizeof(float)));
 }
 
@@ -116,6 +126,10 @@ void PolygonPatternGroup2dLayerObject::setScalingFactor(Vec2F factor) {
 
 void PolygonPatternGroup2dLayerObject::loadTexture(const /*not-null*/ std::shared_ptr<::RenderingContextInterface> & context, const /*not-null*/ std::shared_ptr<TextureHolderInterface> & textureHolder) {
     polygon->loadTexture(context, textureHolder);
+}
+
+void PolygonPatternGroup2dLayerObject::setTerrainDisplacement(bool enabled, float heightOffset) {
+    polygon->setTerrainDisplacement(enabled, heightOffset);
 }
 
 std::shared_ptr<GraphicsObjectInterface> PolygonPatternGroup2dLayerObject::getPolygonObject() { return polygon->asGraphicsObject(); }

@@ -8,6 +8,10 @@ import io.openmobilemaps.mapscore.shared.graphics.objects.PolygonPatternGroup2dI
 actual interface KMPolygonPatternGroup2dInterface
 {
 
+    actual fun getGeometry(): KMIndexedGeometryInterface?
+
+    actual fun setGeometry(geometry: KMIndexedGeometryInterface)
+
     actual fun setVertices(vertices: io.openmobilemaps.mapscore.kmp.KMSharedBytes, indices: io.openmobilemaps.mapscore.kmp.KMSharedBytes, origin: io.openmobilemaps.mapscore.kmp.KMVec3D)
 
     actual fun setOpacities(values: io.openmobilemaps.mapscore.kmp.KMSharedBytes)
@@ -22,11 +26,22 @@ actual interface KMPolygonPatternGroup2dInterface
 
     actual fun removeTexture()
 
+    actual fun setTerrainDisplacement(enabled: Boolean, heightOffset: Float)
+
     actual fun asGraphicsObject(): KMGraphicsObjectInterface
 }
 
 private class KMPolygonPatternGroup2dInterfacePlatformWrapper(internal val nativeHandle: PolygonPatternGroup2dInterface) : KMPolygonPatternGroup2dInterface
 {
+
+    override fun getGeometry(): KMIndexedGeometryInterface? {
+        val result = nativeHandle.getGeometry()
+        return result?.let { (it as io.openmobilemaps.mapscore.shared.graphics.objects.IndexedGeometryInterface).asKmp() }
+    }
+
+    override fun setGeometry(geometry: KMIndexedGeometryInterface) {
+        nativeHandle.setGeometry(geometry.asPlatform())
+    }
 
     override fun setVertices(vertices: io.openmobilemaps.mapscore.kmp.KMSharedBytes, indices: io.openmobilemaps.mapscore.kmp.KMSharedBytes, origin: io.openmobilemaps.mapscore.kmp.KMVec3D) {
         nativeHandle.setVertices(vertices.asPlatform(), indices.asPlatform(), origin.asPlatform())
@@ -56,6 +71,10 @@ private class KMPolygonPatternGroup2dInterfacePlatformWrapper(internal val nativ
         nativeHandle.removeTexture()
     }
 
+    override fun setTerrainDisplacement(enabled: Boolean, heightOffset: Float) {
+        nativeHandle.setTerrainDisplacement(enabled, heightOffset)
+    }
+
     override fun asGraphicsObject(): KMGraphicsObjectInterface {
         val result = nativeHandle.asGraphicsObject()
         return (result as io.openmobilemaps.mapscore.shared.graphics.objects.GraphicsObjectInterface).asKmp()
@@ -64,6 +83,15 @@ private class KMPolygonPatternGroup2dInterfacePlatformWrapper(internal val nativ
 
 private class KMPolygonPatternGroup2dInterfacePlatformProxy(private val delegate: KMPolygonPatternGroup2dInterface) : PolygonPatternGroup2dInterface()
 {
+
+    override fun getGeometry(): io.openmobilemaps.mapscore.shared.graphics.objects.IndexedGeometryInterface? {
+        val result = delegate.getGeometry()
+        return result?.let { it.asPlatform() }
+    }
+
+    override fun setGeometry(geometry: io.openmobilemaps.mapscore.shared.graphics.objects.IndexedGeometryInterface) {
+        delegate.setGeometry((geometry as io.openmobilemaps.mapscore.shared.graphics.objects.IndexedGeometryInterface).asKmp())
+    }
 
     override fun setVertices(vertices: io.openmobilemaps.mapscore.shared.graphics.common.SharedBytes, indices: io.openmobilemaps.mapscore.shared.graphics.common.SharedBytes, origin: io.openmobilemaps.mapscore.shared.graphics.common.Vec3D) {
         delegate.setVertices((vertices as io.openmobilemaps.mapscore.shared.graphics.common.SharedBytes).asKmp(), (indices as io.openmobilemaps.mapscore.shared.graphics.common.SharedBytes).asKmp(), (origin as io.openmobilemaps.mapscore.shared.graphics.common.Vec3D).asKmp())
@@ -91,6 +119,10 @@ private class KMPolygonPatternGroup2dInterfacePlatformProxy(private val delegate
 
     override fun removeTexture() {
         delegate.removeTexture()
+    }
+
+    override fun setTerrainDisplacement(enabled: Boolean, heightOffset: Float) {
+        delegate.setTerrainDisplacement(enabled, heightOffset)
     }
 
     override fun asGraphicsObject(): io.openmobilemaps.mapscore.shared.graphics.objects.GraphicsObjectInterface {

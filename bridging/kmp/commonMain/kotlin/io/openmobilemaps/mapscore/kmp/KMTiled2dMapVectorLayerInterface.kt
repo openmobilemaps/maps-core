@@ -5,6 +5,8 @@ package io.openmobilemaps.mapscore.kmp
 
 expect class KMTiled2dMapVectorLayerInterface constructor(nativeHandle: Any) {
 
+    fun setRasterRendering(layerIdentifier: String, rendering: io.openmobilemaps.mapscore.kmp.KMRasterRenderingInterface?)
+
     fun setSelectionDelegate(selectionDelegate: KMTiled2dMapVectorLayerSelectionCallbackInterface?)
 
     fun asLayerInterface(): io.openmobilemaps.mapscore.kmp.KMLayerInterface
@@ -31,13 +33,15 @@ expect class KMTiled2dMapVectorLayerInterface constructor(nativeHandle: Any) {
 
     fun reloadLocalDataSource(sourceName: String, geoJson: String)
 
+    fun reloadLocalGeobufDataSource(sourceName: String, data: io.openmobilemaps.mapscore.kmp.KMDataRef)
+
     fun performClick(coord: io.openmobilemaps.mapscore.kmp.KMCoord)
 
     companion object
     {
 
-        fun createFromStyleJson(layerName: String, styleJsonUrl: String, loaders: List<io.openmobilemaps.mapscore.kmp.KMLoaderInterface>, fontLoader: io.openmobilemaps.mapscore.kmp.KMFontLoaderInterface): KMTiled2dMapVectorLayerInterface
+        fun createFromStyleJson(layerName: String, styleJsonUrl: String, loaders: List<io.openmobilemaps.mapscore.kmp.KMLoaderInterface>, fontLoader: io.openmobilemaps.mapscore.kmp.KMFontLoaderInterface?): KMTiled2dMapVectorLayerInterface?
 
-        fun createExplicitly(layerName: String, styleJson: String?, localStyleJson: Boolean?, loaders: List<io.openmobilemaps.mapscore.kmp.KMLoaderInterface>, fontLoader: io.openmobilemaps.mapscore.kmp.KMFontLoaderInterface, localDataProvider: KMTiled2dMapVectorLayerLocalDataProviderInterface?, customZoomInfo: io.openmobilemaps.mapscore.kmp.KMTiled2dMapZoomInfo?, symbolDelegate: KMTiled2dMapVectorLayerSymbolDelegateInterface?, sourceUrlParams: HashMap<String, String>?): KMTiled2dMapVectorLayerInterface
+        fun createExplicitly(layerName: String, styleJson: String?, localStyleJson: Boolean?, loaders: List<io.openmobilemaps.mapscore.kmp.KMLoaderInterface>, fontLoader: io.openmobilemaps.mapscore.kmp.KMFontLoaderInterface?, localDataProvider: KMTiled2dMapVectorLayerLocalDataProviderInterface?, zoomInfoOverrides: io.openmobilemaps.mapscore.kmp.KMTiled2dMapZoomInfoOverrides?, symbolDelegate: KMTiled2dMapVectorLayerSymbolDelegateInterface?, sourceUrlParams: HashMap<String, String>?): KMTiled2dMapVectorLayerInterface?
     }
 }

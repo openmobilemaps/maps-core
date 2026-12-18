@@ -53,7 +53,7 @@ final class Quad2dInstanced: BaseGraphicsObject, @unchecked Sendable {
             .init(
                 device: metalContext.device,
                 sampler: metalContext.samplerLibrary.value(
-                    Sampler.magLinear.rawValue)!,
+                    Sampler.mipLinear.rawValue)!,
                 label: label)
     }
 
@@ -171,17 +171,7 @@ final class Quad2dInstanced: BaseGraphicsObject, @unchecked Sendable {
             encoder.setFragmentTexture(texture, index: 0)
         }
 
-        let originOffsetBuffer = originOffsetBuffers.getNextBuffer(context)
-        if let bufferPointer = originOffsetBuffer?.contents()
-            .assumingMemoryBound(to: simd_float4.self)
-        {
-            bufferPointer.pointee.x = Float(originOffset.x - origin.x)
-            bufferPointer.pointee.y = Float(originOffset.y - origin.y)
-            bufferPointer.pointee.z = Float(originOffset.z - origin.z)
-        } else {
-            fatalError()
-        }
-        encoder.setVertexBuffer(originOffsetBuffer, offset: 0, index: 9)
+        setOriginOffsetBytes(encoder: encoder, origin: origin, index: 9)
 
         encoder.drawIndexedPrimitives(
             type: .triangle,
@@ -270,34 +260,34 @@ extension Quad2dInstanced: MCQuad2dInstancedInterface {
         instanceCount = Int(count)
     }
 
+    // Publish new buffers: previously encoded frames may still be reading the old contents.
     func setPositions(_ positions: MCSharedBytes) {
         lock.withCritical {
-            positionsBuffer.copyOrCreate(from: positions, device: device)
+            positionsBuffer.replaceWithNewBuffer(from: positions, makeBuffer: device.makeBuffer(from:))
         }
     }
 
     func setScales(_ scales: MCSharedBytes) {
         lock.withCritical {
-            scalesBuffer.copyOrCreate(from: scales, device: device)
+            scalesBuffer.replaceWithNewBuffer(from: scales, makeBuffer: device.makeBuffer(from:))
         }
     }
 
     func setRotations(_ rotations: MCSharedBytes) {
         lock.withCritical {
-            rotationsBuffer.copyOrCreate(from: rotations, device: device)
+            rotationsBuffer.replaceWithNewBuffer(from: rotations, makeBuffer: device.makeBuffer(from:))
         }
     }
 
     func setTextureCoordinates(_ textureCoordinates: MCSharedBytes) {
         lock.withCritical {
-            textureCoordinatesBuffer.copyOrCreate(
-                from: textureCoordinates, device: device)
+            textureCoordinatesBuffer.replaceWithNewBuffer(from: textureCoordinates, makeBuffer: device.makeBuffer(from:))
         }
     }
 
     func setAlphas(_ values: MCSharedBytes) {
         lock.withCritical {
-            alphaBuffer.copyOrCreate(from: values, device: device)
+            alphaBuffer.replaceWithNewBuffer(from: values, makeBuffer: device.makeBuffer(from:))
         }
     }
 
@@ -315,7 +305,7 @@ extension Quad2dInstanced: MCQuad2dInstancedInterface {
 
     func setPositionOffset(_ offsets: MCSharedBytes) {
         lock.withCritical {
-            offsetsBuffer.copyOrCreate(from: offsets, device: device)
+            offsetsBuffer.replaceWithNewBuffer(from: offsets, makeBuffer: device.makeBuffer(from:))
         }
     }
 

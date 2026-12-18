@@ -11,6 +11,7 @@ import swiftPMImport.io.openmobilemaps.mapscore.kmp.MCRenderingContextInterfaceP
 import swiftPMImport.io.openmobilemaps.mapscore.kmp.MCSharedBytes
 import swiftPMImport.io.openmobilemaps.mapscore.kmp.MCTextureFilterType
 import swiftPMImport.io.openmobilemaps.mapscore.kmp.MCTextureHolderInterfaceProtocol
+import swiftPMImport.io.openmobilemaps.mapscore.kmp.MCTextureProjection
 import swiftPMImport.io.openmobilemaps.mapscore.kmp.MCTexturedPolygonInterfaceProtocol
 import swiftPMImport.io.openmobilemaps.mapscore.kmp.MCVec3D
 
@@ -25,13 +26,17 @@ actual interface KMTexturedPolygonInterface
 
     actual fun setVertices(vertices: io.openmobilemaps.mapscore.kmp.KMSharedBytes, indices: io.openmobilemaps.mapscore.kmp.KMSharedBytes, origin: io.openmobilemaps.mapscore.kmp.KMVec3D, is3d: Boolean)
 
+    actual fun setTextureProjection(projection: KMTextureProjection)
+
     actual fun setSubdivisionFactor(factor: Int)
 
     actual fun setMinMagFilter(filterType: KMTextureFilterType)
 
     actual fun loadTexture(context: io.openmobilemaps.mapscore.kmp.KMRenderingContextInterface, textureHolder: KMTextureHolderInterface)
 
-    actual fun loadDualTexture(context: io.openmobilemaps.mapscore.kmp.KMRenderingContextInterface, textureHolder: KMTextureHolderInterface, elevationHolder: KMTextureHolderInterface?)
+    actual fun loadTextures(context: io.openmobilemaps.mapscore.kmp.KMRenderingContextInterface, textureHolder: KMTextureHolderInterface, lookupHolder: KMTextureHolderInterface?)
+
+    actual fun setTerrainDisplacement(enabled: Boolean, heightOffset: Float)
 
     actual fun removeTexture()
 
@@ -43,6 +48,10 @@ private class KMTexturedPolygonInterfacePlatformWrapper(internal val nativeHandl
 
     override fun setVertices(vertices: io.openmobilemaps.mapscore.kmp.KMSharedBytes, indices: io.openmobilemaps.mapscore.kmp.KMSharedBytes, origin: io.openmobilemaps.mapscore.kmp.KMVec3D, is3d: Boolean) {
         nativeHandle.setVertices(vertices.asPlatform(), indices.asPlatform(), origin.asPlatform(), is3d)
+    }
+
+    override fun setTextureProjection(projection: KMTextureProjection) {
+        nativeHandle.setTextureProjection(projection.asPlatform())
     }
 
     override fun setSubdivisionFactor(factor: Int) {
@@ -57,8 +66,12 @@ private class KMTexturedPolygonInterfacePlatformWrapper(internal val nativeHandl
         nativeHandle.loadTexture(context.asPlatform(), textureHolder.asPlatform())
     }
 
-    override fun loadDualTexture(context: io.openmobilemaps.mapscore.kmp.KMRenderingContextInterface, textureHolder: KMTextureHolderInterface, elevationHolder: KMTextureHolderInterface?) {
-        nativeHandle.loadDualTexture(context.asPlatform(), textureHolder.asPlatform(), elevationHolder?.let { it.asPlatform() })
+    override fun loadTextures(context: io.openmobilemaps.mapscore.kmp.KMRenderingContextInterface, textureHolder: KMTextureHolderInterface, lookupHolder: KMTextureHolderInterface?) {
+        nativeHandle.loadTextures(context.asPlatform(), textureHolder.asPlatform(), lookupHolder?.let { it.asPlatform() })
+    }
+
+    override fun setTerrainDisplacement(enabled: Boolean, heightOffset: Float) {
+        nativeHandle.setTerrainDisplacement(enabled, heightOffset)
     }
 
     override fun removeTexture() {
@@ -78,6 +91,10 @@ private class KMTexturedPolygonInterfacePlatformProxy(private val delegate: KMTe
         delegate.setVertices((vertices as MCSharedBytes).asKmp(), (indices as MCSharedBytes).asKmp(), (origin as MCVec3D).asKmp(), is3d)
     }
 
+    override fun setTextureProjection(projection: MCTextureProjection) {
+        delegate.setTextureProjection(KMTextureProjection.fromPlatform((projection as MCTextureProjection)))
+    }
+
     override fun setSubdivisionFactor(factor: Int) {
         delegate.setSubdivisionFactor(factor)
     }
@@ -90,8 +107,12 @@ private class KMTexturedPolygonInterfacePlatformProxy(private val delegate: KMTe
         delegate.loadTexture((context as MCRenderingContextInterfaceProtocol).asKmp(), (textureHolder as MCTextureHolderInterfaceProtocol).asKmp())
     }
 
-    override fun loadDualTexture(context: MCRenderingContextInterfaceProtocol?, textureHolder: MCTextureHolderInterfaceProtocol?, elevationHolder: MCTextureHolderInterfaceProtocol?) {
-        delegate.loadDualTexture((context as MCRenderingContextInterfaceProtocol).asKmp(), (textureHolder as MCTextureHolderInterfaceProtocol).asKmp(), elevationHolder?.let { (it as MCTextureHolderInterfaceProtocol).asKmp() })
+    override fun loadTextures(context: MCRenderingContextInterfaceProtocol?, textureHolder: MCTextureHolderInterfaceProtocol?, lookupHolder: MCTextureHolderInterfaceProtocol?) {
+        delegate.loadTextures((context as MCRenderingContextInterfaceProtocol).asKmp(), (textureHolder as MCTextureHolderInterfaceProtocol).asKmp(), lookupHolder?.let { (it as MCTextureHolderInterfaceProtocol).asKmp() })
+    }
+
+    override fun setTerrainDisplacement(enabled: Boolean, heightOffset: Float) {
+        delegate.setTerrainDisplacement(enabled, heightOffset)
     }
 
     override fun removeTexture() {

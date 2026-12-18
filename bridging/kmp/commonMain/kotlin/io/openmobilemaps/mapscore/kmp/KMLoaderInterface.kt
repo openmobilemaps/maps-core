@@ -5,13 +5,15 @@ package io.openmobilemaps.mapscore.kmp
 
 expect interface KMLoaderInterface {
 
-    fun loadTexture(url: String, etag: String?): KMTextureLoaderResult
+    fun loadTexture(url: String, etag: String?, generateMipmaps: Boolean, premultiplyAlpha: Boolean): KMTextureLoaderResult
 
     fun loadData(url: String, etag: String?): KMDataLoaderResult
 
-    fun loadTextureAsync(url: String, etag: String?): io.openmobilemaps.mapscore.kmp.KMFuture<KMTextureLoaderResult>
+    fun loadTextureAsync(url: String, etag: String?, generateMipmaps: Boolean, premultiplyAlpha: Boolean): io.openmobilemaps.mapscore.kmp.KMFuture<KMTextureLoaderResult>
 
     fun loadDataAsync(url: String, etag: String?): io.openmobilemaps.mapscore.kmp.KMFuture<KMDataLoaderResult>
+
+    fun hasCached(url: String): Boolean?
 
     fun cancel(url: String)
 }

@@ -54,6 +54,15 @@ class VectorModificationWrapper {
 
     const T *data() const { return vec.data(); }
 
+    bool setIfChanged(size_t index, const T &value) {
+        if (vec[index] == value) {
+            return false;
+        }
+        vec[index] = value;
+        modified = true;
+        return true;
+    }
+
     void resize(size_t newSize) {
         modified |= (newSize != vec.size());
         vec.resize(newSize);

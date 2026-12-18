@@ -23,6 +23,7 @@ auto NativeLineStyle::fromCpp(JNIEnv* jniEnv, const CppType& c) -> ::djinni::Loc
                                                            ::djinni::get(::djinni::F32::fromCpp(jniEnv, c.blur)),
                                                            ::djinni::get(::djinni_generated::NativeSizeType::fromCpp(jniEnv, c.widthType)),
                                                            ::djinni::get(::djinni::F32::fromCpp(jniEnv, c.width)),
+                                                           ::djinni::get(::djinni::F32::fromCpp(jniEnv, c.gapWidth)),
                                                            ::djinni::get(::djinni::List<::djinni::F32>::fromCpp(jniEnv, c.dashArray)),
                                                            ::djinni::get(::djinni::F32::fromCpp(jniEnv, c.dashFade)),
                                                            ::djinni::get(::djinni::F32::fromCpp(jniEnv, c.dashAnimationSpeed)),
@@ -36,7 +37,7 @@ auto NativeLineStyle::fromCpp(JNIEnv* jniEnv, const CppType& c) -> ::djinni::Loc
 }
 
 auto NativeLineStyle::toCpp(JNIEnv* jniEnv, JniType j) -> CppType {
-    ::djinni::JniLocalScope jscope(jniEnv, 15);
+    ::djinni::JniLocalScope jscope(jniEnv, 16);
     assert(j != nullptr);
     const auto& data = ::djinni::JniClass<NativeLineStyle>::get();
     return {::djinni_generated::NativeColorStateList::toCpp(jniEnv, jniEnv->GetObjectField(j, data.field_color)),
@@ -45,6 +46,7 @@ auto NativeLineStyle::toCpp(JNIEnv* jniEnv, JniType j) -> CppType {
             ::djinni::F32::toCpp(jniEnv, jniEnv->GetFloatField(j, data.field_blur)),
             ::djinni_generated::NativeSizeType::toCpp(jniEnv, jniEnv->GetObjectField(j, data.field_widthType)),
             ::djinni::F32::toCpp(jniEnv, jniEnv->GetFloatField(j, data.field_width)),
+            ::djinni::F32::toCpp(jniEnv, jniEnv->GetFloatField(j, data.field_gapWidth)),
             ::djinni::List<::djinni::F32>::toCpp(jniEnv, jniEnv->GetObjectField(j, data.field_dashArray)),
             ::djinni::F32::toCpp(jniEnv, jniEnv->GetFloatField(j, data.field_dashFade)),
             ::djinni::F32::toCpp(jniEnv, jniEnv->GetFloatField(j, data.field_dashAnimationSpeed)),

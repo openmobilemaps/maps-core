@@ -1,4 +1,5 @@
-@extern "../../../../yaml/tiled_2d_map_zoom_info.yaml"
+@extern "../../../../yaml/raster_rendering_interface.yaml"
+@extern "../../../../yaml/tiled_2d_map_zoom_info_overrides.yaml"
 @extern "../../../../yaml/loader_interface.yaml"
 @extern "../../../../yaml/layer_interface.yaml"
 @extern "../../../../yaml/tiled_2d_map_raster_layer_interface.yaml"
@@ -13,6 +14,7 @@
 @extern "../../../../yaml/data_loader_result.yaml"
 
 @extern "../../../../../external/djinni/support-lib/future.yaml"
+@extern "../../../../../external/djinni/support-lib/dataref.yaml"
 
 tiled_2d_map_vector_layer_interface = interface +c {
 
@@ -20,7 +22,7 @@ tiled_2d_map_vector_layer_interface = interface +c {
     static create_from_style_json(layer_name: string,
                                 style_json_url: string,
                                 loaders: list<loader_interface>,
-                                font_loader: font_loader_interface): tiled_2d_map_vector_layer_interface;
+                                font_loader: optional<font_loader_interface>): optional<tiled_2d_map_vector_layer_interface>;
 
     # Create a vector layer instance by fully providing a combination of properties, specifying the functionality of the layer. Non-optionals
     # are strictly needed in every case.
@@ -28,21 +30,25 @@ tiled_2d_map_vector_layer_interface = interface +c {
     # @param    style_json  Optional string to specify a url to a style json or a style json string itself (see parameter "local_style_json")
     # @param    local_style_json  Optional flag to indicate whether parameter "style_json" is local style json string or the url to a style json. Default is false.
     # @param    loaders Mandatory list of data loaders, which are used in the provided order
-    # @param    font_loader Mandatory interface to load font data
+    # @param    font_loader Optional interface to load font data locally, tried before falling back
+    #           to the style's remote `glyphs` URL (if any is set) for a font it can't resolve
     # @param    local_data_provider When provided, the vector layer loads the style json, geojsons and the sprite infos via this interface
-    # @param    custom_zoom_info    Optionally specify a custom zoom info
+    # @param    zoom_info_overrides    Optionally specify a zoom info overrides
     # @param    symbol_delegate Optional texture provider, when layers in the style use the flag "icon-image-custom-provider"
     # @return   the interface to the newly configured layer
     static create_explicitly(layer_name: string,
                                   style_json: optional<string>,
                                   local_style_json: optional<bool>,
                                   loaders: list<loader_interface>,
-                                  font_loader: font_loader_interface,
+                                  font_loader: optional<font_loader_interface>,
                                   local_data_provider: optional<tiled_2d_map_vector_layer_local_data_provider_interface>,
-                                  custom_zoom_info: optional<tiled_2d_map_zoom_info>,
+                                  zoom_info_overrides: optional<tiled_2d_map_zoom_info_overrides>,
                                   symbol_delegate: optional<tiled_2d_map_vector_layer_symbol_delegate_interface>,
 sourceUrlParams: optional<map<string, string>>
-): tiled_2d_map_vector_layer_interface;
+): optional<tiled_2d_map_vector_layer_interface>;
+
+    # Configure a raster style sublayer by its style layer id before attachment.
+    set_raster_rendering(layer_identifier: string, rendering: optional<raster_rendering_interface>);
 
     set_selection_delegate(selection_delegate: optional<tiled_2d_map_vector_layer_selection_callback_interface>);
 
@@ -66,6 +72,11 @@ sourceUrlParams: optional<map<string, string>>
 
     reload_data_source(source_name: string);
     reload_local_data_source(source_name: string, geo_json: string);
+
+    # Replace a local source with Geobuf bytes. May be called before the style loads;
+    # the latest local update for each source wins across both formats.
+    # Malformed data leaves the current geometry unchanged.
+    reload_local_geobuf_data_source(source_name: string, data: DataRef);
 
     perform_click(coord: coord);
 }
@@ -107,7 +118,7 @@ tiled_2d_map_vector_layer_selection_callback_interface = interface +c +j +o +w {
     did_click_background_confirmed(coord: coord) : bool;
 }
 
-tiled_2d_map_vector_layer_local_data_provider_interface = interface +c +j +o {
+tiled_2d_map_vector_layer_local_data_provider_interface = interface +c +j +o +w {
     get_style_json(): optional<string>;
 
     load_sprite_async(sprite_id: string, url: string, scale: i32): future<texture_loader_result>;
@@ -120,6 +131,6 @@ tiled_2d_map_vector_asset_info = record {
     texture: optional<texture_holder_interface>;
 }
 
-tiled_2d_map_vector_layer_symbol_delegate_interface = interface +c +j +o {
+tiled_2d_map_vector_layer_symbol_delegate_interface = interface +c +j +o +w {
     get_custom_assets_for(feature_infos: list<vector_layer_feature_info>, layer_identifier: string): list<tiled_2d_map_vector_asset_info>;
 }

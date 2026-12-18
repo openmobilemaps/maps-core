@@ -9,6 +9,7 @@
  */
 
 #include "PolygonGroup2dLayerObject.h"
+#include "RectCoord.h"
 #include "RenderVerticesDescription.h"
 #include "Logger.h"
 #include "TrigonometryLUT.h"
@@ -30,6 +31,7 @@ std::vector<std::shared_ptr<RenderConfigInterface>> PolygonGroup2dLayerObject::g
 
 
 void PolygonGroup2dLayerObject::setVertices(const std::vector<std::tuple<std::vector<::Coord>, int>> & vertices, const std::vector<uint16_t> & indices, bool is3d) {
+    sharedGeometry.reset();
     double avgX = 0.0f, avgY = 0.0f;
     size_t totalPoints = 0;
     std::vector<float> renderVertices;
@@ -95,10 +97,13 @@ void PolygonGroup2dLayerObject::setVertices(const std::vector<std::tuple<std::ve
 void PolygonGroup2dLayerObject::setVertices(const std::vector<float> &verticesBuffer,
                                             const std::vector<uint16_t> & indices,
                                             const Vec3D & origin) {
+    sharedGeometry.reset();
     auto i = SharedBytes((int64_t)indices.data(), (int32_t)indices.size(), (int32_t)sizeof(uint16_t));
     auto v = SharedBytes((int64_t)verticesBuffer.data(), (int32_t)verticesBuffer.size(), (int32_t)sizeof(float));
     polygon->setVertices(v, i, origin);
 }
+
+void PolygonGroup2dLayerObject::setTerrainDisplacement(bool enabled, float heightOffset) { polygon->setTerrainDisplacement(enabled, heightOffset); }
 
 void PolygonGroup2dLayerObject::setStyles(const std::vector<PolygonStyle> &styles) {
     std::vector<float> shaderStyles;

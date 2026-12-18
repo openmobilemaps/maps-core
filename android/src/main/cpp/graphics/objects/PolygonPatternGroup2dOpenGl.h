@@ -11,6 +11,7 @@
 #pragma once
 
 #include "BaseGraphicsObjectOpenGl.h"
+#include "IndexedGeometryOpenGl.h"
 #include "GraphicsObjectInterface.h"
 #include "MaskingObjectInterface.h"
 #include "OpenGlContext.h"
@@ -29,6 +30,10 @@ class PolygonPatternGroup2dOpenGl : public BaseGraphicsObjectOpenGl,
                      public PolygonPatternGroup2dInterface,
                      public std::enable_shared_from_this<PolygonPatternGroup2dOpenGl> {
   public:
+
+    std::shared_ptr<IndexedGeometryInterface> getGeometry() override;
+    void setGeometry(const std::shared_ptr<IndexedGeometryInterface> &geometry) override;
+
     PolygonPatternGroup2dOpenGl(const std::shared_ptr<::BaseShaderProgramOpenGl> &shader);
 
     ~PolygonPatternGroup2dOpenGl(){};
@@ -70,26 +75,35 @@ class PolygonPatternGroup2dOpenGl : public BaseGraphicsObjectOpenGl,
 
     void setScalingFactors(const ::Vec2F & factor) override;
 
+    void setTerrainDisplacement(bool enabled, float heightOffset) override;
+
 protected:
     virtual void prepareTextureDraw(int mProgram);
 
-    void prepareGlData(int program);
+    void prepareGlData(int program, const std::shared_ptr<OpenGlContext> &openGlContext);
 
     void removeGlBuffers();
 
     std::shared_ptr<BaseShaderProgramOpenGl> shaderProgram;
+    bool isUnitSphere = false;
     std::string programName;
     int program;
 
     int mMatrixHandle;
+    GLint discardTransparentHandle = -1;
     int originOffsetHandle;
     int positionHandle;
     int styleIndexHandle;
+    int patternPositionHandle;
+    int tileOriginHandle = -1;
+    bool terrainDisplacementEnabled = false;
+    float terrainDisplacementOffset = 0.0f;
     GLuint vao;
     GLuint vertexBuffer;
-    std::vector<GLfloat> vertices;
     GLuint indexBuffer;
-    std::vector<GLushort> indices;
+    size_t geometryIndexCount = 0;
+    std::shared_ptr<IndexedGeometryOpenGl> geometry;
+    std::shared_ptr<IndexedGeometryOpenGl> boundGeometry;
     bool glDataBuffersGenerated = false;
     Vec3D polygonOrigin = Vec3D(0.0, 0.0, 0.0);
 

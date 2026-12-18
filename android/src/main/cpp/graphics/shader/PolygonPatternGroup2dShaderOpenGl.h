@@ -31,6 +31,8 @@ class PolygonPatternGroup2dShaderOpenGl : public BaseShaderProgramOpenGl,
 
     virtual bool usesModelMatrix() override { return false; };
 
+    bool isUnitSphere() const { return projectOntoUnitSphere; }
+
 protected:
     const bool projectOntoUnitSphere;
     const bool fadeInPattern;

@@ -21,6 +21,8 @@
 @extern "../yaml/masking_object_interface.yaml"
 @extern "../yaml/error_manager.yaml"
 @extern "../yaml/performance_logger_interface.yaml"
+@extern "../yaml/network_monitor_interface.yaml"
+@extern "../yaml/terrain_source_interface.yaml"
 
 map_interface = interface +c {
     static create(graphics_factory: graphics_object_factory_interface, shader_factory: shader_factory_interface, rendering_context: rendering_context_interface, map_config: map_config, scheduler: scheduler_interface, pixel_density: f32, is_3_d: bool) : map_interface;
@@ -32,9 +34,17 @@ map_interface = interface +c {
     get_shader_factory() : shader_factory_interface;
 
     get_scheduler() : scheduler_interface;
+    # Shared with all layers. Reconnection retries attached layers using force_reload.
+    # Null disables automatic reconnect handling; normal request retries continue.
+    set_network_monitor(monitor: optional<network_monitor_interface>);
+    get_network_monitor(): optional<network_monitor_interface>;
     get_rendering_context() : rendering_context_interface;
     get_map_config() : map_config;
     get_coordinate_converter_helper() : coordinate_conversion_helper_interface;
+
+    # An explicit source overrides style terrain. Clearing it restores the selected style terrain.
+    # Non-null sources require a 3D map. Attachment and replacement run on the graphics thread.
+    set_terrain_source(source: optional<terrain_source_interface>);
 
     set_camera(camera: map_camera_interface);
     get_camera() : map_camera_interface;
@@ -47,6 +57,10 @@ map_interface = interface +c {
 
     get_layers(): list<layer_interface>;
     get_layers_indexed(): list<indexed_layer_interface>;
+    # Observe readiness of all attached layers, including explicit map terrain.
+    # Reports the initial state and changes after normal preparation, on the rendering thread.
+    # Does not keep the map rendering while loading. Null disables readiness checks.
+    set_ready_state_listener(listener: optional<map_ready_callback_interface>);
 
     add_layer(layer: layer_interface);
     insert_layer_at(layer: layer_interface, at_index: i32);
@@ -237,18 +251,59 @@ map_camera_3d_mode = enum {
 map_camera_3d_interface = interface +c {
     get_camera_config(): camera_3d_config;
     set_camera_config(config: camera_3d_config, durationSeconds: optional<f32>, target_zoom: optional<f32>, target_coordinate: optional<coord>);
+
+    # Overrides the orbit lens with a vertical field of view in degrees, in [1, 120].
+    # Camera distance adapts to preserve zoom scale. The angle remains fixed across viewport
+    # aspect ratios and zoom levels; the legacy distant-globe lens policy is bypassed.
+    # Absent restores the default lens policy. Non-finite and out-of-range values are ignored.
+    # Survives camera-config changes. Pose and custom projection matrices retain their own optics.
+    set_vertical_field_of_view(degrees: optional<f32>);
+    get_vertical_field_of_view(): optional<f32>;
+
+    # Limits the orbit camera pitch in degrees (0 = top-down, 90 = horizontal).
+    # Equal limits fix the pitch and implicitly disable the tilt gesture.
+    # No limits by default: camera-config pitch is preserved and tilt gestures are disabled.
+    # Pass two absent values to clear limits. A single absent bound, non-finite, reversed
+    # or out-of-range limits are ignored. Explicit limits survive camera-config changes.
+    # Pose cameras and custom view matrices are controlled externally and are not constrained.
+    set_pitch_limits(min_pitch_degrees: optional<f32>, max_pitch_degrees: optional<f32>);
+    get_min_pitch(): optional<f32>;
+    get_max_pitch(): optional<f32>;
+    # The effective orbit pitch after applying the limits, independent of pose/custom camera state.
+    get_pitch(): f32;
+    # Sets a constant pitch within the configured limits, preserving the surface point
+    # at the viewport center. Missing terrain uses the ellipsoid; sky has no anchor.
+    # Does not change pose cameras, custom view matrices, or frozen cameras.
+    set_pitch(pitch_degrees: f32);
+    # True when pitch limits allow tilt and the camera is not frozen, pose or custom-view controlled.
+    is_tilt_gesture_enabled(): bool;
+    # Applies a vertical gesture delta in logical points using shared sensitivity (0.2 degrees/point).
+    # Positive deltas decrease pitch. Preserves the terrain anchor and notifies interaction listeners.
+    # Disabled tilt and zero or non-finite deltas are ignored.
+    apply_tilt_gesture(delta_points: f32);
     
     get_camera_mode(): map_camera_3d_mode;
     set_camera_mode(mode: map_camera_3d_mode);
 
     is_pose_camera_active(): bool;
-    set_pose_camera(position: coord, yaw_degrees: f32, pitch_degrees: f32, roll_degrees: f32, vertical_fov_degrees: f32, near_plane_meters: f32, far_plane_meters: f32);
+    # Near/far depth range is derived automatically from the camera and terrain envelope.
+    set_pose_camera(position: coord, yaw_degrees: f32, pitch_degrees: f32, roll_degrees: f32, vertical_fov_degrees: f32);
+    # Atomically updates the pose and an already MapSDK-compatible 4x4 projection matrix.
+    # The matrix must use the active backend's clip-space depth convention.
+    # Projection supplies calibrated optics; its depth row is replaced automatically.
+    set_pose_camera_with_projection(position: coord, yaw_degrees: f32, pitch_degrees: f32, roll_degrees: f32, vertical_fov_degrees: f32, projection_matrix: list<f32>);
     clear_pose_camera();
-    
+
+    # the pose position last passed to set_pose_camera, adjusted (if a terrain elevation
+    # provider is set) so it never sits below the terrain surface; nullopt outside pose mode
+    get_pose_camera_position(): optional<coord>;
+
     set_custom_view_matrix(view_matrix: list<f32>);
     clear_custom_view_matrix();
     set_custom_projection_matrix(projection_matrix: list<f32>);
     clear_custom_projection_matrix();
+
+    as_map_camera_interface(): map_camera_interface;
 }
 
 camera_interpolation = record {
@@ -279,4 +334,16 @@ camera_3d_config = record {
 camera_3d_config_factory = interface +c {
     static get_basic_config(): camera_3d_config;
     static get_restor_config(): camera_3d_config;
+    # closest_zoom must be greater than 0 and less than the 46M peak zoom.
+    static get_globe_config(closest_zoom: f32): camera_3d_config;
+}
+
+# An ordered, isolated 2D or 3D layer group supporting transparent content.
+# Normal source-over blending only across group boundaries.
+# Cached groups retain one color image per render-pass index until a child invalidates, the camera changes, or
+# the map is explicitly invalidated. Shared depth and cross-index stencil dependencies require direct rendering.
+layer_group_interface = interface +c {
+    static create(layers: list<layer_interface>, cached: bool): layer_group_interface;
+    as_layer_interface(): layer_interface;
+    invalidate();
 }

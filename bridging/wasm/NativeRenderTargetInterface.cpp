@@ -3,12 +3,19 @@
 
 #include "NativeRenderTargetInterface.h"  // my header
 #include "NativeOpenGlRenderTargetInterface.h"
+#include "NativeTextureHolderInterface.h"
+#include "NativeVec2I.h"
 
 namespace djinni_generated {
 
 em::val NativeRenderTargetInterface::cppProxyMethods() {
     static const em::val methods = em::val::array(std::vector<std::string> {
         "asGlRenderTargetInterface",
+        "setCached",
+        "invalidate",
+        "needsRender",
+        "didRender",
+        "getTexture",
     });
     return methods;
 }
@@ -22,12 +29,59 @@ em::val NativeRenderTargetInterface::asGlRenderTargetInterface(const CppType& se
         return ::djinni::ExceptionHandlingTraits<::djinni::Optional<std::optional, ::djinni_generated::NativeOpenGlRenderTargetInterface>>::handleNativeException(e);
     }
 }
+void NativeRenderTargetInterface::setCached(const CppType& self, bool w_cached) {
+    try {
+        self->setCached(::djinni::Bool::toCpp(w_cached));
+    }
+    catch(const std::exception& e) {
+        return ::djinni::ExceptionHandlingTraits<void>::handleNativeException(e);
+    }
+}
+void NativeRenderTargetInterface::invalidate(const CppType& self) {
+    try {
+        self->invalidate();
+    }
+    catch(const std::exception& e) {
+        return ::djinni::ExceptionHandlingTraits<void>::handleNativeException(e);
+    }
+}
+bool NativeRenderTargetInterface::needsRender(const CppType& self) {
+    try {
+        auto r = self->needsRender();
+        return ::djinni::Bool::fromCpp(r);
+    }
+    catch(const std::exception& e) {
+        return ::djinni::ExceptionHandlingTraits<::djinni::Bool>::handleNativeException(e);
+    }
+}
+void NativeRenderTargetInterface::didRender(const CppType& self) {
+    try {
+        self->didRender();
+    }
+    catch(const std::exception& e) {
+        return ::djinni::ExceptionHandlingTraits<void>::handleNativeException(e);
+    }
+}
+em::val NativeRenderTargetInterface::getTexture(const CppType& self, const em::val& w_size) {
+    try {
+        auto r = self->getTexture(::djinni_generated::NativeVec2I::toCpp(w_size));
+        return ::djinni::Optional<std::optional, ::djinni_generated::NativeTextureHolderInterface>::fromCpp(r);
+    }
+    catch(const std::exception& e) {
+        return ::djinni::ExceptionHandlingTraits<::djinni::Optional<std::optional, ::djinni_generated::NativeTextureHolderInterface>>::handleNativeException(e);
+    }
+}
 
 EMSCRIPTEN_BINDINGS(_render_target_interface) {
     em::class_<::RenderTargetInterface>("RenderTargetInterface")
         .smart_ptr<std::shared_ptr<::RenderTargetInterface>>("RenderTargetInterface")
         .function("nativeDestroy", &NativeRenderTargetInterface::nativeDestroy)
         .function("asGlRenderTargetInterface", NativeRenderTargetInterface::asGlRenderTargetInterface)
+        .function("setCached", NativeRenderTargetInterface::setCached)
+        .function("invalidate", NativeRenderTargetInterface::invalidate)
+        .function("needsRender", NativeRenderTargetInterface::needsRender)
+        .function("didRender", NativeRenderTargetInterface::didRender)
+        .function("getTexture", NativeRenderTargetInterface::getTexture)
         ;
 }
 

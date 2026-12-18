@@ -28,7 +28,7 @@ void ErrorManagerImpl::removeErrorListener(const std::shared_ptr<ErrorManagerLis
 
 void ErrorManagerImpl::addTiledLayerError(const TiledLayerError &error) {
     std::lock_guard<std::recursive_mutex> lock(mutex);
-    tiledLayerErrors.insert({error.url, error});
+    tiledLayerErrors.insert_or_assign(error.url, error);
     notifyListeners();
 }
 
@@ -71,7 +71,8 @@ void ErrorManagerImpl::notifyListeners() {
     for (auto const &[url, error] : tiledLayerErrors) {
         errors.push_back(error);
     }
-    for (const auto &l : listeners) {
+    const auto snapshot = listeners;
+    for (const auto &l : snapshot) {
         l->onTiledLayerErrorStateChanged(errors);
     }
 }

@@ -5,12 +5,14 @@
 #import "MCCoordinateConversionHelperInterface.h"
 #import "MCGraphicsObjectFactoryInterface.h"
 #import "MCMapConfig.h"
+#import "MCNetworkMonitorInterface.h"
 #import "MCPerformanceLoggerInterface.h"
 #import "MCRectCoord.h"
 #import "MCRenderTargetInterface.h"
 #import "MCRenderingContextInterface.h"
 #import "MCSchedulerInterface.h"
 #import "MCShaderFactoryInterface.h"
+#import "MCTerrainSourceInterface.h"
 #import "MCTouchHandlerInterface.h"
 #import "MCVec2I.h"
 #import <Foundation/Foundation.h>
@@ -45,11 +47,25 @@
 
 - (nullable id<MCSchedulerInterface>)getScheduler;
 
+/**
+ * Shared with all layers. Reconnection retries attached layers using force_reload.
+ * Null disables automatic reconnect handling; normal request retries continue.
+ */
+- (void)setNetworkMonitor:(nullable id<MCNetworkMonitorInterface>)monitor;
+
+- (nullable id<MCNetworkMonitorInterface>)getNetworkMonitor;
+
 - (nullable id<MCRenderingContextInterface>)getRenderingContext;
 
 - (nonnull MCMapConfig *)getMapConfig;
 
 - (nullable MCCoordinateConversionHelperInterface *)getCoordinateConverterHelper;
+
+/**
+ * An explicit source overrides style terrain. Clearing it restores the selected style terrain.
+ * Non-null sources require a 3D map. Attachment and replacement run on the graphics thread.
+ */
+- (void)setTerrainSource:(nullable MCTerrainSourceInterface *)source;
 
 - (void)setCamera:(nullable MCMapCameraInterface *)camera;
 
@@ -66,6 +82,13 @@
 - (nonnull NSArray<id<MCLayerInterface>> *)getLayers;
 
 - (nonnull NSArray<id<MCIndexedLayerInterface>> *)getLayersIndexed;
+
+/**
+ * Observe readiness of all attached layers, including explicit map terrain.
+ * Reports the initial state and changes after normal preparation, on the rendering thread.
+ * Does not keep the map rendering while loading. Null disables readiness checks.
+ */
+- (void)setReadyStateListener:(nullable id<MCMapReadyCallbackInterface>)listener;
 
 - (void)addLayer:(nullable id<MCLayerInterface>)layer;
 

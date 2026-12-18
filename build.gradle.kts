@@ -22,7 +22,25 @@ fun moduleProperty(name: String): Provider<String> =
 	)
 
 group = moduleProperty("GROUP").get()
-version = moduleProperty("VERSION_NAME").get()
+version = moduleProperty("VERSION_NAME").getOrElse("unspecified")
+
+val disableIosTargetsDuringIdeSync =
+	providers.gradleProperty("kmp.disableIosTargetsDuringIdeSync")
+		.map(String::toBoolean)
+		.getOrElse(false)
+val isIdeSync = System.getProperty("idea.sync.active")?.toBoolean() == true
+val enableIosTargets = providers.gradleProperty("kmp.enableIosTargets")
+	.map(String::toBoolean)
+	.getOrElse(!(disableIosTargetsDuringIdeSync && isIdeSync))
+
+val useRemoteSwiftPackages = providers.gradleProperty("useRemoteSwiftPackages")
+	.map(String::toBoolean)
+	.getOrElse(false)
+
+val iosBinaryPackage = providers.gradleProperty("omm.ios.binaryPackage")
+	.map { rootProject.layout.projectDirectory.dir(it) }
+	.orNull
+val iosBinaryVersion = providers.gradleProperty("omm.ios.binaryVersion").orNull
 
 publishing {
 	repositories {
@@ -69,8 +87,23 @@ kotlin {
 		}
 	}
 
-	iosArm64()
-	iosSimulatorArm64()
+	@OptIn(org.jetbrains.kotlin.gradle.ExperimentalWasmDsl::class)
+	wasmJs {
+		browser()
+		nodejs()
+	}
+
+	js {
+		browser()
+		nodejs()
+	}
+
+	if (enableIosTargets) {
+		iosArm64()
+		iosSimulatorArm64()
+	}
+
+	applyDefaultHierarchyTemplate()
 
 	sourceSets {
 		all {
@@ -85,10 +118,35 @@ kotlin {
 			dependencies {
 				implementation(libs.kotlinx.coroutines)
 				implementation(libs.kotlinx.serialization)
+				implementation(libs.ktor.client.core)
 			}
 		}
 
+		val mobileMain by creating {
+			dependsOn(commonMain.get())
+			kotlin.srcDir("kmp/mobileMain/kotlin")
+		}
+
+		wasmJsMain {
+			kotlin.srcDir("bridging/kmp/wasmJsMain/kotlin")
+			kotlin.srcDir("kmp/wasmJsMain/kotlin")
+		}
+		wasmJsTest {
+			kotlin.srcDir("kmp/wasmJsTest/kotlin")
+			dependencies { implementation(kotlin("test")) }
+		}
+
+		jsMain {
+			kotlin.srcDir("bridging/kmp/jsMain/kotlin")
+			kotlin.srcDir("kmp/jsMain/kotlin")
+		}
+		jsTest {
+			kotlin.srcDir("kmp/jsTest/kotlin")
+			dependencies { implementation(kotlin("test")) }
+		}
+
 		androidMain {
+			dependsOn(mobileMain)
 			kotlin.srcDir("bridging/kmp/androidMain/kotlin")
 			kotlin.srcDir("kmp/androidMain/kotlin")
 
@@ -97,24 +155,57 @@ kotlin {
 			}
 		}
 
-		iosMain {
-			kotlin.srcDir("bridging/kmp/iosMain/kotlin")
-			kotlin.srcDir("kmp/iosMain/kotlin")
+		if (enableIosTargets) {
+			iosMain {
+				dependsOn(mobileMain)
+				kotlin.srcDir("bridging/kmp/iosMain/kotlin")
+				kotlin.srcDir("kmp/iosMain/kotlin")
+			}
 		}
 	}
 
-	swiftPMDependencies {
-		discoverClangModulesImplicitly.set(false)
+	if (enableIosTargets) {
+		swiftPMDependencies {
+			discoverClangModulesImplicitly.set(false)
 
-		localSwiftPackage(
-			directory = project.layout.projectDirectory,
-			products = listOf("MapCore", "MapCoreSharedModule"),
-			importedClangModules = listOf("MapCore", "MapCoreSharedModule"),
-		)
-		localSwiftPackage(
-			directory = project.layout.projectDirectory.dir("../external/djinni"),
-			products = listOf("DjinniSupport"),
-			importedClangModules = listOf("DjinniSupport"),
-		)
+			if (iosBinaryPackage != null) {
+				localSwiftPackage(
+					directory = iosBinaryPackage,
+					products = listOf("MapCore", "MapCoreSharedModule", "DjinniSupport"),
+					importedClangModules = listOf("MapCore", "MapCoreSharedModule", "DjinniSupport"),
+				)
+			} else if (iosBinaryVersion != null) {
+				swiftPackage(
+					url = url("ssh://git@github.com/UbiqueInnovation/openmobilemaps-ios-binary.git"),
+					version = exact(iosBinaryVersion),
+					products = listOf(product("MapCore"), product("MapCoreSharedModule"), product("DjinniSupport")),
+					importedClangModules = listOf("MapCore", "MapCoreSharedModule", "DjinniSupport"),
+				)
+			} else if (useRemoteSwiftPackages) {
+				swiftPackage(
+					url = url("https://github.com/UbiqueInnovation/openmobilemaps.git"),
+					version = exact(project.version.toString()),
+					products = listOf(product("MapCore"), product("MapCoreSharedModule")),
+					importedClangModules = listOf("MapCore", "MapCoreSharedModule"),
+				)
+				swiftPackage(
+					url = url("https://github.com/UbiqueInnovation/djinni.git"),
+					version = range("1.4.0", "1.5.0"),
+					products = listOf(product("DjinniSupport")),
+					importedClangModules = listOf("DjinniSupport"),
+				)
+			} else {
+				localSwiftPackage(
+					directory = project.layout.projectDirectory,
+					products = listOf("MapCore", "MapCoreSharedModule"),
+					importedClangModules = listOf("MapCore", "MapCoreSharedModule"),
+				)
+				localSwiftPackage(
+					directory = project.layout.projectDirectory.dir("../external/djinni"),
+					products = listOf("DjinniSupport"),
+					importedClangModules = listOf("DjinniSupport"),
+				)
+			}
+		}
 	}
 }

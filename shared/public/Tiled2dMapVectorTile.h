@@ -11,6 +11,7 @@
 #pragma once
 
 #include "Actor.h"
+#include "TileGeometryCache.h"
 #include "Tiled2dMapVectorLayer.h"
 #include "Tiled2dMapVersionedTileInfo.h"
 #include "Value.h"
@@ -26,6 +27,8 @@
 #include "SpriteData.h"
 #include "Tiled2dMapVectorTileInfo.h"
 #include "Tiled2dMapVectorLayerConfig.h"
+#include "Tiled2dMapTileFadeInfo.h"
+#include "PolygonCoord.h"
 
 typedef std::shared_ptr<TextureHolderInterface> Tiled2dMapVectorTileDataRaster;
 typedef std::shared_ptr<std::vector<Tiled2dMapVectorTileInfo::FeatureTuple>> Tiled2dMapVectorTileDataVector;
@@ -47,7 +50,10 @@ public:
     virtual void updateRasterLayerDescription(const std::shared_ptr<VectorLayerDescription> &description,
                                          const Tiled2dMapVectorTileDataRaster &layerData);
 
+    void setGeometryCache(const std::shared_ptr<TileGeometryCache> &cache) { geometryCache = cache; }
+
     virtual bool update() = 0;
+    virtual bool hasTranslucentFill() const { return false; }
 
     virtual std::vector<std::shared_ptr<RenderObjectInterface>> generateRenderObjects() = 0;
 
@@ -61,17 +67,30 @@ public:
 
     virtual float getAlpha();
 
+    virtual void setZoomLevelFade(const Tiled2dMapTileFadeInfo &zoomLevelFadeInfo);
+
     virtual void setVectorTileData(const Tiled2dMapVectorTileDataVector &tileData) {};
 
     virtual void setRasterTileData(const Tiled2dMapVectorTileDataRaster &tileData) {};
 
+    virtual void setRasterTileMask(const std::vector<PolygonCoord> &masks) {};
+
     virtual void setSpriteData(const std::string &spriteId, const std::shared_ptr<SpriteData> &spriteData, const std::shared_ptr<TextureHolderInterface> &spriteTexture) {};
+
+    // pushed by the tile data manager at creation and whenever the terrain height field changes:
+    // nullopt while the field has no content yet (a displaced tile is not ready then), otherwise
+    // whether this tile follows the field or stays on the sphere (too coarse for it)
+    void refreshTerrainDisplacement();
+    virtual void updateTerrainDisplacement(std::optional<bool> draped) {};
+    // Actual fixed mesh density; zero selects the adaptive terrain raster patch-grid criterion.
+    virtual int32_t getTerrainMeshSegments() const;
 
     void setSelectionDelegate(const std::weak_ptr<Tiled2dMapVectorLayerSelectionCallbackInterface> &selectionDelegate);
 
     virtual bool performClick(const Coord &coord) = 0;
 
 protected:
+    std::shared_ptr<TileGeometryCache> geometryCache = std::make_shared<TileGeometryCache>();
     const std::weak_ptr<MapInterface> mapInterface;
     const std::weak_ptr<Tiled2dMapVectorLayer> vectorLayer;
     const Tiled2dMapVersionedTileInfo tileInfo;
@@ -87,4 +106,5 @@ protected:
     bool multiselect = false;
 
     const std::shared_ptr<Tiled2dMapVectorStateManager> featureStateManager;
+
 };

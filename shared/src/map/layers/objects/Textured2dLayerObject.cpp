@@ -16,6 +16,8 @@
 #include "RenderObject.h"
 #include "SharedBytes.h"
 #include "TessellationSettings.h"
+#include "CoordinateSystemIdentifiers.h"
+#include "TextureProjection.h"
 #include <algorithm>
 #include <cmath>
 #include <cassert>
@@ -89,14 +91,18 @@ void Textured2dLayerObject::setRectCoord(const ::RectCoord &rectCoord) {
 }
 
 void Textured2dLayerObject::setRectCoord(const ::RectCoord &rectCoord, double overlapFactor) {
-    auto width = rectCoord.bottomRight.x - rectCoord.topLeft.x;
-    auto height = rectCoord.bottomRight.y - rectCoord.topLeft.y;
-    const double xOverlap = width * overlapFactor;
-    const double yOverlap = height * overlapFactor;
-    setPosition(
-        Coord(rectCoord.topLeft.systemIdentifier, rectCoord.topLeft.x - xOverlap, rectCoord.topLeft.y - yOverlap, rectCoord.topLeft.z),
-        width + 2.0 * xOverlap,
-        height + 2.0 * yOverlap);
+    const double width = rectCoord.bottomRight.x - rectCoord.topLeft.x;
+    const double height = rectCoord.bottomRight.y - rectCoord.topLeft.y;
+    const double x = rectCoord.topLeft.x - width * overlapFactor;
+    const double y = rectCoord.topLeft.y - height * overlapFactor;
+    const double w = width * (1.0 + 2.0 * overlapFactor);
+    const double h = height * (1.0 + 2.0 * overlapFactor);
+    const auto system = rectCoord.topLeft.systemIdentifier;
+    const auto z = rectCoord.topLeft.z;
+    // Expand UVs with the geometry to preserve the mapping inside the original bounds.
+    setPositions(QuadCoord(Coord(system, x, y, z), Coord(system, x + w, y, z),
+                           Coord(system, x + w, y + h, z), Coord(system, x, y + h, z)),
+                 RectD(-overlapFactor, -overlapFactor, 1.0 + 2.0 * overlapFactor, 1.0 + 2.0 * overlapFactor));
 }
 
 void Textured2dLayerObject::setPosition(const ::Coord &coord, double width, double height) {
@@ -106,6 +112,10 @@ void Textured2dLayerObject::setPosition(const ::Coord &coord, double width, doub
 }
 
 void Textured2dLayerObject::setPositions(const ::QuadCoord &coords) {
+    setPositions(coords, RectD(0, 0, 1, 1));
+}
+
+void Textured2dLayerObject::setPositions(const ::QuadCoord &coords, const RectD &textureCoordinates) {
     QuadCoord renderCoords = conversionHelper->convertQuadToRenderSystem(coords);
 
     const double cx = (renderCoords.bottomRight.x + renderCoords.topLeft.x) / 2.0;
@@ -130,19 +140,27 @@ void Textured2dLayerObject::setPositions(const ::QuadCoord &coords) {
     setFrame(Quad3dD(transform(renderCoords.topLeft),
                      transform(renderCoords.topRight),
                      transform(renderCoords.bottomRight),
-                     transform(renderCoords.bottomLeft)), origin);
+                     transform(renderCoords.bottomLeft)), origin,
+             coords.topLeft.systemIdentifier == CoordinateSystemIdentifiers::EPSG3857(), textureCoordinates);
 }
 
-void Textured2dLayerObject::setFrame(const ::Quad3dD &frame, const ::Vec3D & origin) {
+void Textured2dLayerObject::setFrame(const ::Quad3dD &frame, const ::Vec3D & origin, bool webMercator,
+                                    const RectD &textureCoordinates) {
     assert(quad != nullptr);
-    quad->setFrame(frame, RectD(0, 0, 1, 1), origin, is3d);
+    quad->setTextureProjection(is3d && webMercator ? TextureProjection::WEB_MERCATOR : TextureProjection::LINEAR);
+    quad->setFrame(frame, textureCoordinates, origin, is3d);
 }
 
 void Textured2dLayerObject::setPolygons(const std::vector<::PolygonCoord> &polygons, const ::RectCoord &textureBounds) {
     setPolygons(polygons, textureBounds, 0.0);
 }
 
-void Textured2dLayerObject::setPolygons(const std::vector<::PolygonCoord> &polygons, const ::RectCoord &textureBounds, double overlapFactor) {
+void Textured2dLayerObject::setPolygons(const std::vector<::PolygonCoord> &polygons, const ::RectCoord &textureBounds, double overlapFactor, bool terrainSkirts) {
+    applyPolygonGeometry(preparePolygonGeometry(polygons, textureBounds, overlapFactor, terrainSkirts));
+}
+
+Textured2dLayerObject::PreparedPolygonGeometry Textured2dLayerObject::preparePolygonGeometry(
+    const std::vector<::PolygonCoord> &polygons, const ::RectCoord &textureBounds, double overlapFactor, bool terrainSkirts) const {
     auto expandCoord = [&textureBounds, overlapFactor](const Coord &coord, bool inward) {
         if (overlapFactor == 0.0) {
             return coord;
@@ -181,7 +199,7 @@ void Textured2dLayerObject::setPolygons(const std::vector<::PolygonCoord> &polyg
     const double textureHeight = expandedTextureBounds.bottomRight.y - expandedTextureBounds.topLeft.y;
     const double renderTileWidth = std::abs(renderBounds.bottomRight.x - renderBounds.topLeft.x);
     const double renderTileHeight = std::abs(renderBounds.bottomRight.y - renderBounds.topLeft.y);
-    const double terrainSkirtOffset = is3d ? std::min(std::max(renderTileWidth, renderTileHeight) / 5.0, 0.00015) : 0.0;
+    const double terrainSkirtOffset = is3d && terrainSkirts ? std::min(std::max(renderTileWidth, renderTileHeight) / 5.0, 0.00015) : 0.0;
 
     std::vector<uint16_t> indices;
     std::vector<Vec2D> renderVertices;
@@ -190,11 +208,7 @@ void Textured2dLayerObject::setPolygons(const std::vector<::PolygonCoord> &polyg
     mapbox::detail::Earcut<int32_t> earcutter;
 
     const bool useTessellatedLayout =
-#if HARDWARE_TESSELLATION_SUPPORTED
-        is3d;
-#else
-        false;
-#endif
+        is3d && mapInterface->getGraphicsObjectFactory()->supportsHardwareTessellation();
 
     auto textureCoord = [&expandedTextureBounds, textureWidth, textureHeight](const Coord &coord) {
         const double u = textureWidth == 0.0 ? 0.0 : (coord.x - expandedTextureBounds.topLeft.x) / textureWidth;
@@ -254,7 +268,7 @@ void Textured2dLayerObject::setPolygons(const std::vector<::PolygonCoord> &polyg
             }
             ringVertexOffset += ring.size();
 
-            if (!useTessellatedLayout || terrainSkirtOffset <= 0.0 || ring.size() < 2) {
+            if (terrainSkirtOffset <= 0.0 || ring.size() < 2) {
                 continue;
             }
 
@@ -327,16 +341,23 @@ void Textured2dLayerObject::setPolygons(const std::vector<::PolygonCoord> &polyg
         } else {
             vertices.push_back(static_cast<float>(texture.x));
             vertices.push_back(static_cast<float>(texture.y));
-            vertices.push_back(0.0f);
+            // Legacy shaders ignore this padding; software terrain retains skirts.
+            vertices.push_back(skirtOffset);
             vertices.push_back(0.0f);
         }
     }
 
-    auto vertexBytes = SharedBytes((int64_t)vertices.data(), (int32_t)vertices.size(), (int32_t)sizeof(float));
-    auto indexBytes = SharedBytes((int64_t)indices.data(), (int32_t)indices.size(), (int32_t)sizeof(uint16_t));
+    const bool webMercator = is3d && textureBounds.topLeft.systemIdentifier == CoordinateSystemIdentifiers::EPSG3857();
+    return {std::move(vertices), std::move(indices), origin, webMercator};
+}
+
+void Textured2dLayerObject::applyPolygonGeometry(const PreparedPolygonGeometry &geometry) {
+    auto vertexBytes = SharedBytes((int64_t)geometry.vertices.data(), (int32_t)geometry.vertices.size(), (int32_t)sizeof(float));
+    auto indexBytes = SharedBytes((int64_t)geometry.indices.data(), (int32_t)geometry.indices.size(), (int32_t)sizeof(uint16_t));
     assert(texturedPolygon != nullptr);
     if (texturedPolygon) {
-        texturedPolygon->setVertices(vertexBytes, indexBytes, origin, is3d);
+        texturedPolygon->setTextureProjection(geometry.webMercator ? TextureProjection::WEB_MERCATOR : TextureProjection::LINEAR);
+        texturedPolygon->setVertices(vertexBytes, indexBytes, geometry.origin, is3d);
     }
 }
 
@@ -356,6 +377,12 @@ void Textured2dLayerObject::setAlpha(float alpha) {
         shader->updateAlpha(alpha);
     }
     mapInterface->invalidate();
+}
+
+void Textured2dLayerObject::setDrapedDepth(bool writesDepth, float toleranceMeters) {
+    if (rasterShader) {
+        rasterShader->setDrapedDepth(writesDepth, toleranceMeters);
+    }
 }
 
 void Textured2dLayerObject::setStyle(const RasterShaderStyle &style) {
@@ -395,25 +422,21 @@ void Textured2dLayerObject::loadTexture(const std::shared_ptr<RenderingContextIn
     }
 }
 
-void Textured2dLayerObject::loadDualTexture(const std::shared_ptr<RenderingContextInterface> &context,
-                                            const std::shared_ptr<TextureHolderInterface> &textureHolder,
-                                            const std::shared_ptr<TextureHolderInterface> &elevationHolder) {
+void Textured2dLayerObject::loadTextures(const std::shared_ptr<RenderingContextInterface> &context,
+                                         const std::shared_ptr<TextureHolderInterface> &textureHolder,
+                                         const std::shared_ptr<TextureHolderInterface> &lookupHolder) {
     if (texturedPolygon) {
-        texturedPolygon->loadDualTexture(context, textureHolder, elevationHolder);
+        texturedPolygon->loadTextures(context, textureHolder, lookupHolder);
     } else if (quad) {
-        quad->loadDualTexture(context, textureHolder, elevationHolder);
+        quad->loadTextures(context, textureHolder, lookupHolder);
     }
 }
 
-void Textured2dLayerObject::loadTextures(const std::shared_ptr<RenderingContextInterface> &context,
-                                         const std::shared_ptr<TextureHolderInterface> &textureHolder,
-                                         const std::shared_ptr<TextureHolderInterface> &lookupHolder,
-                                         const std::shared_ptr<TextureHolderInterface> &elevationHolder) {
+void Textured2dLayerObject::setTerrainDisplacement(bool enabled, float heightOffset) {
     if (texturedPolygon) {
-        // Textured polygons have no dedicated triple-texture binding; the lookup sprite is their secondary texture.
-        texturedPolygon->loadDualTexture(context, textureHolder, lookupHolder);
+        texturedPolygon->setTerrainDisplacement(enabled, heightOffset);
     } else if (quad) {
-        quad->loadTextures(context, textureHolder, lookupHolder, elevationHolder);
+        quad->setTerrainDisplacement(enabled, heightOffset);
     }
 }
 

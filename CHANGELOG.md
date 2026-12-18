@@ -1,5 +1,19 @@
 # Changelog for Open Mobile Maps
 
+## Version 5.0.0
+- Updated to Kotlin 2.4.21, NDK 30 and C++23
+- Added support for macOS builds of the Swift package
+- Added 3D terrain with raster-DEM sources, draping of vector content and terrain occlusion for symbols
+- Added polygon extrusions, a triangle mesh layer, a background grid layer and cached layer groups
+- Extended the vector layer styles with line gradients, line offsets, line-gap-width, additional blend modes and expression operators
+- Added Geobuf sources and CRS configuration for GeoJSON sources
+- Added cache-aware tile loading and tile availability from TAV files
+- Extended the MapCamera3d with tilt and rotation gestures, pitch limits and a configurable field of view
+- Added an offscreen map renderer and the omm-render CLI
+- Added a KMP web map
+- Breaking changes in the LoaderInterface, the creation of the Tiled2dMapVectorLayerInterface and MapCamera3d.setPoseCamera
+- Numerous fixes and performance improvements
+
 ## Version 4.0.0
 - Updated to AGP 9.2.1 and Kotlin 2.4.0
 - Added KMP library version

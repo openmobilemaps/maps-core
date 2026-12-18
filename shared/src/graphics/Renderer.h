@@ -23,7 +23,8 @@ struct RenderPassInterfaceCompare {
 };
 
 class Renderer : public RendererInterface {
-  public:
+public:
+    void clearQueues();
     void addToRenderQueue(const std::shared_ptr<RenderPassInterface> &renderPass) override;
     void addToComputeQueue(const std::shared_ptr<ComputePassInterface> &computePass) override;
 
